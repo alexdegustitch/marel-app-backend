@@ -1,12 +1,12 @@
 package com.aleksandarparipovic.marel_app.operation.dto;
 
-import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
 
-@AllArgsConstructor
 @Data
+@NoArgsConstructor
 public class OperationWithProductNameDto {
     private Long id;
     private String operationName;
@@ -27,4 +27,56 @@ public class OperationWithProductNameDto {
     private Boolean normTemporary;
     /** An OSNOVNA operation — no product, no norm; the page hides both. */
     private Boolean standalone;
+
+    /*
+     * The V77 binding — the variant this operation exists for. Filled AFTER the
+     * projection rather than inside it: the table takes one row per attribute,
+     * so a join in the constructor query could return the operation twice and
+     * turn a detail page into a NonUniqueResult. The service reads the single
+     * row the rule allows and sets these.
+     *
+     * All four null = the operation applies to every variant of its product,
+     * which is what every pre-V77 operation means.
+     */
+    /** e.g. "Navrtka" — which attribute the operation is bound on. */
+    private String bindingAttributeName;
+    /** e.g. "Cu" — the value of that attribute. */
+    private String bindingOptionValue;
+
+    /**
+     * The projection constructor. Written out instead of {@code @AllArgsConstructor}
+     * so the binding fields above can be added without rewriting the JPQL that
+     * builds this DTO ({@code OperationRepository.findByIdWithProduct}).
+     */
+    public OperationWithProductNameDto(
+            Long id,
+            String operationName,
+            Integer minNorm,
+            Integer maxNorm,
+            Boolean normRequired,
+            LocalDate normDate,
+            Integer unitsPerProduct,
+            Long productId,
+            String productName,
+            String productDisplayName,
+            String catalogNumber,
+            Long workCodeCategoryId,
+            Boolean normTemporary,
+            Boolean standalone
+    ) {
+        this.id = id;
+        this.operationName = operationName;
+        this.minNorm = minNorm;
+        this.maxNorm = maxNorm;
+        this.normRequired = normRequired;
+        this.normDate = normDate;
+        this.unitsPerProduct = unitsPerProduct;
+        this.productId = productId;
+        this.productName = productName;
+        this.productDisplayName = productDisplayName;
+        this.catalogNumber = catalogNumber;
+        this.workCodeCategoryId = workCodeCategoryId;
+        this.normTemporary = normTemporary;
+        this.standalone = standalone;
+    }
 }

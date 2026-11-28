@@ -23,6 +23,7 @@ public class OperationController {
 
     private final OperationService operationService;
     private final OperationDetailService operationDetailService;
+    private final OperationDeletionService operationDeletionService;
 
     @PostMapping("/search-all")
     public Page<OperationWithProductInfoRow> searchAll(@RequestBody SearchRequest searchRequest){
@@ -152,6 +153,47 @@ public class OperationController {
     @GetMapping("/{id}/archive-blockers")
     public ResponseEntity<List<String>> getArchiveBlockers(@PathVariable Long id) {
         return ResponseEntity.ok(operationDetailService.getArchiveBlockers(id));
+    }
+
+    /**
+     * What stands in the way of DELETING — a different question from archiving.
+     * Archiving asks "does anybody still owe work on it"; this asks "did
+     * anybody ever record work against it", which is what makes a row
+     * removable at all.
+     */
+    @GetMapping("/{id}/delete-blockers")
+    public ResponseEntity<OperationDeletionDtos.OperationDeletePreview> getDeleteBlockers(
+            @PathVariable Long id
+    ) {
+        return ResponseEntity.ok(operationDeletionService.preview(id));
+    }
+
+    /** Removes an operation nothing ever worked — the mistyped row, not a retired one. */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteOperation(@PathVariable Long id) {
+        operationDeletionService.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Archive a whole selection: one password and one reason for all of them.
+     * The answer says what happened to EACH one — a batch is not all-or-nothing.
+     */
+    @PostMapping("/bulk-archive")
+    public ResponseEntity<List<OperationDeletionDtos.OperationBulkResult>> bulkArchive(
+            @RequestBody @Valid OperationDeletionDtos.OperationBulkArchiveRequest request,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(operationDeletionService.archiveMany(
+                request.ids(), request.password(), request.reason(), authentication));
+    }
+
+    /** Delete a whole selection; same per-item answer, no password. */
+    @PostMapping("/bulk-delete")
+    public ResponseEntity<List<OperationDeletionDtos.OperationBulkResult>> bulkDelete(
+            @RequestBody @Valid OperationDeletionDtos.OperationBulkDeleteRequest request
+    ) {
+        return ResponseEntity.ok(operationDeletionService.deleteMany(request.ids()));
     }
 
     @PatchMapping("/{id}/name")
