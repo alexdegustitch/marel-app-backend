@@ -90,12 +90,19 @@ class GoogleAccountLinkIT extends AbstractIntegrationTest {
         mail.clear();
     }
 
-    /** An ordinary account: registered with an address and a password, no Google. */
+    /**
+     * An ordinary account: registered with an address and a password, no Google.
+     *
+     * <p>The prefix is this class's OWN. "radnik" collided with
+     * AccountSelfServiceIT, whose Propagation.NOT_SUPPORTED tests COMMIT their
+     * radnik1–3 into the shared container — so whenever that class ran first,
+     * this one died on "Username already taken" although nothing was wrong.
+     */
     private User anAccount() {
         int n = COUNTER.incrementAndGet();
         String role = roleRepository.findAll().getFirst().getRoleName();
         UserDto created = userService.create(
-                "radnik" + n, PASSWORD, "radnik" + n + "@marel.rs",
+                "glink" + n, PASSWORD, "glink" + n + "@marel.rs",
                 "Petar", "Petrović" + n, null, role);
         return userRepository.findById(created.getId()).orElseThrow();
     }

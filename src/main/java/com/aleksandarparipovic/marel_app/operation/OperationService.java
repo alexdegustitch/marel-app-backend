@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.operation;
 
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.common.WrongPasswordException;
 import com.aleksandarparipovic.marel_app.operation.dto.*;
@@ -41,6 +44,7 @@ import java.util.Set;
 public class OperationService {
 
     private final OperationRepository operationRepository;
+    private final ArchiveEventService archiveEventService;
     private final ProductRepository productRepository;
     private final WorkCodeCategoryRepository workCodeCategoryRepository;
     private final OperationMapper operationMapper;
@@ -385,6 +389,11 @@ public class OperationService {
         operation.setArchivedAt(OffsetDateTime.now());
         operation.setArchivedReason(reason.trim());
         operation.setArchivedBy(user);
+
+        // The decision, written beside the change (V79): the row above holds
+        // only the LAST archive, this survives a restore.
+        archiveEventService.record(ArchiveEntityType.OPERATION, id,
+                ArchiveEvent.Action.ARCHIVE, reason);
     }
 
     /** Renames an operation and nothing else — the norm is not touched. */

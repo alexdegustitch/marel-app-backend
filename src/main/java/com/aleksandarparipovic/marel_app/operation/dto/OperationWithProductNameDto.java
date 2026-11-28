@@ -43,6 +43,11 @@ public class OperationWithProductNameDto {
     /** e.g. "Cu" — the value of that attribute. */
     private String bindingOptionValue;
 
+    /** Null = live. The page opens either way; archived draws the banner. */
+    private java.time.OffsetDateTime archivedAt;
+    /** Why it was archived — printed on the banner. */
+    private String archivedReason;
+
     /**
      * The projection constructor. Written out instead of {@code @AllArgsConstructor}
      * so the binding fields above can be added without rewriting the JPQL that
@@ -62,7 +67,9 @@ public class OperationWithProductNameDto {
             String catalogNumber,
             Long workCodeCategoryId,
             Boolean normTemporary,
-            Boolean standalone
+            Boolean standalone,
+            java.time.OffsetDateTime archivedAt,
+            String archivedReason
     ) {
         this.id = id;
         this.operationName = operationName;
@@ -78,5 +85,7 @@ public class OperationWithProductNameDto {
         this.workCodeCategoryId = workCodeCategoryId;
         this.normTemporary = normTemporary;
         this.standalone = standalone;
+        this.archivedAt = archivedAt;
+        this.archivedReason = archivedReason;
     }
 }

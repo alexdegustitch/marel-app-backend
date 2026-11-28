@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.customer;
 
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.customer.CustomerInsightsQueryRepository.ProductionOrderCounts;
@@ -60,6 +63,7 @@ public class CustomerService {
     private static final int TOP_PRODUCTS_LIMIT = 8;
 
     private final CustomerRepository customerRepository;
+    private final ArchiveEventService archiveEventService;
     private final CustomerInsightsQueryRepository insights;
     private final CustomerMapper mapper;
     private final PasswordConfirmationService passwordConfirmation;
@@ -292,6 +296,8 @@ public class CustomerService {
     public void archive(Long id, String password, Authentication authentication) {
         passwordConfirmation.confirm(authentication, password);
         deactivate(id);
+        archiveEventService.record(ArchiveEntityType.CUSTOMER, id,
+                ArchiveEvent.Action.ARCHIVE, null);
     }
 
     @Transactional
@@ -299,6 +305,8 @@ public class CustomerService {
         Customer customer = load(id);
         customer.setIsActive(true);
         customerRepository.save(customer);
+        archiveEventService.record(ArchiveEntityType.CUSTOMER, id,
+                ArchiveEvent.Action.RESTORE, null);
     }
 
     private Customer load(Long id) {

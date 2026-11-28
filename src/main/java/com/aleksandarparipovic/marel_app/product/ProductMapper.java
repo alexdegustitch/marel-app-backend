@@ -39,7 +39,8 @@ public class ProductMapper {
                 p.getSupervisorName(),
                 p.getDisplayName(),
                 effectiveDisplayName(p),
-                p.isVirtual()
+                p.isVirtual(),
+                p.getArchivedAt()
         );
     }
 
