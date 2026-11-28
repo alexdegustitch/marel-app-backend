@@ -155,6 +155,13 @@ public class OperationController {
         return ResponseEntity.ok(operationDetailService.getArchiveBlockers(id));
     }
 
+    /** Brings a manually archived operation back; refused while its product is archived. */
+    @PutMapping("/{id}/restore")
+    public ResponseEntity<Void> restoreOperation(@PathVariable Long id) {
+        operationService.restoreOperation(id);
+        return ResponseEntity.noContent().build();
+    }
+
     /**
      * What stands in the way of DELETING — a different question from archiving.
      * Archiving asks "does anybody still owe work on it"; this asks "did
