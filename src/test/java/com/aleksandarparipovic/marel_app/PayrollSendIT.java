@@ -356,6 +356,57 @@ class PayrollSendIT extends AbstractIntegrationTest {
                 .getTotalElements()).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("the sent list reads a whole year, and sorts by the worker's name and start date")
+    void sentListReadsTheWholeYear() {
+        YearMonth other = YearMonth.of(PERIOD.getYear(), 7);
+        var march = fixture.scenario().period(PERIOD).build();
+        var july = fixture.scenario().period(other).build();
+        payrollRunItemService.submit(march.item().getId(), null);
+        payrollRunItemService.submit(july.item().getId(), null);
+        payrollRunItemService.sendOne(march.item().getId(), "mart ide ranije");
+        payrollRunItemService.sendOne(july.item().getId(), "jul ide ranije");
+        entityManager.flush();
+
+        // One month shows only its own obračun...
+        var marchOnly = payrollRunService.getSentByYearAndMonth(
+                PERIOD.getYear(), PERIOD.getMonthValue(), "employeeNo", "asc", 0, 50);
+        assertThat(marchOnly.getContent()).extracting(r -> r.getId())
+                .containsExactly(march.item().getId());
+
+        // ...while no month at all means the whole year.
+        var wholeYear = payrollRunService.getSentByYearAndMonth(
+                PERIOD.getYear(), null, "employeeNo", "asc", 0, 50);
+        assertThat(wholeYear.getContent()).extracting(r -> r.getId())
+                .contains(march.item().getId(), july.item().getId());
+        assertThat(wholeYear.getContent()).extracting(r -> r.getReportMonth())
+                .contains(PERIOD.getMonthValue(), other.getMonthValue());
+
+        // The columns the list sorts by travel with the row.
+        var row = wholeYear.getContent().stream()
+                .filter(r -> r.getId().equals(march.item().getId())).findFirst().orElseThrow();
+        assertThat(row.getFirstName()).isNotBlank();
+        assertThat(row.getLastName()).isNotBlank();
+        assertThat(row.getEmploymentStartDate()).isNotNull();
+        assertThat(row.getReportYear()).isEqualTo(PERIOD.getYear());
+
+        // Surname and start date are sort keys of their own, both directions.
+        var bySurname = payrollRunService.getSentByYearAndMonth(
+                PERIOD.getYear(), null, "lastName", "asc", 0, 50);
+        var bySurnameDesc = payrollRunService.getSentByYearAndMonth(
+                PERIOD.getYear(), null, "lastName", "desc", 0, 50);
+        assertThat(bySurname.getContent().get(0).getLastName())
+                .isLessThanOrEqualTo(bySurname.getContent().get(1).getLastName());
+        assertThat(bySurnameDesc.getContent().get(0).getLastName())
+                .isGreaterThanOrEqualTo(bySurnameDesc.getContent().get(1).getLastName());
+        assertThat(payrollRunService.getSentByYearAndMonth(
+                PERIOD.getYear(), null, "employmentStartDate", "asc", 0, 50)
+                .getContent()).hasSizeGreaterThanOrEqualTo(2);
+
+        // The years picker offers the year that holds them.
+        assertThat(payrollRunService.getYearsWithSent()).contains(PERIOD.getYear());
+    }
+
     // ── The notification ─────────────────────────────────────────────────────
 
     @Test

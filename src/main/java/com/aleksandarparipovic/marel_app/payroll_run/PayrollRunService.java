@@ -38,30 +38,52 @@ public class PayrollRunService {
 
     // ── The handover (SENT) ──────────────────────────────────────────────────
 
-    /** The two columns the sent-payrolls screen may sort by, by their API names. */
-    private static final Map<String, String> SENT_SORT_ALIASES = Map.of(
-            "employeeNo", "employeeNo",
-            "approvedAt", "approvedAt",
-            "sentAt", "sentAt");
+    /** The columns the sent-payrolls screen may sort by, by their API names. */
+    private static final Map<String, String> SENT_SORT_ALIASES = Map.ofEntries(
+            Map.entry("employeeNo", "employeeNo"),
+            Map.entry("firstName", "firstName"),
+            Map.entry("lastName", "lastName"),
+            Map.entry("employmentStartDate", "employmentStartDate"),
+            Map.entry("approvedAt", "approvedAt"),
+            Map.entry("sentAt", "sentAt"),
+            Map.entry("netPayableAmount", "netPayableAmount"),
+            Map.entry("period", "reportMonth"));
+
+    /** "Whole year" on the wire: no month was picked, so every month counts. */
+    private static final int ALL_MONTHS = 0;
 
     /**
-     * The handed-over payrolls of one month, sorted the way the director asked:
-     * by the worker's number or by when the month was last approved, both ways.
-     * Sort keys are whitelisted here, so nothing user-typed reaches an ORDER BY.
+     * The handed-over payrolls of one period, sorted the way the director asked:
+     * by the worker's number, first name, surname, the day they started, when
+     * the obračun was approved or sent, or the amount — both ways. Sort keys are
+     * whitelisted here, so nothing user-typed reaches an ORDER BY.
+     *
+     * <p>{@code month} is {@code null} for the WHOLE YEAR; 1–12 narrows it to
+     * one month. A year read whole falls back on the month, then the row id, so
+     * the same page never comes back in a different order.
      */
     @Transactional(readOnly = true)
     public Page<com.aleksandarparipovic.marel_app.payroll_run_item.dto.SentPayrollRow> getSentByYearAndMonth(
-            int year, int month, String sort, String dir, int page, int size) {
+            int year, Integer month, String sort, String dir, int page, int size) {
         requireSensibleYear(year);
+        int monthFilter = month == null ? ALL_MONTHS : requireSensibleMonth(month);
         String alias = SENT_SORT_ALIASES.getOrDefault(sort, "employeeNo");
         org.springframework.data.domain.Sort.Direction direction =
                 "desc".equalsIgnoreCase(dir)
                         ? org.springframework.data.domain.Sort.Direction.DESC
                         : org.springframework.data.domain.Sort.Direction.ASC;
-        return payrollRunItemRepository.findSentByYearAndMonth(year, month,
+
+        List<org.springframework.data.domain.Sort.Order> order = new ArrayList<>();
+        order.add(new org.springframework.data.domain.Sort.Order(direction, alias));
+        if (!"reportMonth".equals(alias)) {
+            order.add(org.springframework.data.domain.Sort.Order.desc("reportMonth"));
+        }
+        order.add(org.springframework.data.domain.Sort.Order.asc("id"));
+
+        return payrollRunItemRepository.findSentByYearAndMonth(year, monthFilter,
                 org.springframework.data.domain.PageRequest.of(
                         Math.max(0, page), Math.max(1, Math.min(size, 200)),
-                        org.springframework.data.domain.Sort.by(direction, alias)));
+                        org.springframework.data.domain.Sort.by(order)));
     }
 
     /** Months of the year that hold handed-over payrolls, for the month picker. */
@@ -69,6 +91,12 @@ public class PayrollRunService {
     public List<PayrollRunItemRepository.MonthSentCount> getMonthsWithSent(int year) {
         requireSensibleYear(year);
         return payrollRunItemRepository.findMonthsWithSent(year);
+    }
+
+    /** Years that hold handed-over payrolls, newest first — for the year picker. */
+    @Transactional(readOnly = true)
+    public List<Integer> getYearsWithSent() {
+        return payrollRunItemRepository.findYearsWithSent();
     }
 
     /**
@@ -282,5 +310,13 @@ public class PayrollRunService {
         if (year < MIN_YEAR || year > MAX_YEAR) {
             throw new IllegalArgumentException("year must be between " + MIN_YEAR + " and " + MAX_YEAR + ": " + year);
         }
+    }
+
+    /** A month asked for by number must be a real one; "no month" is handled before this. */
+    private static int requireSensibleMonth(int month) {
+        if (month < 1 || month > 12) {
+            throw new IllegalArgumentException("month must be between 1 and 12: " + month);
+        }
+        return month;
     }
 }

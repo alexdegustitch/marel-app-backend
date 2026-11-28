@@ -191,12 +191,18 @@ public interface PayrollRunItemRepository extends JpaRepository<PayrollRunItem, 
                                                     Pageable pageable);
 
     /**
-     * The handed-over payrolls of one month — the director's working list.
+     * The handed-over payrolls of one period — the director's working list.
      *
-     * <p>One row per SENT obračun, with when it was last approved, when and by
-     * whom it was sent, and — when it travelled alone — the reason it did. The
-     * reason lives on the SENT handover row, not on the item, so the latest one
-     * is joined in here.
+     * <p>One row per SENT obračun, with the worker's name whole and split, the
+     * day they started, when the obračun was last approved, when and by whom it
+     * was sent, and — when it travelled alone — the reason it did. The reason
+     * lives on the SENT handover row, not on the item, so the latest one is
+     * joined in here.
+     *
+     * <p>{@code month} is {@code 0} for a WHOLE YEAR: the reader asked for the
+     * year rather than one of its months. A real month (1–12) narrows it as
+     * before. The sentinel keeps the parameter a plain {@code int}, which a
+     * native query handles without a cast.
      *
      * <p>Sorting comes from the Pageable over the SELECT aliases; the service
      * whitelists which ones, so nothing user-typed reaches the ORDER BY.
@@ -206,7 +212,12 @@ public interface PayrollRunItemRepository extends JpaRepository<PayrollRunItem, 
             pri.id                  AS id,
             e.id                    AS employeeId,
             e.full_name             AS employeeName,
+            e.first_name            AS firstName,
+            e.last_name             AS lastName,
             e.employee_no           AS employeeNo,
+            e.employment_start_date AS employmentStartDate,
+            pr.report_year          AS reportYear,
+            pr.report_month         AS reportMonth,
             pri.monthly_report_id   AS monthlyReportId,
             pri.approved_at         AS approvedAt,
             pri.sent_at             AS sentAt,
@@ -226,7 +237,7 @@ public interface PayrollRunItemRepository extends JpaRepository<PayrollRunItem, 
             LIMIT 1
         ) hs ON TRUE
         WHERE pr.report_year  = :year
-          AND pr.report_month = :month
+          AND (:month = 0 OR pr.report_month = :month)
           AND pri.archived_at IS NULL
           AND pri.status = 'SENT'
         """,
@@ -235,7 +246,7 @@ public interface PayrollRunItemRepository extends JpaRepository<PayrollRunItem, 
         FROM payroll_run_items pri
         JOIN payroll_runs pr ON pr.id = pri.payroll_run_id
         WHERE pr.report_year  = :year
-          AND pr.report_month = :month
+          AND (:month = 0 OR pr.report_month = :month)
           AND pri.archived_at IS NULL
           AND pri.status = 'SENT'
         """,
@@ -243,6 +254,17 @@ public interface PayrollRunItemRepository extends JpaRepository<PayrollRunItem, 
     Page<SentPayrollRow> findSentByYearAndMonth(@Param("year") int year,
                                                 @Param("month") int month,
                                                 Pageable pageable);
+
+    /** Years that hold at least one SENT obračun, newest first — for the year picker. */
+    @Query(value = """
+        SELECT DISTINCT pr.report_year
+        FROM payroll_run_items pri
+        JOIN payroll_runs pr ON pr.id = pri.payroll_run_id
+        WHERE pri.archived_at IS NULL
+          AND pri.status = 'SENT'
+        ORDER BY 1 DESC
+        """, nativeQuery = true)
+    List<Integer> findYearsWithSent();
 
     /** Months of one year that hold at least one SENT obračun, with how many. */
     @Query(value = """

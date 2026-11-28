@@ -63,19 +63,30 @@ public class PayrollRunController {
     }
 
     /**
-     * The handed-over payrolls of one month — the director's list, sortable by
-     * the worker's number or by when the month was last approved.
+     * The handed-over payrolls — the director's list, sortable by the worker's
+     * number, first name, surname, the day they started, when the obračun was
+     * approved or sent, or the amount.
+     *
+     * <p>Two addresses, one list: {@code /{year}/{month}/sent} is one month,
+     * {@code /{year}/sent} is the whole year.
      */
-    @GetMapping("/{year}/{month}/sent")
+    @GetMapping({"/{year}/{month}/sent", "/{year}/sent"})
     @org.springframework.security.access.prepost.PreAuthorize("@perm.has('PAYROLL_LOCK')")
     public ResponseEntity<Page<com.aleksandarparipovic.marel_app.payroll_run_item.dto.SentPayrollRow>> sent(
             @PathVariable int year,
-            @PathVariable int month,
+            @PathVariable(required = false) Integer month,
             @RequestParam(defaultValue = "employeeNo") String sort,
             @RequestParam(defaultValue = "asc") String dir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
         return ResponseEntity.ok(payrollRunService.getSentByYearAndMonth(year, month, sort, dir, page, size));
+    }
+
+    /** Years that hold handed-over payrolls, newest first — for the year picker. */
+    @GetMapping("/sent-years")
+    @org.springframework.security.access.prepost.PreAuthorize("@perm.has('PAYROLL_LOCK')")
+    public ResponseEntity<List<Integer>> sentYears() {
+        return ResponseEntity.ok(payrollRunService.getYearsWithSent());
     }
 
     /** Months of the year that hold handed-over payrolls, with how many. */
