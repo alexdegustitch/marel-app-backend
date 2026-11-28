@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.operation;
 
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.common.WrongPasswordException;
 import com.aleksandarparipovic.marel_app.operation.dto.*;
@@ -41,6 +44,7 @@ import java.util.Set;
 public class OperationService {
 
     private final OperationRepository operationRepository;
+    private final ArchiveEventService archiveEventService;
     private final ProductRepository productRepository;
     private final WorkCodeCategoryRepository workCodeCategoryRepository;
     private final OperationMapper operationMapper;
@@ -385,6 +389,47 @@ public class OperationService {
         operation.setArchivedAt(OffsetDateTime.now());
         operation.setArchivedReason(reason.trim());
         operation.setArchivedBy(user);
+
+        // The decision, written beside the change (V79): the row above holds
+        // only the LAST archive, this survives a restore.
+        archiveEventService.record(ArchiveEntityType.OPERATION, id,
+                ArchiveEvent.Action.ARCHIVE, reason);
+    }
+
+    /**
+     * Brings a manually archived operation back (V80).
+     *
+     * <p>The DB used to forbid this outright ("kreirajte novu verziju
+     * operacije") — a rule older than norm versioning, kept while duplicating
+     * the row was the only way to freeze an old norm. The one rule with a
+     * reason left is enforced here: an operation does not come back onto an
+     * archived product. Its PRODUCT's restore is the way back for the whole
+     * family, and brings the archived-by-product operations with it.
+     *
+     * <p>The norm history is not touched by design: the page immediately shows
+     * which norm is in force and since when, and the return itself is a
+     * recorded decision (V79) — which is what used to justify the ban.
+     */
+    @Transactional
+    public void restoreOperation(Long id) {
+        Operation operation = operationRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+        if (!operation.isArchived()) {
+            return;
+        }
+        if (operation.getProduct() != null && operation.getProduct().isArchived()) {
+            throw new ConflictException(
+                    "Proizvod je arhiviran — prvo vratite proizvod; operacije arhivirane uz njega vraćaju se zajedno s njim.");
+        }
+
+        operation.reactivate();
+        operation.setArchivedByProduct(false);
+        // The columns hold only the CURRENT archive; the history lives in V79.
+        operation.setArchivedReason(null);
+        operation.setArchivedBy(null);
+
+        archiveEventService.record(ArchiveEntityType.OPERATION, id,
+                ArchiveEvent.Action.RESTORE, null);
     }
 
     /** Renames an operation and nothing else — the norm is not touched. */

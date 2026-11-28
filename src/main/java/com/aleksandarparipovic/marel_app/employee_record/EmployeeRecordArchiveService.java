@@ -60,6 +60,7 @@ import java.util.List;
 public class EmployeeRecordArchiveService {
 
     private final EmployeeRecordRepository recordRepository;
+    private final com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService archiveEventService;
     private final WorkShiftRepository workShiftRepository;
     private final WorkShiftService workShiftService;
     private final PayrollRunItemRepository payrollRunItemRepository;
@@ -196,6 +197,10 @@ public class EmployeeRecordArchiveService {
         payrollRunItemRepository.markNeedsRecalculationByEmployeeAndMonth(
                 record.getEmployee().getId(), period.getYear(), period.getMonthValue());
 
+        archiveEventService.record(
+                com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType.EMPLOYEE_RECORD,
+                id, com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent.Action.ARCHIVE, reason);
+
         log.info("Karton {} ({} {}) archived with {} shifts by user {} ({})",
                 id, record.getEmployee().getId(), period, shiftIds.size(),
                 currentUserService.getCurrentUserId(), reason != null ? reason : "bez razloga");
@@ -274,6 +279,10 @@ public class EmployeeRecordArchiveService {
         YearMonth period = YearMonth.from(record.getStartDate());
         payrollRunItemRepository.markNeedsRecalculationByEmployeeAndMonth(
                 record.getEmployee().getId(), period.getYear(), period.getMonthValue());
+
+        archiveEventService.record(
+                com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType.EMPLOYEE_RECORD,
+                id, com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent.Action.RESTORE, null);
 
         log.info("Karton {} restored with {} shifts by user {}",
                 id, shiftIds.size(), currentUserService.getCurrentUserId());

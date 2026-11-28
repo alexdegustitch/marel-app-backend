@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.product;
 
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.common.LikePattern;
@@ -51,6 +54,7 @@ import java.util.stream.Collectors;
 public class ProductService {
 
     private final ProductRepository productRepository;
+    private final ArchiveEventService archiveEventService;
     private final OperationRepository operationRepository;
     private final OperationMapper operationMapper;
     private final ProductMapper productMapper;
@@ -206,7 +210,14 @@ public class ProductService {
     /** One product, for the product detail page. Archived products are not served. */
     @Transactional(readOnly = true)
     public ProductBaseRow getProduct(Long productId) {
-        Product product = productRepository.findByIdAndArchivedAtIsNull(productId)
+        /*
+         * Archived INCLUDED, deliberately. An archived product's page is how
+         * somebody looks at it and puts it back — refusing it here made the
+         * page a dead end ("Proizvod ne postoji ili je arhiviran") while the
+         * restore endpoint below sat unreachable. The LISTS stay filtered;
+         * only the direct look-up answers, with archivedAt saying what it is.
+         */
+        Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new EntityNotFoundException("Product not found"));
         return productMapper.toBaseRow(product);
     }
@@ -388,6 +399,8 @@ public class ProductService {
             operation.setArchivedByProduct(true);
         }
         product.archive();
+        archiveEventService.record(ArchiveEntityType.PRODUCT, productId,
+                ArchiveEvent.Action.ARCHIVE, null);
     }
 
     /** Brings an archived product back, together with the operations its archive took down. */
@@ -404,6 +417,8 @@ public class ProductService {
             operation.reactivate();
             operation.setArchivedByProduct(false);
         }
+        archiveEventService.record(ArchiveEntityType.PRODUCT, productId,
+                ArchiveEvent.Action.RESTORE, null);
     }
 
     /**
@@ -411,7 +426,9 @@ public class ProductService {
      * list means "this product is on no orders", which is a different fact.
      */
     private void requireProduct(Long productId) {
-        if (productRepository.findByIdAndArchivedAtIsNull(productId).isEmpty()) {
+        // Existence, not liveness: the archived product's page still lists
+        // its operations and orders — greyed, but readable.
+        if (!productRepository.existsById(productId)) {
             throw new EntityNotFoundException("Product not found");
         }
     }

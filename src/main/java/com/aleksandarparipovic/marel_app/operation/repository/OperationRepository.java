@@ -37,7 +37,9 @@ select new com.aleksandarparipovic.marel_app.operation.dto.OperationWithProductN
     p.catalogNumber,
     wcc.id,
     o.temporary,
-    o.standalone
+    o.standalone,
+    o.archivedAt,
+    o.archivedReason
 )
 from Operation o
 left join o.product p

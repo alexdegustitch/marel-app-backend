@@ -1,0 +1,60 @@
+-- =============================================================================
+-- A manually archived operation can return
+-- =============================================================================
+-- WHAT CHANGES
+--   One trigger and its function are DROPPED:
+--
+--       trg_03_operations_block_manual_reactivate   ON operations
+--       block_manual_operation_reactivate()
+--
+--   No table, column or row is touched.
+--
+-- WHY
+--   The trigger raised 'Ova operacija je arhivirana manuelno - kreirajte novu
+--   verziju operacije.' whenever a manually archived operation turned active
+--   again. That rule is older than norm versioning, and versioning was its
+--   whole reason: when an operation carried ONE norm, duplicating the row was
+--   the only way to freeze the old figure. Today the operation carries its
+--   whole norm history — dated, verified, with an activation record — so
+--   "create a new version" means splitting one real-world operation's kartoni,
+--   norms and analytics across two rows, which is strictly worse for the
+--   auditability the rule meant to protect.
+--
+--   The rule had also decayed into two inconsistencies nobody could see on a
+--   screen:
+--     · an operation archived THROUGH ITS PRODUCT was already allowed back
+--       (archived_by_product = true skipped the check, and the product's
+--       restore has used that since the beginning) — only the manually
+--       archived one was forbidden. Same row, two rules.
+--     · uq_operations_product_op_name_ci is a FULL unique index, so the
+--       archived operation keeps its name and the recommended "new version"
+--       cannot even be created under it. The rule pointed at a door that
+--       does not exist.
+--
+--   What the rule guarded — reviving a stale norm unnoticed — is guarded
+--   better now: the page shows the norm in force with its date and overa, the
+--   karton reads the norm valid ON THE WORK DATE, and since V79 the return
+--   itself is a recorded decision (archive_events), with the actor on it.
+--
+--   The service (OperationService.restoreOperation) owns the one real rule
+--   left: an operation does not come back onto an archived product.
+--
+-- ROLLBACK
+--   CREATE FUNCTION public.block_manual_operation_reactivate() RETURNS trigger
+--       LANGUAGE plpgsql AS $$
+--   begin
+--     if old.is_active = false and new.is_active = true
+--        and old.archived_by_product = false then
+--       raise exception
+--         'Ova operacija je arhivirana manuelno - kreirajte novu verziju operacije.';
+--     end if;
+--     return new;
+--   end;
+--   $$;
+--   CREATE TRIGGER trg_03_operations_block_manual_reactivate
+--       BEFORE UPDATE ON public.operations
+--       FOR EACH ROW EXECUTE FUNCTION public.block_manual_operation_reactivate();
+-- =============================================================================
+
+DROP TRIGGER IF EXISTS trg_03_operations_block_manual_reactivate ON public.operations;
+DROP FUNCTION IF EXISTS public.block_manual_operation_reactivate();

@@ -49,10 +49,34 @@ public class MonthlyReportService {
 
     @Transactional(readOnly = true)
     public MonthlyReportByEmployeeRecordResponse findByEmployeeRecordId(Long employeeRecordId) {
-        MonthlyReport report = monthlyReportRepository.findByEmployeeRecord_Id(employeeRecordId)
-                .orElseThrow(() -> new IllegalArgumentException("MonthlyReport not found for employeeRecordId"));
+        // Asking about a karton that does not exist is a real 404. A karton
+        // that exists but has no report yet is the next case, not this one.
+        if (!employeeRecordRepository.existsById(employeeRecordId)) {
+            throw new jakarta.persistence.EntityNotFoundException(
+                    "EmployeeRecord not found: " + employeeRecordId);
+        }
 
-        return toByEmployeeRecordResponse(report);
+        /*
+         * A karton nobody has entered a shift into yet HAS its figures: zero of
+         * everything. The monthly_reports row is only written once the first
+         * recalculation runs, so refusing here made every fresh karton's board
+         * show a loading skeleton forever — the figures it was waiting for were
+         * never going to arrive, although their value was known all along.
+         *
+         * `id` stays null on purpose: there is no report to open, so the
+         * "Obračun" action, which keys on it, correctly stays disabled.
+         */
+        return monthlyReportRepository.findByEmployeeRecord_Id(employeeRecordId)
+                .map(this::toByEmployeeRecordResponse)
+                .orElseGet(() -> MonthlyReportByEmployeeRecordResponse.builder()
+                        .id(null)
+                        .totalShiftMinutes(0)
+                        .totalAbsenceMinutes(0)
+                        .totalSickLeaveMinutes(0)
+                        .totalWeightedNormMinutes(BigDecimal.ZERO)
+                        .approvedPerformanceRate(BigDecimal.ZERO)
+                        .mealAllowanceNum(0)
+                        .build());
     }
 
     @Transactional(readOnly = true)

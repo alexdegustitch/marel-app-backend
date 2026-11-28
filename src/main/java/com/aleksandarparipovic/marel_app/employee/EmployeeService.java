@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.employee;
 
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.bonus.BonusCategory;
 import com.aleksandarparipovic.marel_app.compensation_scheme.CompensationScheme;
 import com.aleksandarparipovic.marel_app.compensation_scheme.CompensationSchemeRepository;
@@ -62,6 +65,7 @@ import java.util.Optional;
 public class EmployeeService {
 
     private final EmployeeRepository repository;
+    private final ArchiveEventService archiveEventService;
     private final DepartmentRepository departmentRepository;
     private final BonusCategoryRepository bonusCategoryRepository;
     private final EmployeeBonusRepository employeeBonusRepository;
@@ -500,6 +504,11 @@ public class EmployeeService {
         employee.setArchivedAt(OffsetDateTime.now());
         employee.setActive(false);
         repository.save(employee);
+
+        // The decision, written beside the change (V79): the row holds only
+        // the LAST archive, and a return to work clears even that.
+        archiveEventService.record(ArchiveEntityType.EMPLOYEE, id,
+                ArchiveEvent.Action.ARCHIVE, null);
     }
 
     @Transactional(readOnly = true)
@@ -548,7 +557,23 @@ public class EmployeeService {
         // Straight to the period; employees.* are the trigger's mirror of it.
         employmentPeriodService.applyEditedDates(
                 employee.getId(), req.getEmploymentStartDate(), req.getEmploymentEndDate());
-        if (req.getActive() != null)               employee.setActive(req.getActive());
+        if (req.getActive() != null) {
+            employee.setActive(req.getActive());
+            /*
+             * The TRANSITION is the event, not the field: the form sends the
+             * whole employee on every save, so active arrives here on edits
+             * that have nothing to do with the archive. The DB trigger
+             * clears archived_at on the way back up; this writes down that
+             * somebody decided it (V79).
+             */
+            if (wasInactive && req.getActive()) {
+                archiveEventService.record(ArchiveEntityType.EMPLOYEE, id,
+                        ArchiveEvent.Action.RESTORE, null);
+            } else if (!wasInactive && !req.getActive()) {
+                archiveEventService.record(ArchiveEntityType.EMPLOYEE, id,
+                        ArchiveEvent.Action.ARCHIVE, null);
+            }
+        }
         // Routed to the PERIOD, not the column. employees.norm_grace_days is a
         // trigger-maintained mirror and ProbationPolicy reads the period's
         // generated probation_end_date — setting the column alone changed

@@ -20,5 +20,7 @@ public record ProductBaseRow(
         /** What to actually show: displayName, else productName [+ " " + subtype]. */
         String effectiveDisplayName,
         /** An INTERNI proizvod — internal work holder, never on an order. */
-        Boolean virtual
+        Boolean virtual,
+        /** Null = live. The page opens either way; archived draws the banner. */
+        java.time.OffsetDateTime archivedAt
 ) {}
