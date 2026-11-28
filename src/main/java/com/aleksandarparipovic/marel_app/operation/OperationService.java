@@ -209,8 +209,23 @@ public class OperationService {
         /*Operation operation = operationRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Operation not found"));
         return operationMapper.toDto(operation);*/
-        return operationRepository.findByIdWithProduct(id)
+        OperationWithProductNameDto dto = operationRepository.findByIdWithProduct(id)
                 .orElseThrow(()->new IllegalArgumentException("Operation not found"));
+
+        /*
+         * The V77 binding, read from the entity rather than joined into the
+         * projection above: the table takes one row per attribute, so a join
+         * could return this operation more than once and break the Optional.
+         * One row is the service's rule (SPEC odluka 4), so first() is the set.
+         */
+        operationRepository.findById(id)
+                .flatMap(operation -> operation.getVariantBindings().stream().findFirst())
+                .ifPresent(binding -> {
+                    dto.setBindingAttributeName(binding.getAttribute().getName());
+                    dto.setBindingOptionValue(binding.getOption().getValue());
+                });
+
+        return dto;
     }
 
     @Transactional
@@ -334,12 +349,30 @@ public class OperationService {
             throw new WrongPasswordException("Wrong password");
         }
 
+        archiveVerified(id, reason, user);
+    }
+
+    /**
+     * The archive itself, once the actor is known to be who they say they are.
+     *
+     * <p>Split out for the selection bar: archiving twenty ticked operations is
+     * ONE decision and one password, so the hash is matched once by the caller
+     * and each operation is then archived on its own — with every rule a single
+     * archive obeys, including the refusal while a live nalog still owes pieces
+     * of that one operation.
+     */
+    @Transactional
+    public void archiveVerified(Long id, String reason, User user) {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("Razlog arhiviranja je obavezan");
         }
 
         Operation operation = operationRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+
+        if (operation.getArchivedAt() != null) {
+            throw new IllegalStateException("Operacija je već arhivirana.");
+        }
 
         List<String> blockers = operationDetailService.getArchiveBlockers(id);
         if (!blockers.isEmpty()) {
