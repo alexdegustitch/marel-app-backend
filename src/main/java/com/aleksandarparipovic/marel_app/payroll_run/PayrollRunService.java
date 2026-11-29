@@ -162,11 +162,11 @@ public class PayrollRunService {
     public Page<PayrollRunInfoDto> getPagedByYearAndMonth(int year, int month, String globalSearch, String status, Pageable pageable) {
         String search = (globalSearch == null || globalSearch.isBlank()) ? null : globalSearch;
         String statusFilter = (status == null || status.isBlank()) ? null : status;
-        // The director reads only what was handed over: rows still being
-        // prepared are withheld from their list entirely, not just masked.
-        boolean onlySent = payrollVisibilityPolicy.seesOnlySentPayrolls();
+        // Every reader of this list sees every status, the director included
+        // (owner's decision, 2026-11-29); the repository flag stays for a
+        // narrower list should one be wanted again.
         Page<PayrollRunInfoDto> page =
-                payrollRunItemRepository.findPagedByYearAndMonth(year, month, search, statusFilter, onlySent, pageable);
+                payrollRunItemRepository.findPagedByYearAndMonth(year, month, search, statusFilter, false, pageable);
 
         // Withheld in the RESPONSE, not by the screen: a figure the browser
         // never receives cannot be read out of the network tab.
@@ -294,14 +294,9 @@ public class PayrollRunService {
         if (fragment.isEmpty()) {
             return List.of();
         }
-        boolean onlySent = payrollVisibilityPolicy.seesOnlySentPayrolls();
         return payrollRunItemRepository
                 .searchInYear(year, LikePattern.contains(fragment), Math.max(1, Math.min(size, 25)))
                 .stream()
-                // The director's search finds only handed-over payrolls, the same
-                // rule as their list — a hit they cannot open is a broken door.
-                .filter(row -> !onlySent
-                        || "SENT".equals(row.getStatus()) || "LOCKED".equals(row.getStatus()))
                 .map(row -> PayrollRunSearchHit.of(row, payrollVisibilityPolicy.visibleStatus(row.getStatus())))
                 .toList();
     }
