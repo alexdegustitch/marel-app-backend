@@ -74,11 +74,11 @@ class SignInAcceptsUsernameOrEmailIT extends AbstractIntegrationTest {
         // which usernames exist.
         assertThatThrownBy(() -> authService.login(username, "not-the-password", "127.0.0.1", "test"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid username or password");
+                .hasMessage("Pogrešno korisničko ime / email ili šifra.");
 
         assertThatThrownBy(() -> authService.login("nobody-" + System.nanoTime(), PASSWORD, "127.0.0.1", "test"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid username or password");
+                .hasMessage("Pogrešno korisničko ime / email ili šifra.");
     }
 
     private boolean signIn(String identifier) {

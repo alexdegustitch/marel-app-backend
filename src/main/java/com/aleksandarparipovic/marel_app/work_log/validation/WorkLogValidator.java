@@ -9,7 +9,7 @@ import java.time.OffsetDateTime;
 public class WorkLogValidator {
     public void validateTimeRange(OffsetDateTime startAt, OffsetDateTime endAt) {
         if (endAt.isBefore(startAt)) {
-            throw new IllegalArgumentException("endAt must be after or equal to startAt");
+            throw new IllegalArgumentException("Kraj ne sme biti pre početka.");
         }
     }
 
@@ -18,7 +18,7 @@ public class WorkLogValidator {
             return;
         }
         if (operation == null || operation.getProduct() == null || !productId.equals(operation.getProduct().getId())) {
-            throw new IllegalArgumentException("productId does not match selected operation");
+            throw new IllegalArgumentException("Izabrana operacija ne pripada izabranom proizvodu.");
         }
     }
 

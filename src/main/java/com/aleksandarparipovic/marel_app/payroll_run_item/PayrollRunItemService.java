@@ -147,7 +147,7 @@ public class PayrollRunItemService {
     @Transactional(readOnly = true)
     public PayrollRunItem findById(Long id) {
         return withCorrection(payrollRunItemRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found")));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena.")));
     }
 
     /**
@@ -217,7 +217,7 @@ public class PayrollRunItemService {
         entity.setEmployee(referenceProvider.getRequiredReference(Employee.class, request.getEmployeeId(), "employeeId"));
         if (request.getMonthlyReportId() != null) {
             MonthlyReport mr = monthlyReportRepository.findById(request.getMonthlyReportId())
-                    .orElseThrow(() -> new IllegalArgumentException("MonthlyReport not found: " + request.getMonthlyReportId()));
+                    .orElseThrow(() -> new IllegalArgumentException("Mesečni izveštaj nije pronađen (id: " + request.getMonthlyReportId() + ")."));
             entity.setMonthlyReport(mr);
             entity.setPeriod(mr.getStartDate());
         }
@@ -228,7 +228,7 @@ public class PayrollRunItemService {
     @Transactional
     public PayrollRunItem update(Long id, PayrollRunItem entity) {
         if (!payrollRunItemRepository.existsById(id)) {
-            throw new IllegalArgumentException("PayrollRunItem not found");
+            throw new IllegalArgumentException("Stavka obračuna nije pronađena.");
         }
         entity.setId(id);
         return payrollRunItemRepository.save(entity);
@@ -237,7 +237,7 @@ public class PayrollRunItemService {
     @Transactional
     public void delete(Long id) {
         if (!payrollRunItemRepository.existsById(id)) {
-            throw new IllegalArgumentException("PayrollRunItem not found");
+            throw new IllegalArgumentException("Stavka obračuna nije pronađena.");
         }
         payrollRunItemRepository.deleteById(id);
     }
@@ -277,7 +277,7 @@ public class PayrollRunItemService {
 
     private PayrollRunItem loadForPayrollAccess(Long id) {
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         // LOCKED items are immutable snapshots — ignore any version mismatch
         if (STATUS_LOCKED.equals(item.getStatus())) {
@@ -417,7 +417,7 @@ public class PayrollRunItemService {
     public PayrollRunItem lock(Long id) {
         markHumanDecision(id);
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         if (STATUS_LOCKED.equals(item.getStatus())) {
             return item;
@@ -504,7 +504,7 @@ public class PayrollRunItemService {
     public PayrollRunItem submit(Long id, String note) {
         markHumanDecision(id);
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         if (STATUS_APPROVED.equals(item.getStatus())) {
             return item;
@@ -551,7 +551,7 @@ public class PayrollRunItemService {
         }
         markHumanDecision(id);
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         if (STATUS_SENT.equals(item.getStatus())) {
             return item;
@@ -584,7 +584,7 @@ public class PayrollRunItemService {
     public int sendMonth(int year, int month) {
         PayrollRun run = payrollRunRepository.findFirstByReportYearAndReportMonth(year, month)
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "PayrollRun not found for " + year + "/" + month));
+                        "Obračun za " + month + "/" + year + " nije pronađen."));
 
         List<PayrollRunItem> items = payrollRunItemRepository.findByPayrollRun_Id(run.getId()).stream()
                 .filter(i -> i.getArchivedAt() == null)
@@ -690,7 +690,7 @@ public class PayrollRunItemService {
     public PayrollRunItem returnToDraft(Long id, String note) {
         markHumanDecision(id);
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         String before = item.getStatus();
         if (STATUS_DRAFT.equals(before)) {
@@ -756,7 +756,7 @@ public class PayrollRunItemService {
     public PayrollRunItem reopenForChangeRequest(Long id, String note) {
         markHumanDecision(id);
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         String before = item.getStatus();
         if (STATUS_DRAFT.equals(before)) {
@@ -796,7 +796,7 @@ public class PayrollRunItemService {
     @Transactional
     public void recordChangeRequestStep(Long id, String event, String note) {
         PayrollRunItem item = payrollRunItemRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
         recordHandover(item, event, item.getStatus(), item.getStatus(), note);
     }
 
@@ -1063,7 +1063,7 @@ public class PayrollRunItemService {
     public PayrollRunItem unlock(Long id) {
         markHumanDecision(id);
         PayrollRunItem item = payrollRunItemRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         if (!STATUS_LOCKED.equals(item.getStatus())) {
             return item;
@@ -1135,7 +1135,7 @@ public class PayrollRunItemService {
     protected PayrollRunItemDetailResponse getDetails(Long monthlyReportId, String requestedLocale,
                                                      boolean applyFieldAccess) {
         PayrollRunItem item = payrollRunItemRepository.findByMonthlyReport_Id(monthlyReportId)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found for monthlyReportId: " + monthlyReportId));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena za mesečni izveštaj (id: " + monthlyReportId + ")."));
 
         // version check — recalculate if monthly report has advanced
         item = getForPayrollAccess(item.getId());
@@ -1517,7 +1517,7 @@ public class PayrollRunItemService {
     @Transactional
     public PayrollRunItemDetailResponse patch(Long id, PayrollRunItemPatchRequest req) {
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         /*
          * A locked payroll does not move — for anybody, through any door.
@@ -1596,11 +1596,11 @@ public class PayrollRunItemService {
             PayrollSchemeScope patchScope = scopeFor(item);
             for (AdjustmentPatchDto adjPatch : req.getAdjustments()) {
                 PayrollAdjustment adj = payrollAdjustmentRepository.findByIdWithCategory(adjPatch.getId())
-                        .orElseThrow(() -> new IllegalArgumentException("PayrollAdjustment not found: " + adjPatch.getId()));
+                        .orElseThrow(() -> new IllegalArgumentException("Korekcija obračuna nije pronađena (id: " + adjPatch.getId() + ")."));
 
                 if (!adj.getPayrollRunItem().getId().equals(id)) {
                     throw new IllegalArgumentException(
-                            "PayrollAdjustment " + adjPatch.getId() + " does not belong to PayrollRunItem " + id);
+                            "Korekcija obračuna (id: " + adjPatch.getId() + ") ne pripada stavci obračuna (id: " + id + ").");
                 }
 
                 // WHAT MAY BE EDITED IS ENFORCED HERE, NOT IN THE UI.
@@ -1726,7 +1726,7 @@ public class PayrollRunItemService {
     @Transactional
     public void addCustomSettlementLine(Long id, CustomAdjustmentCreateRequest req) {
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
         requireOpenForThisCaller(item);
 
         // No category named — the normal case — means the CUSTOM carrier: the
@@ -1737,7 +1737,7 @@ public class PayrollRunItemService {
                                 "Šifarnik nema CUSTOM stavku — nedostaje migracija V62."))
                 : payrollAdjustmentCategoryRepository.findById(req.getCategoryId())
                         .orElseThrow(() -> new IllegalArgumentException(
-                                "PayrollAdjustmentCategory not found: " + req.getCategoryId()));
+                                "Kategorija korekcije obračuna nije pronađena (id: " + req.getCategoryId() + ")."));
 
         // Data, not a hardcoded section: the šifarnik says where hand-made
         // lines may go — today that is SETTLEMENTS, and opening another
@@ -1827,7 +1827,7 @@ public class PayrollRunItemService {
     @Transactional
     public void reorderSettlementLines(Long id, List<Long> orderedIds) {
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
         requireOpenForThisCaller(item);
         if (payrollVisibilityPolicy.isRestrictedUser()) {
             throw new ConflictException("Nemate pravo da menjate redosled stavki obračuna.");
@@ -1848,7 +1848,7 @@ public class PayrollRunItemService {
             PayrollAdjustment adj = byId.get(adjId);
             if (adj == null) {
                 throw new IllegalArgumentException(
-                        "PayrollAdjustment " + adjId + " is not a settlement line of PayrollRunItem " + id);
+                        "Korekcija obračuna (id: " + adjId + ") nije među obračunskim stavkama stavke obračuna (id: " + id + ").");
             }
             adj.setSortOrder(order);
             adj.setUpdatedAt(OffsetDateTime.now());
@@ -1886,15 +1886,15 @@ public class PayrollRunItemService {
     @Transactional
     public void archiveAdjustmentLine(Long id, Long adjustmentId) {
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
         requireOpenForThisCaller(item);
 
         PayrollAdjustment adj = payrollAdjustmentRepository.findByIdWithCategory(adjustmentId)
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "PayrollAdjustment not found: " + adjustmentId));
+                        "Korekcija obračuna nije pronađena (id: " + adjustmentId + ")."));
         if (!adj.getPayrollRunItem().getId().equals(id)) {
             throw new IllegalArgumentException(
-                    "PayrollAdjustment " + adjustmentId + " does not belong to PayrollRunItem " + id);
+                    "Korekcija obračuna (id: " + adjustmentId + ") ne pripada stavci obračuna (id: " + id + ").");
         }
         if (adj.getArchivedAt() != null) {
             return; // already off this payroll — nothing left to decide
@@ -3894,7 +3894,7 @@ public class PayrollRunItemService {
      */
     private PayrollRunItem loadEditableItem(Long id) {
         PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItem not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
 
         if (STATUS_LOCKED.equals(item.getStatus())) {
             throw new ConflictException("Obračun je zaključan i više se ne menja.");

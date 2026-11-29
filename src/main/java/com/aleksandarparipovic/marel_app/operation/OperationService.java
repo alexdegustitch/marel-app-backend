@@ -62,7 +62,7 @@ public class OperationService {
             return null;
         }
         return workCodeCategoryRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Work code category not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Kategorija rada nije pronađena."));
     }
 
 
@@ -211,10 +211,10 @@ public class OperationService {
     @Transactional(readOnly = true)
     public OperationWithProductNameDto getOperation(Long id){
         /*Operation operation = operationRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Operation not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Operacija nije pronađena."));
         return operationMapper.toDto(operation);*/
         OperationWithProductNameDto dto = operationRepository.findByIdWithProduct(id)
-                .orElseThrow(()->new IllegalArgumentException("Operation not found"));
+                .orElseThrow(()->new IllegalArgumentException("Operacija nije pronađena."));
 
         /*
          * The V77 binding, read from the entity rather than joined into the
@@ -236,7 +236,7 @@ public class OperationService {
     public OperationWithProductInfoRow updateOperation(Long id, OperationUpdateRequest request){
 
         Operation operation = operationRepository.findById(id)
-                .orElseThrow(()-> new IllegalArgumentException("Operation not found"));
+                .orElseThrow(()-> new IllegalArgumentException("Operacija nije pronađena."));
 
         operation.setOpName(request.getOperationName());
         if (operation.isStandalone()) {
@@ -372,7 +372,7 @@ public class OperationService {
         }
 
         Operation operation = operationRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
 
         if (operation.getArchivedAt() != null) {
             throw new IllegalStateException("Operacija je već arhivirana.");
@@ -413,7 +413,7 @@ public class OperationService {
     @Transactional
     public void restoreOperation(Long id) {
         Operation operation = operationRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
         if (!operation.isArchived()) {
             return;
         }
@@ -441,7 +441,7 @@ public class OperationService {
         }
 
         Operation operation = operationRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
 
         operation.setOpName(name);
     }
@@ -454,7 +454,7 @@ public class OperationService {
     @Transactional
     public void changeWorkCodeCategory(Long id, Long workCodeCategoryId) {
         Operation operation = operationRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
 
         // The same invariant every other edit path keeps.
         if (operation.isStandalone() && workCodeCategoryId == null) {
@@ -541,7 +541,7 @@ public class OperationService {
     @Transactional
     public void changeSortOrder(Long id, Integer sortOrder) {
         Operation operation = operationRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
         if (operation.isStandalone()) {
             throw new IllegalArgumentException("Osnovna operacija ne pripada proizvodu, pa nema korak.");
         }
@@ -566,7 +566,7 @@ public class OperationService {
     @Transactional
     public void changeUnitsPerProduct(Long id, Integer unitsPerProduct) {
         Operation operation = operationRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
 
         if (operation.isStandalone()) {
             throw new IllegalArgumentException(
@@ -616,7 +616,7 @@ public class OperationService {
                 throw new IllegalArgumentException("Operacija mora pripadati proizvodu");
             }
             Product product = productRepository.findById(request.getProductId())
-                    .orElseThrow(()-> new EntityNotFoundException("Product not found"));
+                    .orElseThrow(()-> new EntityNotFoundException("Proizvod nije pronađen."));
             operation.setProduct(product);
             boolean normRequired = request.getNormRequired() == null || request.getNormRequired();
             operation.setNormRequired(normRequired);
@@ -718,7 +718,7 @@ public class OperationService {
     @Transactional
     public CopyOperationsResult copyOperationsToProduct(CopyOperationsRequest request) {
         Product target = productRepository.findByIdAndArchivedAtIsNull(request.getTargetProductId())
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
         Set<String> takenNames = operationRepository
                 .findByProductIdAndArchivedAtIsNull(target.getId())
@@ -813,7 +813,7 @@ public class OperationService {
     @Transactional
     public CopyOperationsResult copyTypeOperationsToProduct(CopyTypeOperationsRequest request) {
         Product target = productRepository.findByIdAndArchivedAtIsNull(request.getTargetProductId())
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
         Set<String> takenNames = operationRepository
                 .findByProductIdAndArchivedAtIsNull(target.getId())
@@ -892,7 +892,7 @@ public class OperationService {
             return;
         }
         if (!operation.isNormValueValid()) {
-            throw new IllegalArgumentException("When normRequired is true, minNorm/maxNorm must be > 0 and minNorm <= maxNorm");
+            throw new IllegalArgumentException("Kada je norma obavezna, minimalna i maksimalna norma moraju biti veće od 0, a minimalna ne sme biti veća od maksimalne.");
         }
     }
 }

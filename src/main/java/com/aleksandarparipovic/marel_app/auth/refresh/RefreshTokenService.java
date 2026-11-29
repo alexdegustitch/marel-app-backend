@@ -55,7 +55,7 @@ public class RefreshTokenService {
                     OffsetDateTime.now(),
                     "Refresh token reuse detected"
             );
-            throw new IllegalArgumentException("Invalid refresh token");
+            throw new IllegalArgumentException("Sesija je istekla ili nije važeća. Prijavite se ponovo.");
         }
 
         String replacementRawToken = generateRawToken();
@@ -117,12 +117,12 @@ public class RefreshTokenService {
 
     private RefreshToken findByRawTokenForUpdate(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
-            throw new IllegalArgumentException("Refresh token is required");
+            throw new IllegalArgumentException("Sesija je istekla. Prijavite se ponovo.");
         }
 
         String hashed = hashToken(rawToken);
         return refreshTokenRepository.findByTokenHashForUpdate(hashed)
-                .orElseThrow(() -> new IllegalArgumentException("Invalid refresh token"));
+                .orElseThrow(() -> new IllegalArgumentException("Sesija je istekla ili nije važeća. Prijavite se ponovo."));
     }
 
     private String generateRawToken() {

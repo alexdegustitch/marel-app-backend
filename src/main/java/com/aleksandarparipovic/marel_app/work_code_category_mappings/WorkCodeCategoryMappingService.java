@@ -32,7 +32,7 @@ public class WorkCodeCategoryMappingService {
     @Transactional(readOnly = true)
     public WorkCodeCategoryMappingDto getById(Long id) {
         WorkCodeCategoryMapping mapping = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new EntityNotFoundException("Work code category mapping not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Mapiranje kategorije rada nije pronađeno (id: " + id + ")."));
         return mapper.mapToDto(mapping);
     }
 
@@ -53,7 +53,7 @@ public class WorkCodeCategoryMappingService {
         validateRequest(request.sourceCategoryId(), request.targetCategoryId(), request.validFrom(), request.validUntil());
 
         WorkCodeCategoryMapping mapping = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new EntityNotFoundException("Work code category mapping not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Mapiranje kategorije rada nije pronađeno (id: " + id + ")."));
 
         WorkCodeCategory sourceCategory = resolveCategory(request.sourceCategoryId());
         WorkCodeCategory targetCategory = resolveCategory(request.targetCategoryId());
@@ -72,28 +72,28 @@ public class WorkCodeCategoryMappingService {
     @Transactional
     public WorkCodeCategoryMappingDto archive(Long id) {
         WorkCodeCategoryMapping mapping = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new EntityNotFoundException("Work code category mapping not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Mapiranje kategorije rada nije pronađeno (id: " + id + ")."));
         mapping.setIsActive(false);
         return mapper.mapToDto(repository.save(mapping));
     }
 
     private WorkCodeCategory resolveCategory(Long id) {
         return workCodeCategoryRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Work code category not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Kategorija rada nije pronađena (id: " + id + ")."));
     }
 
     private void validateRequest(Long sourceCategoryId, Long targetCategoryId, java.time.LocalDate validFrom, java.time.LocalDate validUntil) {
         if (sourceCategoryId == null || targetCategoryId == null) {
-            throw new IllegalArgumentException("Source and target category ids are required");
+            throw new IllegalArgumentException("Izvorna i ciljna kategorija su obavezne.");
         }
         if (sourceCategoryId.equals(targetCategoryId)) {
-            throw new IllegalArgumentException("Source and target category must be different");
+            throw new IllegalArgumentException("Izvorna i ciljna kategorija moraju biti različite.");
         }
         if (validFrom == null) {
-            throw new IllegalArgumentException("validFrom is required");
+            throw new IllegalArgumentException("Datum početka važenja je obavezan.");
         }
         if (validUntil != null && validUntil.isBefore(validFrom)) {
-            throw new IllegalArgumentException("validUntil must be greater than or equal to validFrom");
+            throw new IllegalArgumentException("Datum kraja važenja ne sme biti pre datuma početka važenja.");
         }
     }
 }

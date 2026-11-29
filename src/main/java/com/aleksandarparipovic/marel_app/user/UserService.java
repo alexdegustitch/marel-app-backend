@@ -58,7 +58,7 @@ public class UserService {
 
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() ->
-                        new EntityNotFoundException("User not found: " + username)
+                        new EntityNotFoundException("Korisnik nije pronađen: " + username + ".")
                 );
 
         return UserMapper.toDto(user);
@@ -68,7 +68,7 @@ public class UserService {
     public UserDto getUserByUsername(String username) {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() ->
-                        new EntityNotFoundException("User not found: " + username)
+                        new EntityNotFoundException("Korisnik nije pronađen: " + username + ".")
                 );
 
         return UserMapper.toDto(user);
@@ -115,11 +115,11 @@ public class UserService {
         }
 
         if (userRepository.existsByUsername(username)) {
-            throw new IllegalArgumentException("Username already taken");
+            throw new IllegalArgumentException("Korisničko ime je već zauzeto.");
         }
 
         if (userRepository.existsByEmailAddress(email)) {
-            throw new IllegalArgumentException("Email already in use");
+            throw new IllegalArgumentException("Ova e-adresa se već koristi.");
         }
 
         // An account an administrator creates gets the same password rules as one
@@ -131,7 +131,7 @@ public class UserService {
         }
 
         Role role = roleRepository.findByRoleNameIgnoreCase(roleName)
-                .orElseThrow(() -> new IllegalArgumentException("Role not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Uloga nije pronađena."));
 
         User user = User.builder()
                 .username(username)
@@ -315,7 +315,7 @@ public class UserService {
     public UserDto update(Long id, UserUpdateRequest request) {
 
         User user = userRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Korisnik nije pronađen."));
 
         /*
          * A username is chosen once, at registration, and never again — not by its
@@ -370,7 +370,7 @@ public class UserService {
 
         if (request.getRoleName() != null) {
             Role role = roleRepository.findByRoleNameIgnoreCase(request.getRoleName())
-                    .orElseThrow(() -> new IllegalArgumentException("Role not found"));
+                    .orElseThrow(() -> new IllegalArgumentException("Uloga nije pronađena."));
 
             user.setRole(role);
         }
@@ -387,7 +387,7 @@ public class UserService {
     public void softDelete(Long id) {
 
         User user = userRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Korisnik nije pronađen."));
 
         user.setArchivedAt(OffsetDateTime.now());
 
@@ -397,7 +397,7 @@ public class UserService {
     @Transactional
     public void restore(Long id) {
         User user = userRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Korisnik nije pronađen."));
 
         user.setArchivedAt(null);
     }

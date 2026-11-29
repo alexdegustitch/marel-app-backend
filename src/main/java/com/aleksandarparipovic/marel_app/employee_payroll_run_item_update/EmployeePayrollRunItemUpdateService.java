@@ -25,9 +25,9 @@ public class EmployeePayrollRunItemUpdateService {
     @Transactional
     public void upsertActivity(Long payrollRunItemId, Long userId) {
         PayrollRunItem item = payrollRunItemRepository.findById(payrollRunItemId)
-                .orElseThrow(() -> new EntityNotFoundException("PayrollRunItem not found: " + payrollRunItemId));
+                .orElseThrow(() -> new EntityNotFoundException("Stavka obračuna nije pronađena (id: " + payrollRunItemId + ")."));
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found: " + userId));
+                .orElseThrow(() -> new EntityNotFoundException("Korisnik nije pronađen: " + userId + "."));
 
         repository.findByPayrollRunItemIdOrderByLastActivityAtDesc(payrollRunItemId)
                 .stream()

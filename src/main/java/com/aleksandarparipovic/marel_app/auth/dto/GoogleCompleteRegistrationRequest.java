@@ -9,10 +9,10 @@ import lombok.Setter;
 @Setter
 public class GoogleCompleteRegistrationRequest {
 
-    @NotBlank(message = "Register code is required")
+    @NotBlank(message = "Kod za registraciju nedostaje. Pokrenite prijavu preko Google-a ponovo.")
     private String registerCode;
 
-    @NotNull(message = "Role is required")
+    @NotNull(message = "Uloga je obavezna.")
     private Long roleId;
 
     private String mobilePhone;

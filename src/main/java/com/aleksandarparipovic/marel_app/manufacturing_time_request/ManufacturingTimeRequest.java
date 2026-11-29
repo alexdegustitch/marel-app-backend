@@ -180,7 +180,7 @@ public class ManufacturingTimeRequest {
     public void assignTo(User assignee) {
         require(ManufacturingTimeRequestStatus.IN_REVIEW);
         if (assignee == null) {
-            throw new IllegalArgumentException("Assignee is required");
+            throw new IllegalArgumentException("Zaduženi korisnik je obavezan.");
         }
         this.status = ManufacturingTimeRequestStatus.IN_REVIEW;
         this.assignedTo = assignee;
@@ -192,7 +192,7 @@ public class ManufacturingTimeRequest {
             throw new ConflictException("Samo zahtev u obradi može da se prosledi drugom korisniku.");
         }
         if (assignee == null) {
-            throw new IllegalArgumentException("Assignee is required");
+            throw new IllegalArgumentException("Zaduženi korisnik je obavezan.");
         }
         this.assignedTo = assignee;
     }
@@ -250,7 +250,7 @@ public class ManufacturingTimeRequest {
     private void finish(ManufacturingTimeRequestStatus target, User processor, String note) {
         require(target);
         if (processor == null) {
-            throw new IllegalArgumentException("Processor is required");
+            throw new IllegalArgumentException("Obrađivač zahteva je obavezan.");
         }
         this.status = target;
         this.processedBy = processor;

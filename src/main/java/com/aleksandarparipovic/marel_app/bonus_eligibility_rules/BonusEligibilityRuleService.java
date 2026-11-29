@@ -34,7 +34,7 @@ public class BonusEligibilityRuleService {
         List<BonusEligibilityRuleResponse> updated = request.getRules().stream()
                 .map(patch -> {
                     BonusEligibilityRule entity = repository.findByIdAndArchivedAtIsNull(patch.getId())
-                            .orElseThrow(() -> new IllegalArgumentException("BonusEligibilityRule not found: " + patch.getId()));
+                            .orElseThrow(() -> new IllegalArgumentException("Pravilo o pravu na bonus nije pronađeno (id: " + patch.getId() + ")."));
                     if (patch.getMinNumHours() != null)  entity.setMinNumHours(patch.getMinNumHours());
                     if (patch.getSaturdayCount() != null) entity.setSaturdayCount(patch.getSaturdayCount());
                     if (patch.getBonusValue() != null)   entity.setBonusValue(patch.getBonusValue());
@@ -68,7 +68,7 @@ public class BonusEligibilityRuleService {
     public BonusEligibilityRuleResponse findById(Long id) {
         return repository.findByIdAndArchivedAtIsNull(id)
                 .map(BonusEligibilityRuleResponse::new)
-                .orElseThrow(() -> new IllegalArgumentException("Bonus eligibility rule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo o pravu na bonus nije pronađeno (id: " + id + ")."));
     }
 
     @Transactional
@@ -77,7 +77,7 @@ public class BonusEligibilityRuleService {
         applyRequest(entity, request);
 
         if (repository.existsByPeriodAndArchivedAtIsNull(entity.getPeriod())) {
-            throw new IllegalArgumentException("Active bonus eligibility rule already exists for period: " + entity.getPeriod());
+            throw new IllegalArgumentException("Za period " + entity.getPeriod() + " već postoji aktivno pravilo o pravu na bonus.");
         }
 
         return new BonusEligibilityRuleResponse(repository.save(entity));
@@ -86,12 +86,12 @@ public class BonusEligibilityRuleService {
     @Transactional
     public BonusEligibilityRuleResponse update(Long id, BonusEligibilityRuleRequest request) {
         BonusEligibilityRule entity = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new IllegalArgumentException("Bonus eligibility rule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo o pravu na bonus nije pronađeno (id: " + id + ")."));
 
         applyRequest(entity, request);
 
         if (repository.existsByPeriodAndArchivedAtIsNullAndIdNot(entity.getPeriod(), id)) {
-            throw new IllegalArgumentException("Active bonus eligibility rule already exists for period: " + entity.getPeriod());
+            throw new IllegalArgumentException("Za period " + entity.getPeriod() + " već postoji aktivno pravilo o pravu na bonus.");
         }
 
         BonusEligibilityRuleResponse response = new BonusEligibilityRuleResponse(repository.save(entity));
@@ -105,7 +105,7 @@ public class BonusEligibilityRuleService {
     @Transactional
     public void delete(Long id) {
         BonusEligibilityRule entity = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new IllegalArgumentException("Bonus eligibility rule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo o pravu na bonus nije pronađeno (id: " + id + ")."));
         entity.setArchivedAt(OffsetDateTime.now());
         repository.save(entity);
     }

@@ -83,7 +83,7 @@ public final class EmployeeFieldMapper implements EntityFieldMapper<Employee> {
     public Path<?> resolvePath(String fieldName, Root<Employee> root, CriteriaBuilder cb, JoinManager<Employee> jm) {
         TriFunction<Root<Employee>, CriteriaBuilder, JoinManager<Employee>, Path<?>> resolver = FIELD_MAP.get(fieldName);
         if (resolver == null) {
-            throw new IllegalArgumentException("Invalid filter field: " + fieldName);
+            throw new IllegalArgumentException("Nepoznato polje za filtriranje: " + fieldName + ".");
         }
         return resolver.apply(root, cb, jm);
     }

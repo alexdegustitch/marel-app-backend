@@ -20,7 +20,7 @@ public class DailyReportCategoryService {
     @Transactional(readOnly = true)
     public DailyReportCategory findById(Long id) {
         return dailyReportCategoryRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("DailyReportCategory not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Kategorija dnevnog izveštaja nije pronađena."));
     }
 
     @Transactional
@@ -32,7 +32,7 @@ public class DailyReportCategoryService {
     @Transactional
     public DailyReportCategory update(Long id, DailyReportCategory entity) {
         if (!dailyReportCategoryRepository.existsById(id)) {
-            throw new IllegalArgumentException("DailyReportCategory not found");
+            throw new IllegalArgumentException("Kategorija dnevnog izveštaja nije pronađena.");
         }
         entity.setId(id);
         return dailyReportCategoryRepository.save(entity);
@@ -41,7 +41,7 @@ public class DailyReportCategoryService {
     @Transactional
     public void delete(Long id) {
         if (!dailyReportCategoryRepository.existsById(id)) {
-            throw new IllegalArgumentException("DailyReportCategory not found");
+            throw new IllegalArgumentException("Kategorija dnevnog izveštaja nije pronađena.");
         }
         dailyReportCategoryRepository.deleteById(id);
     }

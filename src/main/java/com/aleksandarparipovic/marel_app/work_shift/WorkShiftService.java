@@ -78,12 +78,12 @@ public class WorkShiftService {
     public WorkShiftBasicInfoDto getWorkShiftById(Long id){
         return repository.findById(id)
                 .map(workShiftMapper::toBasicInfoDto)
-                .orElseThrow(() -> new EntityNotFoundException("Shift not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena."));
     }
 
     public WorkShiftInfoDto getWorkShiftInfo(Long id) {
         WorkShift ws = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Shift not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena."));
         DailyReport dr = dailyReportRepository.findByWorkShiftId(id).orElse(null);
         /*
          * Deliberately does NOT report whether the shift is empty.
@@ -497,7 +497,7 @@ public class WorkShiftService {
         // a shift already carrying its breaks writes nothing twice.
         if (Boolean.TRUE.equals(request.getIncludeBreak())) {
             WorkShift shift = repository.findById(created.id())
-                    .orElseThrow(() -> new EntityNotFoundException("Work shift not found: " + created.id()));
+                    .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena (id: " + created.id() + ")."));
             if (!breakLogWriter.ensureBreakLogs(shift).isEmpty()) {
                 recalcQueueService.enqueueDailyJob(shift, "BREAK_LOG");
                 eventPublisher.publishEvent(new DailyRecalcRequestedEvent(DailyRecalcRequestedEvent.Type.DAILY));
@@ -510,7 +510,7 @@ public class WorkShiftService {
         LocalDate workDate = LocalDate.parse(request.getWorkDate());
 
         Shift shift = shiftRepository.findById(request.getShiftType())
-                .orElseThrow(() -> new EntityNotFoundException("Shift not found: " + request.getShiftType()));
+                .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena: " + request.getShiftType() + "."));
 
         // The employee's own hours for the shift when they have them, the
         // default otherwise — one seam for both, see ShiftTimeResolver.
@@ -546,7 +546,7 @@ public class WorkShiftService {
                                                OffsetDateTime endAt) {
         LocalDate workDate = LocalDate.parse(request.getWorkDate());
         Shift shift = shiftRepository.findById(request.getShiftType())
-                .orElseThrow(() -> new EntityNotFoundException("Shift not found: " + request.getShiftType()));
+                .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena: " + request.getShiftType() + "."));
 
         EmployeeRecord employeeRecord = employeeRecordService.getOrCreateMonthlyRecordForWriting(request.getEmployeeId(), workDate);
 
@@ -568,7 +568,7 @@ public class WorkShiftService {
     @Transactional
     public WorkShiftBasicInfoDto updateShift(Long workShiftId, UpdateWorkShiftRequest request) {
         WorkShift workShift = repository.findById(workShiftId)
-                .orElseThrow(() -> new EntityNotFoundException("Work shift not found: " + workShiftId));
+                .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena (id: " + workShiftId + ")."));
 
         // Update supervisor
         workShift.setSupervisor(referenceProvider.getRequiredReference(User.class, request.getSupervisorId(), "supervisorId"));
@@ -580,7 +580,7 @@ public class WorkShiftService {
         workShift.setNote(request.getNotes());
         
         Shift shift = shiftRepository.findById(request.getShiftId())
-                .orElseThrow(() -> new EntityNotFoundException("Shift not found: " + request.getShiftId()));
+                .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena: " + request.getShiftId() + "."));
 
         Window window = resolvedWindow(workShift.getEmployee().getId(), shift, workShift.getWorkDate());
 

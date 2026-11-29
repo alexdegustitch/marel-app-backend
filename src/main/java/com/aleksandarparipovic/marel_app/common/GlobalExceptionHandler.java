@@ -8,11 +8,25 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import java.util.LinkedHashMap;
 import com.aleksandarparipovic.marel_app.work_shift.WorkShiftOverlapException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -36,20 +50,118 @@ public class GlobalExceptionHandler {
                 ));
     }
 
+    /**
+     * A request body refused by bean validation.
+     *
+     * <p>{@code error} carries the sentence the screen shows — Serbian, naming the
+     * field by its form label — because the client reads only {@code error}. It
+     * used to send just {@code errors: ["must be in the past"]}, so the user saw a
+     * bare "Greška" and no hint which field was wrong. {@code errors} stays for
+     * compatibility; {@code fieldErrors} lets a form mark the field itself.
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<?> handleValidationErrors(MethodArgumentNotValidException ex) {
-        var errors = ex.getBindingResult()
-                .getFieldErrors()
-                .stream()
-                .map(DefaultMessageSourceResolvable::getDefaultMessage)
-                .toList();
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        ex.getBindingResult().getFieldErrors()
+                .forEach(fe -> fieldErrors.putIfAbsent(fe.getField(), ValidationErrorMessages.describe(fe)));
 
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(Map.of(
-                        "timestamp", LocalDateTime.now(),
-                        "errors", errors
-                ));
+        List<String> errors = new ArrayList<>(new LinkedHashSet<>(fieldErrors.values()));
+        ex.getBindingResult().getGlobalErrors().stream()
+                .map(DefaultMessageSourceResolvable::getDefaultMessage)
+                .filter(m -> m != null && !m.isBlank())
+                .forEach(errors::add);
+
+        return validationResponse(errors, fieldErrors);
+    }
+
+    /** Constraints on path/query parameters (method validation). */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<?> handleMethodValidation(HandlerMethodValidationException ex) {
+        List<String> errors = ex.getParameterValidationResults().stream()
+                .flatMap(result -> result.getResolvableErrors().stream().map(err -> {
+                    try {
+                        return ValidationErrorMessages.describe(result.unwrap(err, ConstraintViolation.class));
+                    } catch (IllegalArgumentException notAViolation) {
+                        return err.getDefaultMessage();
+                    }
+                }))
+                .filter(m -> m != null && !m.isBlank())
+                .distinct()
+                .toList();
+        return validationResponse(errors, Map.of());
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<?> handleConstraintViolation(ConstraintViolationException ex) {
+        List<String> errors = ex.getConstraintViolations().stream()
+                .map(ValidationErrorMessages::describe)
+                .distinct()
+                .toList();
+        return validationResponse(errors, Map.of());
+    }
+
+    private ResponseEntity<?> validationResponse(List<String> errors, Map<String, String> fieldErrors) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("timestamp", LocalDateTime.now());
+        body.put("error", summarize(errors));
+        body.put("code", "VALIDATION_FAILED");
+        body.put("errors", errors);
+        body.put("fieldErrors", fieldErrors);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    /** One readable line for a toast: up to three problems, then a count. */
+    private static String summarize(List<String> errors) {
+        if (errors.isEmpty()) {
+            return "Neki podaci nisu ispravno popunjeni. Proverite formu i pokušajte ponovo.";
+        }
+        if (errors.size() <= 3) {
+            return String.join(" ", errors);
+        }
+        return String.join(" ", errors.subList(0, 3)) + " (i još " + (errors.size() - 3) + ")";
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<?> handleMissingParameter(MissingServletRequestParameterException ex) {
+        return error(HttpStatus.BAD_REQUEST,
+                "Zahtevu nedostaje podatak „" + ex.getParameterName() + "\". Osvežite stranicu i pokušajte ponovo.");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<?> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return error(HttpStatus.BAD_REQUEST,
+                "Podatak „" + ex.getName() + "\" ima neispravan format. Osvežite stranicu i pokušajte ponovo.");
+    }
+
+    /**
+     * A database constraint refused the write — almost always a duplicate (same
+     * number, code or name) or a reference to something that no longer exists.
+     * Services that can name the clash catch it themselves; this is the fallback
+     * that used to surface as an English 500.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<?> handleDataIntegrity(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation reached the controller: {}", ex.getMostSpecificCause().getMessage());
+        return error(HttpStatus.CONFLICT,
+                "Podaci nisu sačuvani jer se sukobljavaju sa postojećim zapisom — verovatno već postoji "
+                        + "zapis sa istim brojem, šifrom ili nazivom, ili je povezani zapis u međuvremenu obrisan.");
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<?> handleNoResource(NoResourceFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, "Tražena adresa ne postoji na serveru.");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return error(HttpStatus.METHOD_NOT_ALLOWED, "Ova akcija nije podržana na serveru.");
+    }
+
+    private static ResponseEntity<?> error(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of(
+                "timestamp", LocalDateTime.now(),
+                "error", message
+        ));
     }
 
     /**
@@ -155,11 +267,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> handleGeneric(Exception ex) {
+        // Logged, because the body deliberately hides the cause from the user.
+        log.error("Unhandled exception", ex);
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of(
                         "timestamp", LocalDateTime.now(),
-                        "error", "Something went wrong. Please try again."
+                        "error", "Došlo je do neočekivane greške na serveru. Pokušajte ponovo; "
+                                + "ako se ponovi, javite administratoru."
                 ));
     }
 

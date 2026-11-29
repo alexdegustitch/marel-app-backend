@@ -28,7 +28,7 @@ public class ProductManufacturingTimeOperationService {
                 .getActiveOrThrow(req.getProductManufacturingTimeId());
 
         Operation operation = operationRepository.findById(req.getOperationId())
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
 
         ProductManufacturingTimeOperation entity = new ProductManufacturingTimeOperation();
         entity.setProductManufacturingTime(pmt);
@@ -99,9 +99,9 @@ public class ProductManufacturingTimeOperationService {
 
     private ProductManufacturingTimeOperation getActiveOrThrow(Long id) {
         ProductManufacturingTimeOperation entity = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("ProductManufacturingTimeOperation not found with id: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija vremena izrade nije pronađena (id: " + id + ")."));
         if (!Boolean.TRUE.equals(entity.getActive())) {
-            throw new EntityNotFoundException("ProductManufacturingTimeOperation not found with id: " + id);
+            throw new EntityNotFoundException("Operacija vremena izrade nije pronađena (id: " + id + ").");
         }
         return entity;
     }

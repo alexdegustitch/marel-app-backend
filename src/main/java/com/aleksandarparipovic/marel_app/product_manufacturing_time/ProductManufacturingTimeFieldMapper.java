@@ -42,7 +42,7 @@ public final class ProductManufacturingTimeFieldMapper
     ) {
         BiFunction<Root<ProductManufacturingTime>, CriteriaBuilder, Path<?>> resolver = FIELD_MAP.get(fieldName);
         if (resolver == null) {
-            throw new IllegalArgumentException("Invalid filter field: " + fieldName);
+            throw new IllegalArgumentException("Nepoznato polje za filtriranje: " + fieldName + ".");
         }
         return resolver.apply(root, cb);
     }

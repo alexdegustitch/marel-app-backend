@@ -394,7 +394,7 @@ public class AuthController {
             }
         }
 
-        throw new IllegalArgumentException("Refresh token is required");
+        throw new IllegalArgumentException("Sesija je istekla. Prijavite se ponovo.");
     }
 
     /**

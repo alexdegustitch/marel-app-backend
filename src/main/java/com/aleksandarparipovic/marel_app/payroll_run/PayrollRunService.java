@@ -187,7 +187,7 @@ public class PayrollRunService {
     @Transactional(readOnly = true)
     public PayrollRun findById(Long id) {
         return payrollRunRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRun not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Obračun nije pronađen."));
     }
 
     @Transactional
@@ -203,7 +203,7 @@ public class PayrollRunService {
     @Transactional
     public PayrollRun update(Long id, PayrollRun entity) {
         if (!payrollRunRepository.existsById(id)) {
-            throw new IllegalArgumentException("PayrollRun not found");
+            throw new IllegalArgumentException("Obračun nije pronađen.");
         }
         entity.setId(id);
         return payrollRunRepository.save(entity);
@@ -212,7 +212,7 @@ public class PayrollRunService {
     @Transactional
     public void delete(Long id) {
         if (!payrollRunRepository.existsById(id)) {
-            throw new IllegalArgumentException("PayrollRun not found");
+            throw new IllegalArgumentException("Obračun nije pronađen.");
         }
         payrollRunRepository.deleteById(id);
     }
@@ -308,14 +308,14 @@ public class PayrollRunService {
 
     private static void requireSensibleYear(int year) {
         if (year < MIN_YEAR || year > MAX_YEAR) {
-            throw new IllegalArgumentException("year must be between " + MIN_YEAR + " and " + MAX_YEAR + ": " + year);
+            throw new IllegalArgumentException("Godina mora biti između " + MIN_YEAR + " i " + MAX_YEAR + " (uneto: " + year + ").");
         }
     }
 
     /** A month asked for by number must be a real one; "no month" is handled before this. */
     private static int requireSensibleMonth(int month) {
         if (month < 1 || month > 12) {
-            throw new IllegalArgumentException("month must be between 1 and 12: " + month);
+            throw new IllegalArgumentException("Mesec mora biti između 1 i 12 (uneto: " + month + ").");
         }
         return month;
     }

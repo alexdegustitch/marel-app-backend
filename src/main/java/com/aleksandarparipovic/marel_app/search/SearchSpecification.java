@@ -114,7 +114,7 @@ public class SearchSpecification<T> implements Specification<T> {
             case GTE -> compare(path, rawValue, cb::greaterThanOrEqualTo);
             case LT -> compare(path, rawValue, cb::lessThan);
             case LTE -> compare(path, rawValue, cb::lessThanOrEqualTo);
-            default -> throw new IllegalArgumentException("Unsupported operator: " + filter.getOperator());
+            default -> throw new IllegalArgumentException("Nepodržan operator filtera: " + filter.getOperator() + ".");
         };
     }
 
@@ -126,7 +126,7 @@ public class SearchSpecification<T> implements Specification<T> {
     ) {
         String[] fields = filter.getField().split(":");
         if (fields.length != 2) {
-            throw new IllegalArgumentException("CONTAINS_DATE requires field format 'startField:endField'");
+            throw new IllegalArgumentException("Filter po datumu zahteva polje u obliku 'početnoPolje:krajnjePolje'.");
         }
 
         LocalDate date = (LocalDate) convertValue(filter.getValue(), LocalDate.class);
@@ -149,7 +149,7 @@ public class SearchSpecification<T> implements Specification<T> {
         Collection<?> values = toCollection(filter.getValue());
 
         if (values.size() != 2) {
-            throw new IllegalArgumentException("BETWEEN requires exactly two values");
+            throw new IllegalArgumentException("Filter „između“ zahteva tačno dve vrednosti.");
         }
 
         Iterator<?> iterator = values.iterator();
@@ -176,7 +176,7 @@ public class SearchSpecification<T> implements Specification<T> {
     ) {
         Class<?> targetType = wrap(path.getJavaType());
         if (!Comparable.class.isAssignableFrom(targetType)) {
-            throw new IllegalArgumentException("Field is not comparable: " + path.getAlias());
+            throw new IllegalArgumentException("Po ovom polju nije moguće porediti vrednosti: " + path.getAlias() + ".");
         }
 
         Comparable value = (Comparable) convertValue(rawValue, targetType);

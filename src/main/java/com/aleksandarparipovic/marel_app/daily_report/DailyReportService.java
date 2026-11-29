@@ -42,7 +42,7 @@ public class DailyReportService {
     @Transactional(readOnly = true)
     public DailyReport findById(Long id) {
         return dailyReportRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("DailyReport not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Dnevni izveštaj nije pronađen."));
     }
 
     @Transactional(readOnly = true)
@@ -64,7 +64,7 @@ public class DailyReportService {
     @Transactional(readOnly = true)
     public DailyReportDto findByWorkShiftId(Long workShiftId){
         DailyReport report = dailyReportRepository.findByWorkShiftId(workShiftId)
-                .orElseThrow(() -> new IllegalArgumentException("DailyReport not found for workShiftId: " + workShiftId));
+                .orElseThrow(() -> new IllegalArgumentException("Dnevni izveštaj nije pronađen za smenu (id: " + workShiftId + ")."));
 
         return mapper.toDto(report);
     }
@@ -85,7 +85,7 @@ public class DailyReportService {
     public DailyReportDto adjustMeals(Long workShiftId, MealAdjustmentRequest request) {
         DailyReport report = dailyReportRepository.findByWorkShiftId(workShiftId)
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "DailyReport not found for workShiftId: " + workShiftId));
+                        "Dnevni izveštaj nije pronađen za smenu (id: " + workShiftId + ")."));
 
         refuseWhenMonthIsClosed(report);
 
@@ -195,7 +195,7 @@ public class DailyReportService {
     @Transactional
     public DailyReport update(Long id, DailyReport entity) {
         if (!dailyReportRepository.existsById(id)) {
-            throw new IllegalArgumentException("DailyReport not found");
+            throw new IllegalArgumentException("Dnevni izveštaj nije pronađen.");
         }
         entity.setId(id);
         return dailyReportRepository.save(entity);
@@ -204,7 +204,7 @@ public class DailyReportService {
     @Transactional
     public void delete(Long id) {
         if (!dailyReportRepository.existsById(id)) {
-            throw new IllegalArgumentException("DailyReport not found");
+            throw new IllegalArgumentException("Dnevni izveštaj nije pronađen.");
         }
         dailyReportRepository.deleteById(id);
     }

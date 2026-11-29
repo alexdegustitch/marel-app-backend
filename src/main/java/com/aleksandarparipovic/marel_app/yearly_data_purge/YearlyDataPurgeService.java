@@ -64,7 +64,7 @@ public class YearlyDataPurgeService {
 
     private void validateYear(int year) {
         if (year < 2000 || year > 2100) {
-            throw new IllegalArgumentException("Year must be between 2000 and 2100");
+            throw new IllegalArgumentException("Godina mora biti između 2000 i 2100.");
         }
     }
 

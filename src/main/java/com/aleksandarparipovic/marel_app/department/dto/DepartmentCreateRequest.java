@@ -8,7 +8,7 @@ import lombok.Setter;
 @Setter
 public class DepartmentCreateRequest {
 
-    @NotBlank(message = "Name is required")
+    @NotBlank(message = "Naziv je obavezan.")
     private String name;
 
     private String description;

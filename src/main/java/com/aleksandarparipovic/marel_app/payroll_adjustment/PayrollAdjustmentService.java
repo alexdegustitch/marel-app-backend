@@ -37,7 +37,7 @@ public class PayrollAdjustmentService {
     @Transactional(readOnly = true)
     public PayrollAdjustmentResponse findById(Long id) {
         PayrollAdjustment a = payrollAdjustmentRepository.findByIdWithCategory(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollAdjustment not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Korekcija obračuna nije pronađena."));
         return new PayrollAdjustmentResponse(a);
     }
 
@@ -70,7 +70,7 @@ public class PayrollAdjustmentService {
     @Transactional
     public PayrollAdjustmentResponse update(Long id, PayrollAdjustmentUpdateRequest request) {
         PayrollAdjustment entity = payrollAdjustmentRepository.findByIdWithCategory(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollAdjustment not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Korekcija obračuna nije pronađena."));
         requireItemUnlocked(entity.getPayrollRunItem() == null
                 ? null : entity.getPayrollRunItem().getId());
         if (request.getSystemQuantity() != null)   entity.setSystemQuantity(request.getSystemQuantity());
@@ -90,7 +90,7 @@ public class PayrollAdjustmentService {
     @Transactional
     public void delete(Long id) {
         PayrollAdjustment entity = payrollAdjustmentRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollAdjustment not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Korekcija obračuna nije pronađena."));
         requireItemUnlocked(entity.getPayrollRunItem() == null
                 ? null : entity.getPayrollRunItem().getId());
         payrollAdjustmentRepository.delete(entity);

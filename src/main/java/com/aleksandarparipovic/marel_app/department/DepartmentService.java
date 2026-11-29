@@ -25,7 +25,7 @@ public class DepartmentService {
     public DepartmentDto createDepartment(DepartmentCreateRequest request) {
 
         if (departmentRepository.existsByNameIgnoreCase(request.getName().trim())) {
-            throw new IllegalArgumentException("Department with this name already exists");
+            throw new IllegalArgumentException("Odeljenje sa ovim nazivom već postoji.");
         }
 
         Department department = Department.builder()
@@ -82,7 +82,7 @@ public class DepartmentService {
     @Transactional(readOnly = true)
     public DepartmentDto getDepartment(Long id) {
         Department department = departmentRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Department not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Odeljenje nije pronađeno."));
         return mapper.toDto(department);
     }
 
@@ -90,13 +90,13 @@ public class DepartmentService {
     public DepartmentDto updateDepartment(Long id, DepartmentUpdateRequest request) {
 
         Department department = departmentRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Department not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Odeljenje nije pronađeno."));
 
         if (request.getName() != null) {
             String newName = request.getName().trim();
             if (!newName.equalsIgnoreCase(department.getName())
                     && departmentRepository.existsByNameIgnoreCase(newName)) {
-                throw new IllegalArgumentException("Department with this name already exists");
+                throw new IllegalArgumentException("Odeljenje sa ovim nazivom već postoji.");
             }
             department.setName(newName);
         }
@@ -118,7 +118,7 @@ public class DepartmentService {
     @Transactional
     public void softDelete(Long id) {
         Department department = departmentRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Department not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Odeljenje nije pronađeno."));
 
         department.setActive(false);
         departmentRepository.save(department);
@@ -134,7 +134,7 @@ public class DepartmentService {
     @Transactional
     public void restore(Long id) {
         Department department = departmentRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Department not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Odeljenje nije pronađeno."));
 
         department.setActive(true);
         // archived_at can be cleared via trigger or here if you want:

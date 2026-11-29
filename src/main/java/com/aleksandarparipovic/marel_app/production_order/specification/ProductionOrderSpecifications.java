@@ -310,7 +310,7 @@ public final class ProductionOrderSpecifications {
                     case "HIGH_PRIORITY" -> predicates.add(cb.isTrue(root.get("isHighPriority")));
                     case "ANNOUNCED" -> predicates.add(cb.isTrue(root.get("isAnnounced")));
                     case "SUCCESSIVE_DELIVERIES" -> predicates.add(cb.isTrue(root.get("hasSuccessiveDeliveries")));
-                    default -> throw new IllegalArgumentException("Unknown priority flag: " + flag);
+                    default -> throw new IllegalArgumentException("Nepoznata oznaka prioriteta: " + flag + ".");
                 }
             }
             return predicates.isEmpty() ? cb.conjunction() : cb.or(predicates.toArray(new Predicate[0]));

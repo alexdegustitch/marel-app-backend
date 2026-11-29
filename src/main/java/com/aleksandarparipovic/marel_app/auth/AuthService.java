@@ -64,7 +64,7 @@ public class AuthService {
                     // below — but the log says which half failed, because an administrator
                     // reading their own server log is not the person being guarded against.
                     log.info("Sign-in failed: no account matches '{}'", identifier);
-                    return new IllegalArgumentException("Invalid username or password");
+                    return new IllegalArgumentException("Pogrešno korisničko ime / email ili šifra.");
                 });
 
         // Credentials are verified BEFORE the account state is revealed: telling an
@@ -74,7 +74,7 @@ public class AuthService {
         // anything else lets a stranger harvest valid usernames by watching the wording.
         if (user.getPasswordHash() == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
             log.info("Sign-in failed: wrong password for '{}'", user.getUsername());
-            throw new IllegalArgumentException("Invalid username or password");
+            throw new IllegalArgumentException("Pogrešno korisničko ime / email ili šifra.");
         }
 
         requireUsableAccount(user);
@@ -368,7 +368,7 @@ public class AuthService {
     @Transactional
     public LoginResponse issueTokensForUserId(Long userId, String ipAddress, String userAgent) {
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Korisnik nije pronađen."));
 
         requireUsableAccount(user);
 

@@ -30,7 +30,7 @@ public class RoleService {
     public RoleDto create(String name) {
 
         if (roleRepository.existsByRoleNameIgnoreCase(name)) {
-            throw new IllegalArgumentException("Role already exists: " + name);
+            throw new IllegalArgumentException("Uloga već postoji: " + name + ".");
         }
 
         Role role = Role.builder()

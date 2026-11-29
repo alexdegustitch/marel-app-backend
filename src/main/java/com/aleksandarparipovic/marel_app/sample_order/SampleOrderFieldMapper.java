@@ -58,7 +58,7 @@ public final class SampleOrderFieldMapper implements EntityFieldMapper<SampleOrd
     public Path<?> resolvePath(String fieldName, Root<SampleOrder> root, CriteriaBuilder cb, JoinManager<SampleOrder> joinManager) {
         TriFunction<Root<SampleOrder>, CriteriaBuilder, JoinManager<SampleOrder>, Path<?>> resolver = FIELD_MAP.get(fieldName);
         if (resolver == null) {
-            throw new IllegalArgumentException("Invalid filter field: " + fieldName);
+            throw new IllegalArgumentException("Nepoznato polje za filtriranje: " + fieldName + ".");
         }
         return resolver.apply(root, cb, joinManager);
     }

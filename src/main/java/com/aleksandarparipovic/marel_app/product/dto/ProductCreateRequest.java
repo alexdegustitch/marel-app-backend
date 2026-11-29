@@ -9,14 +9,14 @@ import lombok.Setter;
 @Setter
 public class ProductCreateRequest {
 
-    @NotBlank(message = "Product name is required")
-    @Size(max = 255, message = "Product name is too long")
+    @NotBlank(message = "Naziv proizvoda je obavezan.")
+    @Size(max = 255, message = "Naziv proizvoda može imati najviše 255 znakova.")
     private String productName;
 
-    @Size(max = 100, message = "Product code is too long")
+    @Size(max = 100, message = "Šifra proizvoda može imati najviše 100 znakova.")
     private String productCode;
 
-    @Size(max = 1000, message = "Description is too long")
+    @Size(max = 1000, message = "Opis može imati najviše 1000 znakova.")
     private String description;
 
     // Catalogue placement + fields. All optional — a product can start uncategorised.

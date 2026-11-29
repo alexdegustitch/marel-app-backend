@@ -8,6 +8,6 @@ import lombok.Setter;
 @Setter
 public class GoogleExchangeRequest {
 
-    @NotBlank(message = "Code is required")
+    @NotBlank(message = "Kod za prijavu nedostaje. Pokrenite prijavu preko Google-a ponovo.")
     private String code;
 }

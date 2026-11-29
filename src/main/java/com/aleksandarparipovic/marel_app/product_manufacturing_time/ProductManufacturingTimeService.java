@@ -57,10 +57,10 @@ public class ProductManufacturingTimeService {
     @Transactional
     public ProductManufacturingTimeDto create(ProductManufacturingTimeCreateRequest req, Authentication authentication) {
         User user = userRepository.findByUsername(authentication.getName())
-                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Korisnik nije pronađen."));
 
         Product product = productRepository.findById(req.getProductId())
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
         ProductManufacturingTime entity = new ProductManufacturingTime();
         entity.setUser(user);
@@ -91,7 +91,7 @@ public class ProductManufacturingTimeService {
     @Transactional
     public ProductManufacturingTime createForUser(ProductManufacturingTimeCreateRequest req, User user) {
         Product product = productRepository.findById(req.getProductId())
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
         ProductManufacturingTime entity = new ProductManufacturingTime();
         entity.setUser(user);
@@ -165,7 +165,7 @@ public class ProductManufacturingTimeService {
     @Transactional(readOnly = true)
     public List<ProductManufacturingTimeDto> getForCurrentUser(Authentication authentication) {
         User user = userRepository.findByUsername(authentication.getName())
-                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Korisnik nije pronađen."));
         return repository.findByUser_IdAndActiveTrueOrderByDateOfIssueDesc(user.getId())
                 .stream()
                 .map(this::toDto)
@@ -178,7 +178,7 @@ public class ProductManufacturingTimeService {
     @Transactional(readOnly = true)
     public Page<ProductManufacturingTimeDto> searchMine(SearchRequest request, Authentication authentication) {
         User user = userRepository.findByUsername(authentication.getName())
-                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Korisnik nije pronađen."));
         Specification<ProductManufacturingTime> spec = activeOnly()
                 .and(ownedBy(user.getId()))
                 .and(new SearchSpecification<>(request, FIELD_MAPPER));
@@ -307,9 +307,9 @@ public class ProductManufacturingTimeService {
 
     public ProductManufacturingTime getActiveOrThrow(Long id) {
         ProductManufacturingTime entity = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("ProductManufacturingTime not found with id: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Vreme izrade nije pronađeno (id: " + id + ")."));
         if (!Boolean.TRUE.equals(entity.getActive())) {
-            throw new EntityNotFoundException("ProductManufacturingTime not found with id: " + id);
+            throw new EntityNotFoundException("Vreme izrade nije pronađeno (id: " + id + ").");
         }
         return entity;
     }
@@ -319,7 +319,7 @@ public class ProductManufacturingTimeService {
 
         for (ProductManufacturingTimeOperationRequest opReq : requests) {
             Operation operation = operationRepository.findById(opReq.getOperationId())
-                    .orElseThrow(() -> new EntityNotFoundException("Operation not found with id: " + opReq.getOperationId()));
+                    .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena (id: " + opReq.getOperationId() + ")."));
 
             ProductManufacturingTimeOperation op = new ProductManufacturingTimeOperation();
             op.setProductManufacturingTime(pmt);
