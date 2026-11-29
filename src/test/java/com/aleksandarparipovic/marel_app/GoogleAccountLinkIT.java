@@ -56,21 +56,15 @@ class GoogleAccountLinkIT extends AbstractIntegrationTest {
     /** Plain {@code @EventListener}s: these tests roll back and never commit. */
     static class MailSpy {
         final List<AccountMailer.GoogleLinked> linked = new ArrayList<>();
-        final List<AccountMailer.GoogleUnlinked> unlinked = new ArrayList<>();
 
         @EventListener
         void onLinked(AccountMailer.GoogleLinked event) {
             linked.add(event);
         }
 
-        @EventListener
-        void onUnlinked(AccountMailer.GoogleUnlinked event) {
-            unlinked.add(event);
-        }
 
         void clear() {
             linked.clear();
-            unlinked.clear();
         }
     }
 
@@ -222,13 +216,12 @@ class GoogleAccountLinkIT extends AbstractIntegrationTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("već povezan");
 
-        // Severing is the only way to move the link, and severing asks for the
-        // password — an overwrite would have been a severance without the proof.
-        // Refused at the START of the round-trip, so nobody is sent to Google
-        // only to be turned away on the way back.
+        // A join stays put: there is no severing, and an overwrite would move the
+        // sign-in route without proof. Refused at the START of the round-trip, so
+        // nobody is sent to Google only to be turned away on the way back.
         assertThatThrownBy(() -> linkService.startLink(user.getId(), "web"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Prekinite postojeću vezu");
+                .hasMessageContaining("već povezan sa Google nalogom prvi@gmail.com");
     }
 
     // ── The code belongs to one profile ─────────────────────────────────────
@@ -256,7 +249,6 @@ class GoogleAccountLinkIT extends AbstractIntegrationTest {
         String code = aCodeFor(user, "108-sub", "pera@gmail.com");
 
         linkService.completeLink(user.getId(), code);
-        linkService.unlink(user.getId(), PASSWORD);
 
         assertThatThrownBy(() -> linkService.completeLink(user.getId(), code))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -274,54 +266,6 @@ class GoogleAccountLinkIT extends AbstractIntegrationTest {
                 .hasMessageContaining("identifikator");
     }
 
-    // ── Severing ────────────────────────────────────────────────────────────
-
-    @Test
-    @DisplayName("severing asks for the password and then clears the join")
-    void severs() {
-        User user = anAccount();
-        linkService.completeLink(user.getId(), aCodeFor(user, "108-sub", "pera@gmail.com"));
-
-        assertThatThrownBy(() -> linkService.unlink(user.getId(), "pogresna-lozinka"))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThat(linkService.status(user.getId()).linked()).isTrue();
-
-        GoogleLinkStatusResponse after = linkService.unlink(user.getId(), PASSWORD);
-
-        assertThat(after.linked()).isFalse();
-        assertThat(after.googleEmail()).isNull();
-
-        User saved = userRepository.findById(user.getId()).orElseThrow();
-        assertThat(saved.getGoogleSubject()).isNull();
-        assertThat(saved.getGoogleLinkedAt()).isNull();
-
-        assertThat(mail.unlinked).singleElement().satisfies(event ->
-                assertThat(event.googleEmail()).isEqualTo("pera@gmail.com"));
-
-        // And the Google account is free again, for this profile or another.
-        assertThat(authService.findGoogleUserForLogin(googleSignIn("108-sub", "pera@gmail.com")))
-                .isEmpty();
-    }
-
-    @Test
-    @DisplayName("an account with no password cannot sever its only way in")
-    void refusesSeveringWithoutALocalPassword() {
-        User user = anAccount();
-        linkService.completeLink(user.getId(), aCodeFor(user, "108-sub", "pera@gmail.com"));
-
-        // A legacy Google-provisioned account: verified identity, no local password.
-        User passwordless = userRepository.findById(user.getId()).orElseThrow();
-        passwordless.setPasswordHash(null);
-        userRepository.saveAndFlush(passwordless);
-
-        assertThatThrownBy(() -> linkService.unlink(user.getId(), PASSWORD))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Prvo postavite lozinku");
-
-        assertThat(linkService.status(user.getId()).linked()).isTrue();
-        assertThat(linkService.status(user.getId()).hasPassword()).isFalse();
-    }
-
     @Test
     @DisplayName("a join begins with a Google URL carrying a single-use state")
     void startsWithAnAuthorizationUrl() {
@@ -336,13 +280,92 @@ class GoogleAccountLinkIT extends AbstractIntegrationTest {
         assertThat(url).contains("prompt=select_account");
     }
 
+    // ── Registering through Google ──────────────────────────────────────────
+
+    private Long registrableRoleId() {
+        return roleRepository.findAll().stream()
+                .filter(r -> !"developer".equalsIgnoreCase(r.getRoleName()))
+                .findFirst().orElseThrow().getId();
+    }
+
     @Test
-    @DisplayName("severing a profile that has no join is refused")
-    void refusesSeveringNothing() {
+    @DisplayName("an account registered through Google is born joined, so the profile offers no join")
+    void registrationThroughGoogleIsAlreadyJoined() {
+        int n = COUNTER.incrementAndGet();
+        String gmail = "greg" + n + "@gmail.com";
+
+        Long id = authService.completeGoogleRegistration(
+                "reg-sub-" + n, gmail, "Ana", "Anić", registrableRoleId(), null,
+                PASSWORD, PASSWORD).userId();
+
+        GoogleLinkStatusResponse status = linkService.status(id);
+        assertThat(status.linked()).isTrue();
+        assertThat(status.googleEmail()).isEqualTo(gmail);
+        assertThat(status.linkedAt()).isNotNull();
+
+        // And starting a second join is refused, as for any joined profile.
+        assertThatThrownBy(() -> linkService.startLink(id, "web"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("već povezan");
+
+        // Sign-in now answers by the subject, not by the address coincidence.
+        assertThat(authService.findGoogleUserForLogin(googleSignIn("reg-sub-" + n, "renamed" + n + "@gmail.com")))
+                .map(User::getId).contains(id);
+    }
+
+    @Test
+    @DisplayName("registering through a Google account another profile is joined to is refused")
+    void registrationThroughAnAlreadyJoinedGoogleAccountIsRefused() {
+        User other = anAccount();
+        linkService.completeLink(other.getId(), aCodeFor(other, "taken-sub", "taken@gmail.com"));
+
+        assertThatThrownBy(() -> authService.completeGoogleRegistration(
+                "taken-sub", "taken@gmail.com", "Ana", "Anić", registrableRoleId(), null,
+                PASSWORD, PASSWORD))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("već povezan sa drugim profilom");
+    }
+
+    // ── Joined on Google sign-in by account address ─────────────────────────
+
+    @Test
+    @DisplayName("signing in with Google by the account address records the join")
+    void signInByAccountAddressRecordsTheJoin() {
         User user = anAccount();
 
-        assertThatThrownBy(() -> linkService.unlink(user.getId(), PASSWORD))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("nije povezan");
+        boolean recorded = authService.recordGoogleJoinOnSignIn(
+                user.getId(), googleSignIn("addr-sub", user.getEmailAddress().toUpperCase()));
+
+        assertThat(recorded).isTrue();
+        GoogleLinkStatusResponse status = linkService.status(user.getId());
+        assertThat(status.linked()).isTrue();
+        assertThat(status.linkedAt()).isNotNull();
+        assertThat(userRepository.findById(user.getId()).orElseThrow().getGoogleSubject())
+                .isEqualTo("addr-sub");
+    }
+
+    @Test
+    @DisplayName("sign-in records nothing for an already joined profile, an unverified or foreign address")
+    void signInRecordsNothingWhenUnsafe() {
+        User joined = anAccount();
+        linkService.completeLink(joined.getId(), aCodeFor(joined, "own-sub", "own@gmail.com"));
+        assertThat(authService.recordGoogleJoinOnSignIn(
+                joined.getId(), googleSignIn("other-sub", joined.getEmailAddress()))).isFalse();
+        assertThat(userRepository.findById(joined.getId()).orElseThrow().getGoogleSubject())
+                .isEqualTo("own-sub");
+
+        User unverified = anAccount();
+        assertThat(authService.recordGoogleJoinOnSignIn(unverified.getId(),
+                new GoogleUserInfo("u-sub", unverified.getEmailAddress(), false, "P", "P"))).isFalse();
+
+        User foreign = anAccount();
+        assertThat(authService.recordGoogleJoinOnSignIn(
+                foreign.getId(), googleSignIn("f-sub", "someone.else@gmail.com"))).isFalse();
+
+        // A subject another profile already answers for is left alone too.
+        User clash = anAccount();
+        assertThat(authService.recordGoogleJoinOnSignIn(
+                clash.getId(), googleSignIn("own-sub", clash.getEmailAddress()))).isFalse();
+        assertThat(linkService.status(clash.getId()).linked()).isFalse();
     }
 }

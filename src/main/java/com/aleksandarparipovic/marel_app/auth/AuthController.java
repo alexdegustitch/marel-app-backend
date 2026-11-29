@@ -160,7 +160,8 @@ public class AuthController {
                 // No local account yet: don't create one blind — the user still needs to pick
                 // a role (and optionally enter a phone number), same as normal registration.
                 String registerCode = googlePendingRegistrationStore.issue(
-                        new GooglePendingRegistrationStore.GoogleProfile(info.email(), info.givenName(), info.familyName())
+                        new GooglePendingRegistrationStore.GoogleProfile(
+                                info.subject(), info.email(), info.givenName(), info.familyName())
                 );
                 return respondWithResult(entry.clientType(), "registerCode", registerCode);
             }
@@ -168,6 +169,15 @@ public class AuthController {
             User user = existing.get();
             if (!Boolean.TRUE.equals(user.getActive()) || user.getArchivedAt() != null) {
                 return respondWithResult(entry.clientType(), "error", "pending_approval");
+            }
+
+            try {
+                // A profile matched only by its account address gets the join
+                // recorded now, so it is matched by subject from here on.
+                authService.recordGoogleJoinOnSignIn(user.getId(), info);
+            } catch (Exception joinEx) {
+                // Never let the join cost the person their sign-in.
+                log.warn("[AuthController] Could not record Google join for user {}", user.getId(), joinEx);
             }
 
             String handoffCode = googleHandoffCodeStore.issue(user.getId());
@@ -235,7 +245,7 @@ public class AuthController {
                 .orElseThrow(() -> new IllegalArgumentException("Kod je istekao ili je nevažeći. Pokušajte ponovo preko Google-a."));
 
         RegisterResponse response = authService.completeGoogleRegistration(
-                profile.email(), profile.firstName(), profile.lastName(),
+                profile.subject(), profile.email(), profile.firstName(), profile.lastName(),
                 request.getRoleId(), request.getMobilePhone(),
                 request.getPassword(), request.getConfirmPassword()
         );

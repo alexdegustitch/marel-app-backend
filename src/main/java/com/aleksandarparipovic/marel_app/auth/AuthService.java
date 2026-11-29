@@ -271,14 +271,29 @@ public class AuthService {
      * which made every such confirmation permanently refuse them with "wrong
      * password". Google remains the convenient way in; the password is the
      * signature.
+     *
+     * <p><b>The account is born JOINED to the Google account it was made with</b>
+     * ({@code google_subject}/{@code google_email}/{@code google_linked_at}). Choosing
+     * to register through Google is the person's own statement that the two belong
+     * together — the same claim the profile page's "Poveži Google nalog" records —
+     * so the profile must not then offer to join what is already joined.
      */
     @Transactional
     public RegisterResponse completeGoogleRegistration(
-            String email, String firstName, String lastName, Long roleId, String mobilePhone,
+            String googleSubject, String email, String firstName, String lastName, Long roleId, String mobilePhone,
             String password, String confirmPassword
     ) {
         if (userRepository.existsByEmailAddress(email)) {
             throw new IllegalArgumentException("Nalog sa ovom email adresom već postoji");
+        }
+
+        boolean hasSubject = googleSubject != null && !googleSubject.isBlank();
+        if ((hasSubject && userRepository.findByGoogleSubject(googleSubject).isPresent())
+                || userRepository.findByGoogleEmailIgnoreCase(email).isPresent()) {
+            // Another profile already answers for this Google account; a second one
+            // would leave the sign-in choosing between two (uq_users_google_*).
+            throw new IllegalArgumentException(
+                    "Taj Google nalog je već povezan sa drugim profilom u aplikaciji.");
         }
 
         Role role = roleRepository.findById(roleId)
@@ -314,6 +329,9 @@ public class AuthService {
                 .role(role)
                 .accountStatus(UserAccountStatus.PENDING_APPROVAL)
                 .active(false)
+                .googleSubject(hasSubject ? googleSubject : null)
+                .googleEmail(hasSubject ? email : null)
+                .googleLinkedAt(hasSubject ? java.time.OffsetDateTime.now() : null)
                 .build();
 
         User saved = userRepository.save(user);
@@ -347,10 +365,10 @@ public class AuthService {
      *       nothing to migrate and nothing to join.</li>
      * </ol>
      *
-     * <p>Nothing is WRITTEN here, not even when the third question is what
-     * answered: recording a subject off the back of a matching address would be
-     * the application joining two accounts on somebody's behalf, and that is the
-     * one claim only the person themselves may make (see {@code V74}).
+     * <p>Nothing is WRITTEN here — this only answers who is signing in, and it
+     * answers for refused sign-ins too (pending, archived). Recording the join
+     * when the third question answered is {@link #recordGoogleJoinOnSignIn}'s
+     * job, and happens only once the sign-in actually goes through.
      */
     @Transactional(readOnly = true)
     public java.util.Optional<User> findGoogleUserForLogin(GoogleUserInfo info) {
@@ -363,6 +381,48 @@ public class AuthService {
 
         return userRepository.findByGoogleEmailIgnoreCase(info.email())
                 .or(() -> userRepository.findByEmailAddressIgnoreCase(info.email()));
+    }
+
+    /**
+     * Record the join for a profile that just signed in with Google through the
+     * ACCOUNT-ADDRESS match (the third question of {@link #findGoogleUserForLogin}).
+     *
+     * <p>Typically somebody who registered through Google before registration
+     * recorded the join itself. Signing in with that Google account is their own
+     * act and proves they own it, so from here on they are matched by Google's
+     * stable subject — and the profile page stops offering a join they already
+     * have.
+     *
+     * <p>Quietly does nothing when there is nothing safe to record: the profile is
+     * already joined, Google does not vouch for the address or gave no subject,
+     * the address is not this profile's own, or another profile already answers
+     * for this Google account. Never refuses: a sign-in must not fail over this.
+     *
+     * @return whether a join was recorded
+     */
+    @Transactional
+    public boolean recordGoogleJoinOnSignIn(Long userId, GoogleUserInfo info) {
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null || user.getGoogleSubject() != null || user.getGoogleEmail() != null) {
+            return false;
+        }
+        if (!info.emailVerified() || info.subject() == null || info.subject().isBlank()
+                || info.email() == null || user.getEmailAddress() == null
+                || !user.getEmailAddress().trim().equalsIgnoreCase(info.email().trim())) {
+            return false;
+        }
+        if (userRepository.findByGoogleSubject(info.subject()).isPresent()
+                || userRepository.findByGoogleEmailIgnoreCase(info.email()).isPresent()) {
+            return false;
+        }
+
+        user.setGoogleSubject(info.subject());
+        user.setGoogleEmail(info.email().trim());
+        user.setGoogleLinkedAt(java.time.OffsetDateTime.now());
+        userRepository.save(user);
+
+        log.info("Google account joined to user {} on Google sign-in by account address", user.getId());
+        return true;
     }
 
     @Transactional

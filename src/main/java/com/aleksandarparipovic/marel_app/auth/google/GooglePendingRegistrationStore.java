@@ -23,7 +23,13 @@ public class GooglePendingRegistrationStore {
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Entry> pending = new ConcurrentHashMap<>();
 
-    public record GoogleProfile(String email, String firstName, String lastName) {
+    /**
+     * @param subject Google's stable {@code sub}. Carried through so the account
+     *                created from this round-trip is recorded as JOINED to the
+     *                Google account it was made with — registering through Google
+     *                is the person's own statement that the two belong together.
+     */
+    public record GoogleProfile(String subject, String email, String firstName, String lastName) {
     }
 
     private record Entry(GoogleProfile profile, Instant issuedAt) {

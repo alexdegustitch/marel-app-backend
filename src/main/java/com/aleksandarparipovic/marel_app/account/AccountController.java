@@ -143,21 +143,6 @@ public class AccountController {
                 currentUserService.getCurrentUserId(), request.getCode()));
     }
 
-    /**
-     * Severs the join. Needs the password, and refuses while the account has none.
-     *
-     * <p>A body on a DELETE, which is unusual — but the alternative is the password
-     * in a query string, and a credential in a URL ends up in every access log and
-     * every browser history.
-     */
-    @DeleteMapping("/google")
-    public ResponseEntity<GoogleLinkStatusResponse> unlinkGoogle(
-            @RequestBody @Valid GoogleUnlinkRequest request
-    ) {
-        return ResponseEntity.ok(googleAccountLinkService.unlink(
-                currentUserService.getCurrentUserId(), request.getCurrentPassword()));
-    }
-
     /** Put on the request by {@link JwtAuthenticationFilter} from the token's `sid` claim. */
     private static String sessionIdOf(HttpServletRequest request) {
         Object attribute = request.getAttribute(JwtAuthenticationFilter.SESSION_ID_ATTRIBUTE);
