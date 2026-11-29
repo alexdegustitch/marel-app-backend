@@ -273,11 +273,19 @@ public class GlobalExceptionHandler {
     ) {
         // Rethrown rather than swallowed into the generic 500 handler below, which
         // would otherwise turn every authorization failure into "Something went wrong".
+        //
+        // Our own refusals carry a Serbian sentence saying WHY ("Obračun još nije
+        // predat.") and that sentence is passed on. Only Spring's own bare
+        // "Access Denied" (a failed @PreAuthorize) gets the generic wording.
+        String message = ex.getMessage();
+        if (message == null || message.isBlank() || "Access Denied".equalsIgnoreCase(message.trim())) {
+            message = "Nemate ovlašćenje za ovu akciju.";
+        }
         return ResponseEntity
                 .status(HttpStatus.FORBIDDEN)
                 .body(Map.of(
                         "timestamp", LocalDateTime.now(),
-                        "error", "Nemate ovlašćenje za ovu akciju."
+                        "error", message
                 ));
     }
 

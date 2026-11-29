@@ -1114,12 +1114,10 @@ public class PayrollRunItemService {
      */
     @Transactional
     public PayrollRunItemDetailResponse getDetails(Long monthlyReportId, String requestedLocale) {
-        // The director reads only what was handed over. Checked HERE, at the
-        // reading door, and not in the applyFieldAccess=false variant below —
-        // that one builds internal snapshots (for example the RETURNED step's
-        // own record, taken right after the status left SENT) and a record must
-        // not fail to be written because its writer may not read it back.
-        refuseIfNotYetVisible(findOrJoinStartedMonth(monthlyReportId));
+        // Every status is readable here, the director's included (owner's
+        // decision, 2026-11-29). Writes on a payroll not yet handed over stay
+        // refused to the director — see refuseIfNotYetHandedOver.
+        findOrJoinStartedMonth(monthlyReportId);
         return getDetails(monthlyReportId, requestedLocale, true);
     }
 
@@ -1995,23 +1993,21 @@ public class PayrollRunItemService {
                         "Obračun je predat obračunskoj službi. Za izmenu podnesite zahtev.");
             }
         }
-        refuseIfNotYetVisible(item);
+        refuseIfNotYetHandedOver(item);
     }
 
     /**
-     * The director works only with what was handed over: a DRAFT or APPROVED
-     * payroll does not exist for them — not on lists, not as a detail, not as a
-     * write. AccessDenied rather than Conflict, because for this reader the
-     * payroll is not there at all.
+     * The director reads a DRAFT or APPROVED payroll but does not change it: the
+     * month is still the supervisors' until it is handed over.
      */
-    private void refuseIfNotYetVisible(PayrollRunItem item) {
-        if (!payrollVisibilityPolicy.seesOnlySentPayrolls()) {
+    private void refuseIfNotYetHandedOver(PayrollRunItem item) {
+        if (!payrollVisibilityPolicy.editsOnlySentPayrolls()) {
             return;
         }
         String status = item.getStatus();
         if (STATUS_DRAFT.equals(status) || STATUS_APPROVED.equals(status)) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "Obračun još nije predat.");
+            throw new ConflictException(
+                    "Obračun još nije predat. Možete ga pregledati, a menja se tek kada ga administrator preda.");
         }
     }
 
@@ -3106,7 +3102,7 @@ public class PayrollRunItemService {
                 && !STATUS_LOCKED.equals(item.getStatus())
                 && !((STATUS_APPROVED.equals(item.getStatus()) || STATUS_SENT.equals(item.getStatus()))
                         && payrollVisibilityPolicy.isRestrictedUser())
-                && !(payrollVisibilityPolicy.seesOnlySentPayrolls()
+                && !(payrollVisibilityPolicy.editsOnlySentPayrolls()
                         && (STATUS_DRAFT.equals(item.getStatus())
                                 || STATUS_APPROVED.equals(item.getStatus())));
 

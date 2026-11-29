@@ -21,7 +21,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
@@ -271,39 +270,41 @@ class PayrollSendIT extends AbstractIntegrationTest {
     // ── What the director reads ──────────────────────────────────────────────
 
     @Test
-    @DisplayName("the director reads nothing before the handover, and everything after it")
-    void directorSeesOnlySent() {
+    @DisplayName("the director reads a payroll in every status, but changes it only after the handover")
+    void directorReadsEveryStatusButEditsOnlySent() {
         var scenario = fixture.scenario().period(PERIOD).build();
         Long monthlyReportId = scenario.monthlyReport().getId();
         Long id = scenario.item().getId();
 
-        signedInAs(newUser("dir", "admin"));
-        assertThatThrownBy(() -> payrollRunItemService.getDetails(monthlyReportId, null))
-                .isInstanceOf(AccessDeniedException.class);
+        var note = new com.aleksandarparipovic.marel_app.payroll_run_item.dto.PayrollRunItemPatchRequest();
+        org.springframework.test.util.ReflectionTestUtils.setField(note, "note", "pogledano");
 
-        SecurityContextHolder.clearContext();
-        payrollRunItemService.submit(id, null);
-
-        signedInAs(newUser("dir", "admin"));
-        assertThatThrownBy(() -> payrollRunItemService.getDetails(monthlyReportId, null))
-                .isInstanceOf(AccessDeniedException.class);
-
-        SecurityContextHolder.clearContext();
-        payrollRunItemService.sendOne(id, "ide ranije");
-
+        // DRAFT: readable (owner's decision, 2026-11-29), not writable.
         signedInAs(newUser("dir", "admin"));
         assertThat(payrollRunItemService.getDetails(monthlyReportId, null)).isNotNull();
+        assertThatThrownBy(() -> payrollRunItemService.patch(id, note))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("još nije predat");
 
-        // The developer seat keeps the full view — it is engineering, not payroll.
+        // APPROVED: the same.
         SecurityContextHolder.clearContext();
-        var draft = fixture.scenario().period(PERIOD).inRun(scenario.payrollRun()).build();
-        signedInAs(newUser("dev", "developer"));
-        assertThat(payrollRunItemService.getDetails(draft.monthlyReport().getId(), null)).isNotNull();
+        payrollRunItemService.submit(id, null);
+        signedInAs(newUser("dir", "admin"));
+        assertThat(payrollRunItemService.getDetails(monthlyReportId, null)).isNotNull();
+        assertThatThrownBy(() -> payrollRunItemService.patch(id, note))
+                .isInstanceOf(ConflictException.class);
+
+        // SENT: readable and, as before, the director's to work on.
+        SecurityContextHolder.clearContext();
+        payrollRunItemService.sendOne(id, "ide ranije");
+        signedInAs(newUser("dir", "admin"));
+        assertThat(payrollRunItemService.getDetails(monthlyReportId, null)).isNotNull();
+        assertThat(payrollRunItemService.patch(id, note)).isNotNull();
     }
 
     @Test
-    @DisplayName("the director's month list holds only sent and locked rows")
-    void directorsListIsFiltered() {
+    @DisplayName("the director's month list holds every status")
+    void directorsListHoldsEveryStatus() {
         var first = fixture.scenario().period(PERIOD).build();
         var second = fixture.scenario().period(PERIOD).inRun(first.payrollRun()).build();
         payrollRunItemService.submit(first.item().getId(), null);
@@ -316,8 +317,7 @@ class PayrollSendIT extends AbstractIntegrationTest {
                 org.springframework.data.domain.PageRequest.of(0, 50));
         assertThat(page.getContent())
                 .extracting(r -> r.getId())
-                .contains(first.item().getId())
-                .doesNotContain(second.item().getId());
+                .contains(first.item().getId(), second.item().getId());
 
         // The supervisor keeps the whole month — it is their work in progress.
         signedInAs(newUser("sup", "supervisor"));

@@ -120,15 +120,16 @@ public class PayrollVisibilityPolicy {
     }
 
     /**
-     * Whether this reader works only with handed-over payrolls.
+     * Whether this reader may CHANGE only handed-over payrolls.
      *
-     * <p>The director reads payrolls to lock and pay them, and a month the
-     * supervisors are still preparing is noise they asked not to see: DRAFT and
-     * APPROVED items are withheld from their lists and refused as details until
-     * the month is SENT. The developer account keeps the full view — it is the
+     * <p>The director READS every payroll in every status (owner's decision,
+     * 2026-11-29 — the earlier rule hid DRAFT and APPROVED from them entirely).
+     * What stays is that a month the supervisors are still preparing is theirs
+     * to edit: the director's writes are refused on DRAFT and APPROVED until the
+     * month is SENT. The developer account is unrestricted — it is the
      * engineering seat, not a reader of pay.
      */
-    public boolean seesOnlySentPayrolls() {
+    public boolean editsOnlySentPayrolls() {
         if (!hasAuthenticatedUser()) {
             return false;
         }
