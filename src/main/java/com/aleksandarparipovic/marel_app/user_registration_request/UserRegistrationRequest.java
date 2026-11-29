@@ -85,7 +85,7 @@ public class UserRegistrationRequest {
     private void transitionTo(UserRegistrationRequestStatus target, User reviewer, String note) {
         requireOpen(target);
         if (reviewer == null) {
-            throw new IllegalArgumentException("Reviewer is required");
+            throw new IllegalArgumentException("Korisnik koji odlučuje o zahtevu je obavezan.");
         }
         this.status = target;
         this.reviewedBy = reviewer;

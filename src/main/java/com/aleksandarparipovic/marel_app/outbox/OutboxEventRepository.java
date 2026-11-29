@@ -43,5 +43,16 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
 
     List<OutboxEvent> findByStatusOrderByCreatedAtDesc(OutboxEventStatus status, Pageable pageable);
 
+    /**
+     * "Was this already published since that moment" — the birthday job's
+     * send-once check, the same role order_reminders plays for the order job.
+     * The outbox row itself is the record, so no extra table is needed.
+     */
+    boolean existsByEventTypeAndAggregateTypeAndAggregateIdAndCreatedAtGreaterThanEqual(
+            OutboxEventType eventType,
+            OutboxAggregateType aggregateType,
+            Long aggregateId,
+            OffsetDateTime since);
+
     long countByStatus(OutboxEventStatus status);
 }

@@ -12,5 +12,6 @@ public enum OutboxAggregateType {
     PRODUCTION_ORDER,
     SAMPLE_ORDER,
     PAYROLL_CHANGE_REQUEST,
-    PAYROLL_RUN_ITEM
+    PAYROLL_RUN_ITEM,
+    EMPLOYEE
 }

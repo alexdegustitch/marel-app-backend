@@ -107,6 +107,33 @@ public class EmploymentPeriodService {
     }
 
     /**
+     * Reopens the CURRENT spell: clears its {@code ended_on}.
+     *
+     * <p>Two callers, same reason. Cancelling a scheduled end of employment —
+     * the PATCH cannot say it with {@code employmentEndDate: null}, because
+     * there null means "no change". And a return from the archive — the worker
+     * who left has {@code ended_on} set, the 06:30 scheduler reads it, and
+     * without this the restore would be silently undone the next morning.
+     *
+     * <p>The cleared date is not lost: the archive events and the audit trail
+     * on the period both carry it.
+     */
+    @Transactional
+    public void clearEndDate(Long employeeId) {
+        if (employeeId == null) {
+            return;
+        }
+        repository.findLatestOne(employeeId).ifPresent(period -> {
+            if (period.getEndedOn() != null) {
+                log.info("Employee {} period reopened; ended_on {} cleared.",
+                        employeeId, period.getEndedOn());
+                period.setEndedOn(null);
+                repository.saveAndFlush(period);
+            }
+        });
+    }
+
+    /**
      * Change how long probation lasts on the CURRENT spell.
      *
      * <p>Writes the period, not {@code employees.norm_grace_days} — that column

@@ -56,6 +56,10 @@ public class EmployeeDetailDto {
     private final BigDecimal bonusAmount;
     private final LocalDate bonusStart;
 
+    private final LocalDate birthDate;
+    private final String address;
+    private final String city;
+
     private final String mobilePhone;
     private final BigDecimal hourlyRate;
     private final Long defaultWorkCategoryId;
@@ -152,6 +156,10 @@ public class EmployeeDetailDto {
         this.categoryName = activeBonus != null && activeBonus.getBonusCategory() != null ? activeBonus.getBonusCategory().getCategoryName() : null;
         this.bonusAmount  = activeBonus != null && activeBonus.getBonusCategory() != null ? activeBonus.getBonusCategory().getBonusAmount() : null;
         this.bonusStart   = activeBonus != null ? activeBonus.getStartDate() : null;
+
+        this.birthDate = e.getBirthDate();
+        this.address = e.getAddress();
+        this.city = e.getCity();
 
         this.mobilePhone = e.getMobilePhone();
         this.hourlyRate = e.getHourlyRate();

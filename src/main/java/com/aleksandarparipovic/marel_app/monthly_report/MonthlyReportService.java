@@ -36,7 +36,7 @@ public class MonthlyReportService {
     @Transactional(readOnly = true)
     public MonthlyReport findById(Long id) {
         return monthlyReportRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("MonthlyReport not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Mesečni izveštaj nije pronađen."));
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +53,7 @@ public class MonthlyReportService {
         // that exists but has no report yet is the next case, not this one.
         if (!employeeRecordRepository.existsById(employeeRecordId)) {
             throw new jakarta.persistence.EntityNotFoundException(
-                    "EmployeeRecord not found: " + employeeRecordId);
+                    "Karton nije pronađen (id: " + employeeRecordId + ").");
         }
 
         /*
@@ -82,7 +82,7 @@ public class MonthlyReportService {
     @Transactional(readOnly = true)
     public Optional<MonthlyReportByEmployeeRecordResponse> findPreviousMonthByEmployeeRecordId(Long employeeRecordId) {
         EmployeeRecord currentRecord = employeeRecordRepository.findById(employeeRecordId)
-                .orElseThrow(() -> new IllegalArgumentException("EmployeeRecord not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Karton nije pronađen."));
 
         LocalDate previousMonthStart = YearMonth.from(currentRecord.getStartDate())
                 .minusMonths(1)
@@ -101,7 +101,7 @@ public class MonthlyReportService {
 
         EmployeeRecord monthRecord = employeeRecordService.getOrCreateMonthlyRecord(request.getEmployeeId(), startDate);
         if (!monthRecord.getId().equals(request.getEmployeeRecordId())) {
-            throw new IllegalArgumentException("employeeRecordId does not belong to employeeId/year/month");
+            throw new IllegalArgumentException("Karton ne pripada izabranom radniku i mesecu.");
         }
 
         MonthlyReport entity = MonthlyReport.builder()
@@ -139,7 +139,7 @@ public class MonthlyReportService {
     @Transactional
     public MonthlyReport update(Long id, MonthlyReport entity) {
         if (!monthlyReportRepository.existsById(id)) {
-            throw new IllegalArgumentException("MonthlyReport not found");
+            throw new IllegalArgumentException("Mesečni izveštaj nije pronađen.");
         }
         entity.setId(id);
         return monthlyReportRepository.save(entity);
@@ -148,7 +148,7 @@ public class MonthlyReportService {
     @Transactional
     public void delete(Long id) {
         if (!monthlyReportRepository.existsById(id)) {
-            throw new IllegalArgumentException("MonthlyReport not found");
+            throw new IllegalArgumentException("Mesečni izveštaj nije pronađen.");
         }
         monthlyReportRepository.deleteById(id);
     }

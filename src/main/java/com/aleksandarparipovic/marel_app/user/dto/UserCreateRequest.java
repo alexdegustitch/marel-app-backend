@@ -10,16 +10,16 @@ import lombok.Setter;
 @Setter
 public class UserCreateRequest {
 
-    @NotBlank(message = "Username is required")
+    @NotBlank(message = "Korisničko ime je obavezno.")
     private String username;
 
-    @Size(min = 4, message = "Password must be at least 4 characters")
+    @Size(min = 4, message = "Lozinka mora imati bar 4 znaka.")
     private String password;
 
-    @NotBlank(message = "First name is required")
+    @NotBlank(message = "Ime je obavezno.")
     private String firstName;
 
-    @NotBlank(message = "Last name is required")
+    @NotBlank(message = "Prezime je obavezno.")
     private String lastName;
 
     private String mobilePhone;
@@ -27,6 +27,6 @@ public class UserCreateRequest {
     @Email(message = "Invalid email format")
     private String emailAddress;
 
-    @NotBlank(message = "Role is required")
+    @NotBlank(message = "Uloga je obavezna.")
     private String role;
 }

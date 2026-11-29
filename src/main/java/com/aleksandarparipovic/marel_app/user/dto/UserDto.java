@@ -48,6 +48,14 @@ public class UserDto {
     private String employeeName;
 
     /**
+     * Whether the linked worker's birthday is today ({@code Birthdays} decides,
+     * 29-February convention included). False for an account with no worker.
+     * Drives the birthday badge on the account's avatar, so a linked account
+     * celebrates on the same day as the worker it belongs to.
+     */
+    private boolean employeeBirthdayToday;
+
+    /**
      * The picture this person chose for themselves, or null for their initials.
      *
      * <p>Read from their own ui_settings. It is theirs to choose and chosen to

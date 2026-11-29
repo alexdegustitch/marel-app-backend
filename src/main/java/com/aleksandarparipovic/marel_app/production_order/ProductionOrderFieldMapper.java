@@ -60,7 +60,7 @@ public final class ProductionOrderFieldMapper implements EntityFieldMapper<Produ
     public Path<?> resolvePath(String fieldName, Root<ProductionOrder> root, CriteriaBuilder cb, JoinManager<ProductionOrder> joinManager) {
         TriFunction<Root<ProductionOrder>, CriteriaBuilder, JoinManager<ProductionOrder>, Path<?>> resolver = FIELD_MAP.get(fieldName);
         if (resolver == null) {
-            throw new IllegalArgumentException("Invalid filter field: " + fieldName);
+            throw new IllegalArgumentException("Nepoznato polje za filtriranje: " + fieldName + ".");
         }
         return resolver.apply(root, cb, joinManager);
     }

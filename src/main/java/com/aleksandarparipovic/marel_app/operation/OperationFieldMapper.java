@@ -60,7 +60,7 @@ public final class OperationFieldMapper implements EntityFieldMapper<Operation> 
     public Path<?> resolvePath(String fieldName, Root<Operation> root, CriteriaBuilder cb, JoinManager<Operation> joinManager){
         TriFunction<Root<Operation>, CriteriaBuilder, JoinManager<Operation>, Path<?>> resolver = FIELD_MAP.get(fieldName);
         if(resolver == null){
-            throw new IllegalArgumentException("Invalid filter field: " + fieldName);
+            throw new IllegalArgumentException("Nepoznato polje za filtriranje: " + fieldName + ".");
         }
         return resolver.apply(root, cb, joinManager);
     }

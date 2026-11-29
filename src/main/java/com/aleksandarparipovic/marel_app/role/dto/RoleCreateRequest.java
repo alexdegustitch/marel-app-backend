@@ -8,6 +8,6 @@ import lombok.Setter;
 @Setter
 public class RoleCreateRequest {
 
-    @NotBlank(message = "Role name is required")
+    @NotBlank(message = "Naziv uloge je obavezan.")
     private String name;
 }

@@ -18,6 +18,8 @@ public class EmployeeWithBonusView {
     private final Long departmentId;
     private final LocalDate employmentStartDate;
     private final LocalDate probationEndDate;
+    /** For the birthday badge on the list row; the detail page reads its own DTO. */
+    private final LocalDate birthDate;
     private final String notes;
     private final BigDecimal transportAllowanceRsd;
     private final String transportAllowanceMode;
@@ -105,6 +107,7 @@ public class EmployeeWithBonusView {
             Long departmentId,
             LocalDate employmentStartDate,
             LocalDate probationEndDate,
+            LocalDate birthDate,
             String notes,
             BigDecimal transportAllowanceRsd,
             String transportAllowanceMode,
@@ -131,6 +134,7 @@ public class EmployeeWithBonusView {
         this.departmentId = departmentId;
         this.employmentStartDate = employmentStartDate;
         this.probationEndDate = probationEndDate;
+        this.birthDate = birthDate;
         this.notes = notes;
         this.transportAllowanceRsd = transportAllowanceRsd;
         this.transportAllowanceMode = transportAllowanceMode;

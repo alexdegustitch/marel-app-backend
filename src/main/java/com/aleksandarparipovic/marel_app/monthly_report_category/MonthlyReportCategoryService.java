@@ -20,7 +20,7 @@ public class MonthlyReportCategoryService {
     @Transactional(readOnly = true)
     public MonthlyReportCategory findById(Long id) {
         return monthlyReportCategoryRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("MonthlyReportCategory not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Kategorija mesečnog izveštaja nije pronađena."));
     }
 
     @Transactional
@@ -32,7 +32,7 @@ public class MonthlyReportCategoryService {
     @Transactional
     public MonthlyReportCategory update(Long id, MonthlyReportCategory entity) {
         if (!monthlyReportCategoryRepository.existsById(id)) {
-            throw new IllegalArgumentException("MonthlyReportCategory not found");
+            throw new IllegalArgumentException("Kategorija mesečnog izveštaja nije pronađena.");
         }
         entity.setId(id);
         return monthlyReportCategoryRepository.save(entity);
@@ -41,7 +41,7 @@ public class MonthlyReportCategoryService {
     @Transactional
     public void delete(Long id) {
         if (!monthlyReportCategoryRepository.existsById(id)) {
-            throw new IllegalArgumentException("MonthlyReportCategory not found");
+            throw new IllegalArgumentException("Kategorija mesečnog izveštaja nije pronađena.");
         }
         monthlyReportCategoryRepository.deleteById(id);
     }

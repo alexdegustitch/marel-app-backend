@@ -76,7 +76,7 @@ public final class ProductFieldMapper implements EntityFieldMapper<Product> {
     public Path<?> resolvePath(String fieldName, Root<Product> root, CriteriaBuilder cb, JoinManager<Product> joinManager) {
         TriFunction<Root<Product>, CriteriaBuilder, JoinManager<Product>, Path<?>> resolver = FIELD_MAP.get(fieldName);
         if (resolver == null) {
-            throw new IllegalArgumentException("Invalid filter field: " + fieldName);
+            throw new IllegalArgumentException("Nepoznato polje za filtriranje: " + fieldName + ".");
         }
         return resolver.apply(root, cb, joinManager);
     }

@@ -31,6 +31,10 @@ public class EmployeeMapper {
 
         dto.setNotes(e.getNotes());
 
+        dto.setBirthDate(e.getBirthDate());
+        dto.setAddress(e.getAddress());
+        dto.setCity(e.getCity());
+
         dto.setMobilePhone(e.getMobilePhone());
         dto.setHourlyRate(e.getHourlyRate());
         dto.setDefaultWorkCategoryId(e.getDefaultWorkCategory() != null ? e.getDefaultWorkCategory().getId() : null);

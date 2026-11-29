@@ -23,6 +23,11 @@ public class UserMapper {
                 // users by how many of them are workers rather than by page size.
                 .employeeId(user.getEmployee() != null ? user.getEmployee().getId() : null)
                 .employeeName(user.getEmployee() != null ? user.getEmployee().getFullName() : null)
+                // Same bounded cost as the two lines above: only a LINKED
+                // account reads its worker, and that row is already loaded.
+                .employeeBirthdayToday(user.getEmployee() != null
+                        && com.aleksandarparipovic.marel_app.employee.Birthdays.isBirthdayOn(
+                                user.getEmployee().getBirthDate(), java.time.LocalDate.now()))
                 .memberSince(user.getCreatedAt())
                 .build();
     }

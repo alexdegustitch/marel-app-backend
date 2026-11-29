@@ -37,7 +37,7 @@ public class BonusMinHoursRuleService {
     public BonusMinHoursRuleResponse findById(Long id) {
         return repository.findByIdAndArchivedAtIsNull(id)
                 .map(BonusMinHoursRuleResponse::new)
-                .orElseThrow(() -> new IllegalArgumentException("BonusMinHoursRule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo minimalnih sati za bonus nije pronađeno (id: " + id + ")."));
     }
 
     @Transactional(readOnly = true)
@@ -62,7 +62,7 @@ public class BonusMinHoursRuleService {
         applyRequest(entity, request);
 
         if (repository.existsByPeriodAndArchivedAtIsNull(entity.getPeriod())) {
-            throw new IllegalArgumentException("Active rule already exists for period: " + entity.getPeriod());
+            throw new IllegalArgumentException("Za period " + entity.getPeriod() + " već postoji aktivno pravilo.");
         }
 
         return new BonusMinHoursRuleResponse(repository.save(entity));
@@ -71,12 +71,12 @@ public class BonusMinHoursRuleService {
     @Transactional
     public BonusMinHoursRuleResponse update(Long id, BonusMinHoursRuleRequest request) {
         BonusMinHoursRule entity = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new IllegalArgumentException("BonusMinHoursRule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo minimalnih sati za bonus nije pronađeno (id: " + id + ")."));
 
         applyRequest(entity, request);
 
         if (repository.existsByPeriodAndArchivedAtIsNullAndIdNot(entity.getPeriod(), id)) {
-            throw new IllegalArgumentException("Active rule already exists for period: " + entity.getPeriod());
+            throw new IllegalArgumentException("Za period " + entity.getPeriod() + " već postoji aktivno pravilo.");
         }
 
         return new BonusMinHoursRuleResponse(repository.save(entity));
@@ -85,7 +85,7 @@ public class BonusMinHoursRuleService {
     @Transactional
     public void delete(Long id) {
         BonusMinHoursRule entity = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new IllegalArgumentException("BonusMinHoursRule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo minimalnih sati za bonus nije pronađeno (id: " + id + ")."));
         entity.setArchivedAt(OffsetDateTime.now());
         repository.save(entity);
     }
@@ -104,7 +104,7 @@ public class BonusMinHoursRuleService {
         }
 
         BonusMinHoursRule entity = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new IllegalArgumentException("BonusMinHoursRule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo minimalnih sati za bonus nije pronađeno (id: " + id + ")."));
 
         requireMonthNotLocked(entity.getPeriod());
 
@@ -131,7 +131,7 @@ public class BonusMinHoursRuleService {
     @Transactional
     public BonusMinHoursRuleResponse resetManual(Long id, String note) {
         BonusMinHoursRule entity = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new IllegalArgumentException("BonusMinHoursRule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo minimalnih sati za bonus nije pronađeno (id: " + id + ")."));
 
         requireMonthNotLocked(entity.getPeriod());
 
@@ -156,7 +156,7 @@ public class BonusMinHoursRuleService {
     @Transactional(readOnly = true)
     public List<BonusMinHoursRuleHistoryDto> findHistory(Long id) {
         BonusMinHoursRule entity = repository.findByIdAndArchivedAtIsNull(id)
-                .orElseThrow(() -> new IllegalArgumentException("BonusMinHoursRule not found: " + id));
+                .orElseThrow(() -> new IllegalArgumentException("Pravilo minimalnih sati za bonus nije pronađeno (id: " + id + ")."));
 
         return historyRepository.findByPeriodOrderByValidFromDesc(entity.getPeriod()).stream()
                 .map(BonusMinHoursRuleHistoryDto::new)

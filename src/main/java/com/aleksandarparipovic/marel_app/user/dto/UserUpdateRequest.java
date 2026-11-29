@@ -27,11 +27,11 @@ public class UserUpdateRequest {
 
     private String mobilePhone;
 
-    @Email(message = "Email must be valid")
+    @Email(message = "Email adresa nije ispravna.")
     private String emailAddress;
 
     // optional
-    @Size(min = 4, message = "Password must be at least 4 characters")
+    @Size(min = 4, message = "Lozinka mora imati bar 4 znaka.")
     private String password;
 
     private String roleName;

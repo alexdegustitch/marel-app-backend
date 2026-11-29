@@ -48,7 +48,7 @@ public class WorkLogService {
     @Transactional
     public List<WorkLogDto> handleBatch(CreateUpdateWorkLogsRequest request) {
         if (request == null) {
-            throw new IllegalArgumentException("Request body is required");
+            throw new IllegalArgumentException("Zahtev je prazan.");
         }
 
         List<WorkLog> result = new ArrayList<>();
@@ -70,7 +70,7 @@ public class WorkLogService {
             List<Long> ids = request.getUpdate().stream()
                     .map(WorkLogFormDto::getId)
                     .peek(id -> {
-                        if (id == null) throw new IllegalArgumentException("Work log id is required for update");
+                        if (id == null) throw new IllegalArgumentException("Za izmenu unosa rada potreban je njegov id.");
                     })
                     .toList();
 
@@ -80,7 +80,7 @@ public class WorkLogService {
             List<WorkLog> toUpdate = new ArrayList<>();
             for (WorkLogFormDto dto : request.getUpdate()) {
                 WorkLog existing = existingMap.get(dto.getId());
-                if (existing == null) throw new EntityNotFoundException("Work log not found: " + dto.getId());
+                if (existing == null) throw new EntityNotFoundException("Unos rada nije pronađen (id: " + dto.getId() + ").");
                 workLogMapper.updateEntity(existing, dto, resolveForExistingLog(contexts, existing, dto));
                 toUpdate.add(existing);
             }
@@ -91,7 +91,7 @@ public class WorkLogService {
             List<Long> ids = request.getDeleted().stream()
                     .map(WorkLogFormDto::getId)
                     .peek(id -> {
-                        if (id == null) throw new IllegalArgumentException("Work log id is required for delete");
+                        if (id == null) throw new IllegalArgumentException("Za brisanje unosa rada potreban je njegov id.");
                     })
                     .toList();
 
@@ -101,7 +101,7 @@ public class WorkLogService {
             List<WorkLog> toDelete = new ArrayList<>();
             for (WorkLogFormDto dto : request.getDeleted()) {
                 WorkLog existing = existingMap.get(dto.getId());
-                if (existing == null) throw new EntityNotFoundException("Work log not found: " + dto.getId());
+                if (existing == null) throw new EntityNotFoundException("Unos rada nije pronađen (id: " + dto.getId() + ").");
                 existing.setIsActive(false);
                 toDelete.add(existing);
             }
@@ -176,10 +176,10 @@ public class WorkLogService {
 
     private WorkShift requireShift(Long workShiftId) {
         if (workShiftId == null) {
-            throw new IllegalArgumentException("workShiftId is required");
+            throw new IllegalArgumentException("Smena je obavezna.");
         }
         return workShiftRepository.findById(workShiftId)
-                .orElseThrow(() -> new EntityNotFoundException("Work shift not found: " + workShiftId));
+                .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena (id: " + workShiftId + ")."));
     }
 
     /** Memoises one resolution context per (employee, work date) for a batch. */
@@ -192,7 +192,7 @@ public class WorkLogService {
             LocalDate workDate = shift.getWorkDate();
             if (employeeId == null || workDate == null) {
                 throw new IllegalArgumentException(
-                        "Work shift " + shift.getId() + " has no employee or work date");
+                        "Smena (id: " + shift.getId() + ") nema radnika ili datum rada.");
             }
             return byEmployeeAndDate.computeIfAbsent(
                     employeeId + "@" + workDate,

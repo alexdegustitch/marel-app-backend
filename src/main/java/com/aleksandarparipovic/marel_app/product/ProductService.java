@@ -71,13 +71,13 @@ public class ProductService {
         String productName = request.getProductName().trim();
 
         if (productRepository.existsByProductNameIgnoreCaseAndArchivedAtIsNull(productName)) {
-            throw new IllegalArgumentException("Product with this name already exists");
+            throw new IllegalArgumentException("Proizvod sa ovim nazivom već postoji.");
         }
 
         String productCode = request.getProductCode() == null ? null : request.getProductCode().trim();
         if (productCode != null && !productCode.isBlank()
                 && productRepository.existsByProductCodeIgnoreCaseAndArchivedAtIsNull(productCode)) {
-            throw new IllegalArgumentException("Product with this code already exists");
+            throw new IllegalArgumentException("Proizvod sa ovom šifrom već postoji.");
         }
 
         String catalogNumber = blankToNull(request.getCatalogNumber());
@@ -111,7 +111,7 @@ public class ProductService {
     @CacheEvict(value = "product-options", allEntries = true)
     public ProductBaseRow updateProduct(Long productId, ProductUpdateRequest request) {
         Product product = productRepository.findByIdAndArchivedAtIsNull(productId)
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
         if (request.getProductName() != null) {
             String productName = request.getProductName().trim();
@@ -218,7 +218,7 @@ public class ProductService {
          * only the direct look-up answers, with archivedAt saying what it is.
          */
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
         return productMapper.toBaseRow(product);
     }
 
@@ -385,7 +385,7 @@ public class ProductService {
         passwordConfirmation.confirm(authentication, password);
 
         Product product = productRepository.findByIdAndArchivedAtIsNull(productId)
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
         List<String> blockers = getArchiveBlockers(productId);
         if (!blockers.isEmpty()) {
@@ -408,7 +408,7 @@ public class ProductService {
     @CacheEvict(value = "product-options", allEntries = true)
     public void restoreProduct(Long productId) {
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new EntityNotFoundException("Product not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
         if (!product.isArchived()) {
             return;
         }
@@ -429,7 +429,7 @@ public class ProductService {
         // Existence, not liveness: the archived product's page still lists
         // its operations and orders — greyed, but readable.
         if (!productRepository.existsById(productId)) {
-            throw new EntityNotFoundException("Product not found");
+            throw new EntityNotFoundException("Proizvod nije pronađen.");
         }
     }
 

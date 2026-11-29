@@ -339,7 +339,7 @@ public class OperationDetailService {
 
     private OperationNormVersion requireVersion(Long operationId, Long versionId) {
         OperationNormVersion version = normVersionRepository.findById(versionId)
-                .orElseThrow(() -> new EntityNotFoundException("Norm version not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Verzija norme nije pronađena."));
         if (!version.getOperation().getId().equals(operationId)) {
             throw new IllegalArgumentException("Norma ne pripada ovoj operaciji");
         }
@@ -661,7 +661,7 @@ public class OperationDetailService {
 
     private Operation requireOperation(Long operationId) {
         return operationRepository.findById(operationId)
-                .orElseThrow(() -> new EntityNotFoundException("Operation not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
     }
 
     private User currentUser(Authentication authentication) {

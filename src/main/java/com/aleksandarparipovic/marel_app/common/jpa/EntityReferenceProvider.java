@@ -12,7 +12,7 @@ public class EntityReferenceProvider {
 
     public <T> T getRequiredReference(Class<T> type, Long id, String fieldName) {
         if (id == null) {
-            throw new IllegalArgumentException(fieldName + " is required");
+            throw new IllegalArgumentException("Polje " + fieldName + " je obavezno.");
         }
 
         return entityManager.getReference(type, id);

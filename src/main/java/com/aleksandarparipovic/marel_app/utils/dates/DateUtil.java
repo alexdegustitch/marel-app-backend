@@ -10,20 +10,20 @@ public class DateUtil {
 
     public OffsetDateTime parseOffsetDateTime(String value, String fieldName) {
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(fieldName + " is required");
+            throw new IllegalArgumentException("Polje " + fieldName + " je obavezno.");
         }
         return OffsetDateTime.parse(value);
     }
 
     public LocalTime parseTime(String time) {
         if (time == null || time.isBlank()) {
-            throw new IllegalArgumentException("Time must not be empty");
+            throw new IllegalArgumentException("Vreme je obavezno.");
         }
 
         try {
             return LocalTime.parse(time);
         } catch (Exception e) {
-            throw new IllegalArgumentException("Invalid time format, expected HH:mm");
+            throw new IllegalArgumentException("Vreme nije u ispravnom formatu (očekuje se HH:mm).");
         }
     }
 
@@ -89,15 +89,15 @@ public class DateUtil {
             OffsetDateTime shiftEnd
     ) {
         if (start.isBefore(shiftStart)) {
-            throw new IllegalArgumentException("Start time is before shift start");
+            throw new IllegalArgumentException("Početak je pre početka smene.");
         }
 
         if (end.isAfter(shiftEnd)) {
-            throw new IllegalArgumentException("End time is after shift end");
+            throw new IllegalArgumentException("Kraj je posle kraja smene.");
         }
 
         if (!end.isAfter(start)) {
-            throw new IllegalArgumentException("End must be after start");
+            throw new IllegalArgumentException("Kraj mora biti posle početka.");
         }
     }
 }

@@ -49,7 +49,7 @@ public class OrderProgressService {
     @Transactional(readOnly = true)
     public OrderProgress forOrder(Long orderId) {
         if (orderId == null) {
-            throw new IllegalArgumentException("orderId is required");
+            throw new IllegalArgumentException("Nalog je obavezan.");
         }
         return forOrders(List.of(orderId)).get(orderId);
     }

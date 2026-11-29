@@ -117,6 +117,18 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
             @org.springframework.data.repository.query.Param("roleNames") java.util.List<String> roleNames);
 
     /**
+     * Every user who can actually receive a notification, whatever their role —
+     * the same liveness conditions as {@link #findActiveByRoleNames}. For the
+     * one event that is addressed to everybody: a colleague's birthday.
+     */
+    @org.springframework.data.jpa.repository.Query("""
+            select u from User u
+            where u.accountStatus = com.aleksandarparipovic.marel_app.user.UserAccountStatus.ACTIVE
+              and u.archivedAt is null
+            """)
+    java.util.List<User> findAllNotifiable();
+
+    /**
      * App users whose name, display name or username contains {@code q}, for the
      * global command-palette search. Case-insensitive, live accounts only; the
      * caller caps the page.

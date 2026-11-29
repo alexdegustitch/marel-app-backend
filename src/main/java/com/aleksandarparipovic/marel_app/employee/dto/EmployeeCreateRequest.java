@@ -3,6 +3,8 @@ package com.aleksandarparipovic.marel_app.employee.dto;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -92,6 +94,22 @@ public class EmployeeCreateRequest {
     private String mobilePhone;
 
     private String email;
+
+    /**
+     * Entered explicitly, never derived from a JMBG. Must not be in the future —
+     * the same bound the PATCH path enforces in EmployeeService. It was
+     * {@code @Past}, which refused TODAY on create while edit accepted it.
+     */
+    @PastOrPresent(message = "Datum rođenja ne može biti u budućnosti.")
+    private LocalDate birthDate;
+
+    /** Street address, free text. */
+    @Size(max = 255)
+    private String address;
+
+    /** Town / village / municipality, free text. */
+    @Size(max = 120)
+    private String city;
 
     @Min(0)
     private BigDecimal hourlyRate;

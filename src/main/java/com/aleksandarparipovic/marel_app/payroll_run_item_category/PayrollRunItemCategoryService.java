@@ -29,7 +29,7 @@ public class PayrollRunItemCategoryService {
     @Transactional(readOnly = true)
     public PayrollRunItemCategory findById(Long id) {
         return payrollRunItemCategoryRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollRunItemCategory not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Kategorija stavke obračuna nije pronađena."));
     }
 
     @Transactional
@@ -45,7 +45,7 @@ public class PayrollRunItemCategoryService {
     @Transactional
     public PayrollRunItemCategory update(Long id, PayrollRunItemCategory entity) {
         if (!payrollRunItemCategoryRepository.existsById(id)) {
-            throw new IllegalArgumentException("PayrollRunItemCategory not found");
+            throw new IllegalArgumentException("Kategorija stavke obračuna nije pronađena.");
         }
         entity.setId(id);
         return payrollRunItemCategoryRepository.save(entity);
@@ -54,7 +54,7 @@ public class PayrollRunItemCategoryService {
     @Transactional
     public void delete(Long id) {
         if (!payrollRunItemCategoryRepository.existsById(id)) {
-            throw new IllegalArgumentException("PayrollRunItemCategory not found");
+            throw new IllegalArgumentException("Kategorija stavke obračuna nije pronađena.");
         }
         payrollRunItemCategoryRepository.deleteById(id);
     }

@@ -135,7 +135,7 @@ public class ProductionOrderScopeRequest {
     public void assignTo(User assignee) {
         require(ProductionOrderScopeRequestStatus.IN_REVIEW);
         if (assignee == null) {
-            throw new IllegalArgumentException("Assignee is required");
+            throw new IllegalArgumentException("Zaduženi korisnik je obavezan.");
         }
         this.status = ProductionOrderScopeRequestStatus.IN_REVIEW;
         this.assignedTo = assignee;
@@ -147,7 +147,7 @@ public class ProductionOrderScopeRequest {
             throw new ConflictException("Samo zahtev u obradi može da se prosledi drugom korisniku.");
         }
         if (assignee == null) {
-            throw new IllegalArgumentException("Assignee is required");
+            throw new IllegalArgumentException("Zaduženi korisnik je obavezan.");
         }
         this.assignedTo = assignee;
     }
@@ -220,7 +220,7 @@ public class ProductionOrderScopeRequest {
     private void finish(ProductionOrderScopeRequestStatus target, User processor, String note) {
         require(target);
         if (processor == null) {
-            throw new IllegalArgumentException("Processor is required");
+            throw new IllegalArgumentException("Obrađivač zahteva je obavezan.");
         }
         this.status = target;
         this.processedBy = processor;

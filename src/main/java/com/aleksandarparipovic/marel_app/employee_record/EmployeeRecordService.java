@@ -83,7 +83,7 @@ public class EmployeeRecordService {
 
     private EmployeeRecord createMonthlyRecord(Long employeeId, LocalDate monthStart) {
         Employee employee = employeeRepository.findById(employeeId)
-                .orElseThrow(() -> new EntityNotFoundException("Employee not found: " + employeeId));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen (id: " + employeeId + ")."));
 
         EmployeeRecord record = EmployeeRecord.builder()
                 .employee(employee)
@@ -109,7 +109,7 @@ public class EmployeeRecordService {
     @Transactional(readOnly = true)
     public EmployeeRecordEmployeeInfo getByEmployeeRecordId(Long id) {
         return employeeRecordRepository.findDtoById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Employee record not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Karton nije pronađen (id: " + id + ")."));
     }
 
     @Transactional(readOnly = true)
@@ -336,7 +336,7 @@ public class EmployeeRecordService {
 
     private static void requireSensibleYear(int year) {
         if (year < MIN_YEAR || year > MAX_YEAR) {
-            throw new IllegalArgumentException("year must be between " + MIN_YEAR + " and " + MAX_YEAR + ": " + year);
+            throw new IllegalArgumentException("Godina mora biti između " + MIN_YEAR + " i " + MAX_YEAR + " (uneto: " + year + ").");
         }
     }
 }

@@ -54,7 +54,7 @@ public class PayrollAdjustmentCategoryService {
     @Transactional(readOnly = true)
     public PayrollAdjustmentCategoryResponse findById(Long id) {
         PayrollAdjustmentCategory entity = payrollAdjustmentCategoryRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollAdjustmentCategory not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Kategorija korekcije obračuna nije pronađena."));
         return new PayrollAdjustmentCategoryResponse(entity, englishNameOf(id));
     }
 
@@ -89,7 +89,7 @@ public class PayrollAdjustmentCategoryService {
     @Transactional
     public PayrollAdjustmentCategoryResponse update(Long id, PayrollAdjustmentCategoryCreateRequest request) {
         PayrollAdjustmentCategory entity = payrollAdjustmentCategoryRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("PayrollAdjustmentCategory not found"));
+                .orElseThrow(() -> new IllegalArgumentException("Kategorija korekcije obračuna nije pronađena."));
         entity.setCode(request.getCode());
         entity.setName(request.getName());
         entity.setSection(requireSection(request.getSectionCode()));
@@ -171,7 +171,7 @@ public class PayrollAdjustmentCategoryService {
     @Transactional
     public void delete(Long id) {
         if (!payrollAdjustmentCategoryRepository.existsById(id)) {
-            throw new IllegalArgumentException("PayrollAdjustmentCategory not found");
+            throw new IllegalArgumentException("Kategorija korekcije obračuna nije pronađena.");
         }
         // The FK from payroll_adjustments is ON DELETE RESTRICT, so a category
         // with history cannot be deleted — deleting it used to CASCADE and take
