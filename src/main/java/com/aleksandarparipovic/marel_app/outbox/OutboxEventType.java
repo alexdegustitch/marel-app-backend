@@ -86,5 +86,11 @@ public enum OutboxEventType {
      * a screen when the month arrives, and the handover is what they wait on.
      */
     PAYROLL_MONTH_SENT,
-    PAYROLL_ITEM_SENT
+    PAYROLL_ITEM_SENT,
+    /**
+     * A worker's birthday, published once per worker per day by the morning
+     * birthday job. In-app only, and the one event addressed to EVERY active
+     * user — a workplace courtesy, not a work item, so no e-mail.
+     */
+    EMPLOYEE_BIRTHDAY
 }

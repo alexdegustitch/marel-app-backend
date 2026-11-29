@@ -299,6 +299,15 @@ public class NotificationFanoutService {
                     recipients.removeIf(u -> actorId.equals(u.getId()));
                 }
             }
+
+            /*
+             * The one event addressed to everybody: a colleague's birthday is
+             * news for the whole office, not for a permission. The birthday
+             * person's own linked account is deliberately included — being
+             * congratulated by the application is the point.
+             */
+            case EMPLOYEE_BIRTHDAY ->
+                    recipients.addAll(userRepository.findAllNotifiable());
         }
 
         // Never notify a person who can no longer use the application.
@@ -616,6 +625,7 @@ public class NotificationFanoutService {
             case PAYROLL_CHANGE_REQUEST_DECLINED -> "Zahtev za izmenu je odbijen";
             case PAYROLL_MONTH_SENT -> "Obračuni su predati";
             case PAYROLL_ITEM_SENT -> "Predat je pojedinačan obračun";
+            case EMPLOYEE_BIRTHDAY -> "Rođendan 🎂";
         };
     }
 
@@ -752,6 +762,11 @@ public class NotificationFanoutService {
                     + textOf(payload, "employeeName", "-") + " ("
                     + textOf(payload, "period", "-") + "). Razlog: "
                     + textOf(payload, "note", "nije naveden") + ".";
+            // A name and nothing else: the date is today by definition, and
+            // anything more (age, say) would be arithmetic over personal data
+            // nobody asked the application to announce.
+            case EMPLOYEE_BIRTHDAY -> textOf(payload, "employeeName", "Kolega")
+                    + " danas slavi rođendan! Čestitajte! 🎉";
         };
     }
 }

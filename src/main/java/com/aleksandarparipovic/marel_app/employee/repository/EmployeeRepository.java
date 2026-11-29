@@ -23,6 +23,13 @@ public interface EmployeeRepository
 
     List<Employee> findAllByActiveTrueAndArchivedAtIsNull();
 
+    /**
+     * The birthday job's candidates: live workers with a birth date at all.
+     * Which of them celebrate TODAY is decided in Java ({@code Birthdays}),
+     * where the 29-February convention is written once and is testable.
+     */
+    List<Employee> findAllByActiveTrueAndArchivedAtIsNullAndBirthDateIsNotNull();
+
     Page<EmployeeWithBonusView> findAllProjectedBy(
             Specification<Employee> spec,
             Pageable pageable
@@ -38,6 +45,7 @@ public interface EmployeeRepository
       d.id as departmentId,
       e.employmentStartDate as employmentStartDate,
       e.probationEndDate as probationEndDate,
+      e.birthDate as birthDate,
       e.notes as notes,
       e.transportAllowanceRsd as transportAllowanceRsd,
       e.transportAllowanceMode as transportAllowanceMode,
@@ -101,6 +109,7 @@ public interface EmployeeRepository
       d.id as departmentId,
       e.employmentStartDate as employmentStartDate,
       e.probationEndDate as probationEndDate,
+      e.birthDate as birthDate,
       e.notes as notes,
       e.transportAllowanceRsd as transportAllowanceRsd,
       e.transportAllowanceMode as transportAllowanceMode,

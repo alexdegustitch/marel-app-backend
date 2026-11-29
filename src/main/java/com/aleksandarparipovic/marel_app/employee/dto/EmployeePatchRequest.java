@@ -24,6 +24,19 @@ public class EmployeePatchRequest {
     private String notes;
     private String mobilePhone;
     private String email;
+    /** Entered explicitly, never derived from a JMBG. Null = no change. */
+    private LocalDate birthDate;
+    /** Street address. Null = no change; blank = clear. */
+    private String address;
+    /** Town / village / municipality. Null = no change; blank = clear. */
+    private String city;
+    /**
+     * TRUE cancels a scheduled end of employment: the current period's
+     * {@code ended_on} is cleared. A separate flag because in this PATCH a null
+     * field means "no change", so {@code employmentEndDate: null} cannot carry
+     * the request.
+     */
+    private Boolean clearEmploymentEndDate;
     private BigDecimal hourlyRate;
     /**
      * The date the new hourly rate starts to apply. Optional; when absent the

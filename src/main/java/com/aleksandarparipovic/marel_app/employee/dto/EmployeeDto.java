@@ -29,6 +29,10 @@ public class EmployeeDto {
 
     private String notes;
 
+    private LocalDate birthDate;
+    private String address;
+    private String city;
+
     private String mobilePhone;
     private String email;
     private BigDecimal hourlyRate;

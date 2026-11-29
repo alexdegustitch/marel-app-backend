@@ -86,10 +86,18 @@ public class EmployeeService {
     private final EmployeeRowEnricher employeeRowEnricher;
     private final EmployeeRecordService employeeRecordService;
 
+    private static final java.time.format.DateTimeFormatter SERBIAN_DATE =
+            java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy.");
+
+    /** The forms send "" for an emptied optional text field; store null instead. */
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
 
     public EmployeeBasicInfoDto getEmployeeById(Long employeeId){
         Employee employee = repository.findById(employeeId)
-                .orElseThrow(()-> new EntityNotFoundException("Employee not found"));
+                .orElseThrow(()-> new EntityNotFoundException("Radnik nije pronađen."));
 
         return mapper.toBasicInfoDto(employee);
     }
@@ -111,7 +119,7 @@ public class EmployeeService {
         employee.setLastName(request.getLastName());
 
         Department department = departmentRepository.findById(request.getDepartmentId())
-                .orElseThrow(() -> new EntityNotFoundException("Department not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Odeljenje nije pronađeno."));
 
         employee.setDepartment(department);
         employee.setEmail(request.getEmail());
@@ -123,6 +131,9 @@ public class EmployeeService {
         employee.setNotes(request.getNotes());
         employee.setMobilePhone(request.getMobilePhone());
         employee.setHourlyRate(request.getHourlyRate());
+        employee.setBirthDate(request.getBirthDate());
+        employee.setAddress(blankToNull(request.getAddress()));
+        employee.setCity(blankToNull(request.getCity()));
         if (request.getNormGraceDays() != null) {
             employee.setNormGraceDays(request.getNormGraceDays());
         }
@@ -179,7 +190,7 @@ public class EmployeeService {
             }
 
             BonusCategory category = bonusCategoryRepository.findById(request.getCategoryId())
-                    .orElseThrow(() -> new EntityNotFoundException("Bonus category not found"));
+                    .orElseThrow(() -> new EntityNotFoundException("Kategorija bonusa nije pronađena."));
 
             EmployeeBonus newBonus = new EmployeeBonus();
             newBonus.setEmployee(employee);
@@ -226,7 +237,7 @@ public class EmployeeService {
         }
 
         return employeeRowEnricher.enrich(repository.findEmployeeWithBonusById(employee.getId()))
-                .orElseThrow(() -> new EntityNotFoundException("Employee projection not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen."));
     }
 
     /**
@@ -339,9 +350,13 @@ public class EmployeeService {
     public EmployeeWithBonusView updateEmployee(Long id, EmployeeEditRequest request) {
 
         Employee employee = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Employee not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen."));
 
         employee.updateFrom(request); // ONLY scalar fields
+
+        // The start date goes to the period like every other path; unchanged
+        // is a no-op there, so the edit modal re-sending it costs nothing.
+        employmentPeriodService.applyEditedDates(id, request.getEmploymentStartDate(), null);
 
         updateDepartmentIfChanged(employee, request);
         updateEmployeeBonus(employee, request);
@@ -354,7 +369,7 @@ public class EmployeeService {
         recordHourlyRate(id, employee.getHourlyRate(), null);
 
         return employeeRowEnricher.enrich(repository.findEmployeeWithBonusById(id))
-                .orElseThrow(() -> new EntityNotFoundException("Employee projection not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen."));
 
     }
 
@@ -405,7 +420,7 @@ public class EmployeeService {
         if (!employee.getDepartment().getId().equals(request.getDepartmentId())) {
 
             Department department = departmentRepository.findById(request.getDepartmentId())
-                    .orElseThrow(() -> new EntityNotFoundException("Department not found"));
+                    .orElseThrow(() -> new EntityNotFoundException("Odeljenje nije pronađeno."));
 
             employee.setDepartment(department);
         }
@@ -419,7 +434,7 @@ public class EmployeeService {
         }
 
         BonusCategory category = bonusCategoryRepository.findById(request.getCategoryId())
-                .orElseThrow(() -> new EntityNotFoundException("Bonus category not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Kategorija bonusa nije pronađena."));
 
         // Example: assume only ONE active bonus per employee
         Optional<EmployeeBonus> currentBonus = employeeBonusRepository.findActiveBonus(employee.getId(), request.getCategoryId());
@@ -477,14 +492,14 @@ public class EmployeeService {
         String username = auth.getName();
 
         com.aleksandarparipovic.marel_app.user.User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new EntityNotFoundException("Authenticated user not found"));
+                .orElseThrow(() -> new EntityNotFoundException("Prijavljeni korisnik nije pronađen."));
 
         if (!passwordEncoder.matches(req.getPassword(), currentUser.getPasswordHash())) {
-            throw new IllegalArgumentException("Invalid password");
+            throw new IllegalArgumentException("Pogrešna lozinka.");
         }
 
         Employee employee = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Employee not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen (id: " + id + ")."));
 
         LocalDate endedOn = req.getEmploymentEndDate() != null ? req.getEmploymentEndDate() : LocalDate.now();
 
@@ -506,22 +521,25 @@ public class EmployeeService {
         repository.save(employee);
 
         // The decision, written beside the change (V79): the row holds only
-        // the LAST archive, and a return to work clears even that.
+        // the LAST archive, and a return to work clears even that. The reason
+        // names the date the person stopped working, which occurred_at (when
+        // the row was hidden) does not answer.
         archiveEventService.record(ArchiveEntityType.EMPLOYEE, id,
-                ArchiveEvent.Action.ARCHIVE, null);
+                ArchiveEvent.Action.ARCHIVE,
+                "Prestanak rada " + endedOn.format(SERBIAN_DATE));
     }
 
     @Transactional(readOnly = true)
     public EmployeeDetailDto getEmployeeDetail(Long id) {
         Employee employee = repository.findByIdWithDetails(id)
-                .orElseThrow(() -> new EntityNotFoundException("Employee not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen (id: " + id + ")."));
         return new EmployeeDetailDto(employee, employmentPeriodService.canEditEmploymentStart(id));
     }
 
     @Transactional
     public EmployeeWithBonusView patchEmployee(Long id, EmployeePatchRequest req) {
         Employee employee = repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Employee not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen (id: " + id + ")."));
 
         /*
          * Read BEFORE anything is written: what matters is the TRANSITION, and
@@ -557,6 +575,12 @@ public class EmployeeService {
         // Straight to the period; employees.* are the trigger's mirror of it.
         employmentPeriodService.applyEditedDates(
                 employee.getId(), req.getEmploymentStartDate(), req.getEmploymentEndDate());
+        // A scheduled end of employment is cancelled with an explicit flag:
+        // in this PATCH a null employmentEndDate means "no change", so null
+        // cannot carry "clear it".
+        if (Boolean.TRUE.equals(req.getClearEmploymentEndDate())) {
+            employmentPeriodService.clearEndDate(employee.getId());
+        }
         if (req.getActive() != null) {
             employee.setActive(req.getActive());
             /*
@@ -569,6 +593,13 @@ public class EmployeeService {
             if (wasInactive && req.getActive()) {
                 archiveEventService.record(ArchiveEntityType.EMPLOYEE, id,
                         ArchiveEvent.Action.RESTORE, null);
+                /*
+                 * A worker who left has ended_on on their period, and the 06:30
+                 * scheduler reads it: without clearing it, the return would be
+                 * silently undone the next morning. The old end date is not
+                 * lost — the archive events and the audit trail both carry it.
+                 */
+                employmentPeriodService.clearEndDate(employee.getId());
             } else if (!wasInactive && !req.getActive()) {
                 archiveEventService.record(ArchiveEntityType.EMPLOYEE, id,
                         ArchiveEvent.Action.ARCHIVE, null);
@@ -587,6 +618,16 @@ public class EmployeeService {
         if (req.getNotes() != null)                employee.setNotes(req.getNotes());
         if (req.getEmail() != null)                employee.setEmail(req.getEmail());
         if (req.getMobilePhone() != null)          employee.setMobilePhone(req.getMobilePhone());
+        if (req.getBirthDate() != null) {
+            // The POJO carries no bean-validation annotations, so the bound is
+            // checked here; the DB CHECK only refuses pre-1900 garbage.
+            if (req.getBirthDate().isAfter(LocalDate.now())) {
+                throw new IllegalArgumentException("Datum rođenja ne može biti u budućnosti.");
+            }
+            employee.setBirthDate(req.getBirthDate());
+        }
+        if (req.getAddress() != null)              employee.setAddress(blankToNull(req.getAddress()));
+        if (req.getCity() != null)                 employee.setCity(blankToNull(req.getCity()));
         if (req.getPreferredLocale() != null) {
             // Validated against the supported set rather than passed through: the
             // column has a CHECK constraint, and a raw constraint violation is a
@@ -621,13 +662,13 @@ public class EmployeeService {
 
         if (req.getDepartmentId() != null) {
             Department department = departmentRepository.findById(req.getDepartmentId())
-                    .orElseThrow(() -> new EntityNotFoundException("Department not found: " + req.getDepartmentId()));
+                    .orElseThrow(() -> new EntityNotFoundException("Odeljenje nije pronađeno (id: " + req.getDepartmentId() + ")."));
             employee.setDepartment(department);
         }
 
         if (req.getCategoryId() != null) {
             BonusCategory category = bonusCategoryRepository.findById(req.getCategoryId())
-                    .orElseThrow(() -> new EntityNotFoundException("Bonus category not found: " + req.getCategoryId()));
+                    .orElseThrow(() -> new EntityNotFoundException("Kategorija bonusa nije pronađena (id: " + req.getCategoryId() + ")."));
             boolean alreadyActive = employeeBonusRepository.findActiveBonus(employee.getId(), req.getCategoryId()).isPresent();
             if (!alreadyActive) {
                 EmployeeBonus newBonus = new EmployeeBonus();
@@ -645,7 +686,7 @@ public class EmployeeService {
         openKartonOnReturnToWork(employee, wasInactive);
 
         return employeeRowEnricher.enrich(repository.findEmployeeWithBonusById(id))
-                .orElseThrow(() -> new EntityNotFoundException("Employee not found: " + id));
+                .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen (id: " + id + ")."));
     }
 
     /**

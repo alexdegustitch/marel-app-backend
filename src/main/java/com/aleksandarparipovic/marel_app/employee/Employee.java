@@ -64,14 +64,42 @@ public class Employee {
     @Column(name = "employee_no", nullable = false, unique = true)
     private String employeeNo;
 
-    @Column(name = "employment_start_date", nullable = false)
+    /**
+     * Mirror of the CURRENT employment period, kept by {@code trg_eep_sync_employee}.
+     *
+     * <p>Written on INSERT only (the first period is opened from it). Never on
+     * UPDATE: the trigger refreshes the column when the period changes, and a
+     * dirty Employee saved afterwards in the same transaction would otherwise
+     * write its stale in-memory value straight back over it — which is how an
+     * archived worker ended up with no end date at all, and a scheduled end of
+     * employment never reached the 06:30 deactivation. Change dates through
+     * {@code EmploymentPeriodService}.
+     */
+    @Column(name = "employment_start_date", nullable = false, updatable = false)
     private LocalDate employmentStartDate;
 
-    @Column(name = "employment_end_date")
+    /** Mirror of the current period's {@code ended_on}; see {@link #employmentStartDate}. */
+    @Column(name = "employment_end_date", updatable = false)
     private LocalDate employmentEndDate;
 
     @Column(name = "notes", columnDefinition = "text")
     private String notes;
+
+    /**
+     * Entered explicitly, never derived from {@link #jmbg} — that column may be
+     * absent, foreign, or unreadable, and is deliberately kept off every DTO.
+     * Drives the birthday badge and the daily birthday notification.
+     */
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
+
+    /** Street address, free text. Unlike {@link #email}, shown and edited. */
+    @Column(name = "address", length = 255)
+    private String address;
+
+    /** Town / village / municipality, free text. */
+    @Column(name = "city", length = 120)
+    private String city;
 
     /**
      * Optional contact address. The only one of the three columns added by
@@ -218,9 +246,10 @@ public class Employee {
             this.notes = request.getNotes();
         }
 
-        if (!Objects.equals(this.employmentStartDate, request.getEmploymentStartDate())) {
-            this.employmentStartDate = request.getEmploymentStartDate();
-        }
+        // employmentStartDate is NOT set here: it is the period's mirror and is
+        // read-only on update. EmployeeService.updateEmployee routes it through
+        // EmploymentPeriodService, which also enforces the "no move once work
+        // is recorded" rule this direct assignment used to bypass.
 
         if (!Objects.equals(this.mobilePhone, request.getMobilePhone())) {
             this.mobilePhone = request.getMobilePhone();
