@@ -50,13 +50,46 @@ public class EmployeeRecordService {
     private final EmployeeRepository employeeRepository;
     private final CurrentUserService currentUserService;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.aleksandarparipovic.marel_app.payroll_run.PayrollRunRepository payrollRunRepository;
 
     @Transactional
     public EmployeeRecord getOrCreateMonthlyRecord(Long employeeId, LocalDate workDate) {
         LocalDate monthStart = YearMonth.from(workDate).atDay(1);
 
         return employeeRecordRepository.findByEmployeeIdAndStartDate(employeeId, monthStart)
-                .orElseGet(() -> createMonthlyRecord(employeeId, monthStart));
+                .orElseGet(() -> {
+                    EmployeeRecord created = createMonthlyRecord(employeeId, monthStart);
+                    joinStartedPayrollMonth(created, monthStart);
+                    return created;
+                });
+    }
+
+    /**
+     * A karton that appears in a month whose payroll is ALREADY running joins it:
+     * its monthly report and payroll item are created for this one karton, the
+     * way "Kreiraj kartone" creates them for the whole month.
+     *
+     * <p>Without this, a worker hired — or given their first shift — after the
+     * month was opened had a karton and figures but no payroll, the payroll
+     * screen could not open, and "Kreiraj kartone" was no longer offered because
+     * the month already had kartoni.
+     *
+     * <p>A month NOBODY has started is left alone, deliberately: adding one person
+     * must not start a whole month's payroll behind the administrator's back.
+     * That month is started by a person ("Kreiraj kartone" on an empty month, or
+     * "Pokreni obračun za mesec" on the payroll screen).
+     *
+     * <p>Through the same after-commit event as the bulk path, so the karton is
+     * visible to the initialization and a failure there cannot roll back the
+     * write that created the karton.
+     */
+    private void joinStartedPayrollMonth(EmployeeRecord created, LocalDate monthStart) {
+        if (payrollRunRepository
+                .findFirstByReportYearAndReportMonth(monthStart.getYear(), monthStart.getMonthValue())
+                .isEmpty()) {
+            return;
+        }
+        publishInitEvent(monthStart.getYear(), monthStart.getMonthValue(), List.of(created.getId()));
     }
 
     /**

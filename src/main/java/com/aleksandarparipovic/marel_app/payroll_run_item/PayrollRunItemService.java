@@ -133,6 +133,7 @@ public class PayrollRunItemService {
     private final EmployeePayrollValueService employeePayrollValueService;
     private final PayrollCalculatorRegistry calculatorRegistry;
     private final com.aleksandarparipovic.marel_app.work_code.repository.WorkCodeCategoryRepository workCodeCategoryRepository;
+    private final com.aleksandarparipovic.marel_app.payroll_run.PayrollRunInitializationService payrollRunInitializationService;
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
@@ -1118,9 +1119,54 @@ public class PayrollRunItemService {
         // that one builds internal snapshots (for example the RETURNED step's
         // own record, taken right after the status left SENT) and a record must
         // not fail to be written because its writer may not read it back.
-        payrollRunItemRepository.findByMonthlyReport_Id(monthlyReportId)
-                .ifPresent(this::refuseIfNotYetVisible);
+        refuseIfNotYetVisible(findOrJoinStartedMonth(monthlyReportId));
         return getDetails(monthlyReportId, requestedLocale, true);
+    }
+
+    /**
+     * The payroll item of this monthly report — created on the spot when the
+     * report has none but its month's payroll is already running.
+     *
+     * <p>Repairs kartoni that appeared in a running month before a new karton
+     * joined it automatically (see {@code EmployeeRecordService.joinStartedPayrollMonth}),
+     * and any whose after-commit initialization lost a race: the report and its
+     * figures existed, and the screen said only "Nije moguće učitati obračun".
+     *
+     * <p>A month nobody has started is NOT started from here — that is a person's
+     * decision — so the refusal names the month and the client offers the step.
+     */
+    private PayrollRunItem findOrJoinStartedMonth(Long monthlyReportId) {
+        Optional<PayrollRunItem> existing = payrollRunItemRepository.findByMonthlyReport_Id(monthlyReportId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        MonthlyReport report = monthlyReportRepository.findById(monthlyReportId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException(
+                        "Mesečni izveštaj nije pronađen (id: " + monthlyReportId + ")."));
+        int year = report.getStartDate().getYear();
+        int month = report.getStartDate().getMonthValue();
+        if (!payrollRunInitializationService.isMonthStarted(year, month)) {
+            throw new com.aleksandarparipovic.marel_app.payroll_run.PayrollMonthNotStartedException(year, month);
+        }
+        payrollRunInitializationService.initializePayrollForMonthlyReport(report, currentUserService.getCurrentUserId());
+        return payrollRunItemRepository.findByMonthlyReport_Id(monthlyReportId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Stavka obračuna nije pronađena za mesečni izveštaj (id: " + monthlyReportId + ")."));
+    }
+
+    /**
+     * "Pokreni obračun za mesec", asked from one employee's payroll screen: starts
+     * the payroll of the month this monthly report belongs to, for every karton
+     * of that month.
+     */
+    public void startMonthOf(Long monthlyReportId) {
+        MonthlyReport report = monthlyReportRepository.findById(monthlyReportId)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException(
+                        "Mesečni izveštaj nije pronađen (id: " + monthlyReportId + ")."));
+        payrollRunInitializationService.startMonth(
+                report.getStartDate().getYear(),
+                report.getStartDate().getMonthValue(),
+                currentUserService.getCurrentUserId());
     }
 
     /**
