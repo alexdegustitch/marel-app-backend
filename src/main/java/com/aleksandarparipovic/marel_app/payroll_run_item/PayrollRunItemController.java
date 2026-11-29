@@ -135,6 +135,22 @@ public class PayrollRunItemController {
      * serialises to the same shape as the live response — same fields, same
      * names — so the client cannot tell them apart, which is the intent.
      */
+    /**
+     * "Pokreni obračun za mesec" — starts the payroll of the month this monthly
+     * report belongs to, for every karton the month has. The same step as
+     * "Kreiraj kartone" minus creating kartoni, so the same people may take it.
+     *
+     * <pre>
+     * POST /api/payroll-run-items/by-monthly-report/{monthlyReportId}/start-month
+     * </pre>
+     */
+    @PreAuthorize("@perm.has('WORK_RECORD_VIEW')")
+    @PostMapping("/by-monthly-report/{monthlyReportId}/start-month")
+    public ResponseEntity<Void> startMonth(@PathVariable Long monthlyReportId) {
+        payrollRunItemService.startMonthOf(monthlyReportId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/by-monthly-report/{monthlyReportId}/details")
     public ResponseEntity<Object> getDetails(
             @PathVariable Long monthlyReportId,

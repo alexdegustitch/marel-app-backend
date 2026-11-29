@@ -18,7 +18,10 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 
 /**
- * Joining one's own profile to a Google account, and severing it again.
+ * Joining one's own profile to a Google account.
+ *
+ * <p><b>There is no severing.</b> A join, once recorded, stays: the application
+ * deliberately offers no way to undo it.
  *
  * <p><b>Why this exists.</b> Google sign-in used to resolve a profile by
  * comparing the Google-verified address with {@code users.email_address} and
@@ -49,7 +52,6 @@ public class GoogleAccountLinkService {
     private final GoogleOAuthService googleOAuthService;
     private final OAuthStateStore oAuthStateStore;
     private final GoogleLinkCodeStore linkCodeStore;
-    private final AccountService accountService;
     private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
@@ -63,9 +65,7 @@ public class GoogleAccountLinkService {
      *
      * <p>Refused outright when something is ALREADY joined. Silently replacing it
      * would let an unlocked session move the sign-in route to another Google
-     * account without ever proving it is the owner — severing asks for the
-     * password precisely to stop that, and an overwrite is a severance with extra
-     * steps. The screen says to sever first.
+     * account without ever proving it is the owner.
      */
     @Transactional(readOnly = true)
     public GoogleLinkStartResponse startLink(Long userId, String clientType) {
@@ -78,7 +78,7 @@ public class GoogleAccountLinkService {
 
         if (user.getGoogleSubject() != null || user.getGoogleEmail() != null) {
             throw new IllegalArgumentException("Nalog je već povezan sa Google nalogom "
-                    + user.getGoogleEmail() + ". Prekinite postojeću vezu pa povežite drugi nalog.");
+                    + user.getGoogleEmail() + ".");
         }
 
         String state = oAuthStateStore.issue(clientType, OAuthStateStore.INTENT_LINK, user.getId());
@@ -110,7 +110,7 @@ public class GoogleAccountLinkService {
 
         if (user.getGoogleSubject() != null || user.getGoogleEmail() != null) {
             throw new IllegalArgumentException(
-                    "Nalog je već povezan sa Google nalogom. Prekinite postojeću vezu pa povežite drugi.");
+                    "Nalog je već povezan sa Google nalogom.");
         }
 
         if (pending.subject() == null || pending.subject().isBlank()) {
@@ -140,45 +140,6 @@ public class GoogleAccountLinkService {
         // is deliberately not logged — it identifies them at Google, and the log
         // needs only to say that a join happened.
         log.info("Google account linked to user {}", saved.getId());
-
-        return statusOf(saved);
-    }
-
-    /**
-     * Sever the join.
-     *
-     * <p>Two conditions, and the first is the one that matters: an account with no
-     * local password would have NO way in at all once Google is gone, so the
-     * password comes first and the refusal says so. The second is the password
-     * itself — the same proof the password change and the address change demand,
-     * through the same throttle, so none of the three can be used to probe the
-     * others.
-     */
-    @Transactional
-    public GoogleLinkStatusResponse unlink(Long userId, String currentPassword) {
-        User user = load(userId);
-
-        if (user.getGoogleSubject() == null && user.getGoogleEmail() == null) {
-            throw new IllegalArgumentException("Nalog nije povezan sa Google nalogom.");
-        }
-
-        if (user.getPasswordHash() == null) {
-            throw new IllegalArgumentException(
-                    "Prvo postavite lozinku za nalog — bez nje i bez Google naloga ne biste mogli da se prijavite.");
-        }
-
-        accountService.requireCurrentPassword(user, currentPassword);
-
-        String was = user.getGoogleEmail();
-        user.setGoogleSubject(null);
-        user.setGoogleEmail(null);
-        user.setGoogleLinkedAt(null);
-        User saved = userRepository.save(user);
-
-        events.publishEvent(new AccountMailer.GoogleUnlinked(
-                saved.getEmailAddress(), nameOf(saved), was));
-
-        log.info("Google account unlinked from user {}", saved.getId());
 
         return statusOf(saved);
     }

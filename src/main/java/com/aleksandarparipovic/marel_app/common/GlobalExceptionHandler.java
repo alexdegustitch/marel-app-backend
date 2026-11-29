@@ -224,6 +224,22 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
+    /**
+     * The payroll month has not been started. 409 with the month in the body, so
+     * the screen can offer to start it rather than report a failure.
+     */
+    @ExceptionHandler(com.aleksandarparipovic.marel_app.payroll_run.PayrollMonthNotStartedException.class)
+    public ResponseEntity<?> handlePayrollMonthNotStarted(
+            com.aleksandarparipovic.marel_app.payroll_run.PayrollMonthNotStartedException ex
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("timestamp", LocalDateTime.now());
+        body.put("error", ex.getMessage());
+        body.put("code", "PAYROLL_MONTH_NOT_STARTED");
+        body.put("details", Map.of("year", ex.getYear(), "month", ex.getMonth()));
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<?> handleConflict(ConflictException ex) {
         return ResponseEntity
