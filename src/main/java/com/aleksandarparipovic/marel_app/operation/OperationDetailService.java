@@ -613,7 +613,7 @@ public class OperationDetailService {
      * manufacturing-time request that is waiting or claimed — pins the
      * operation's product and everything on it (see {@link OpenRequestBlockers}).
      * And no UNDELIVERED production order may still owe pieces of this
-     * operation: delivered orders never block, an undelivered one blocks until
+     * operation: delivered and cancelled orders never block, an open one blocks until
      * the operation's part of it is fully done. An undelivered order whose
      * requirement cannot be computed (no razrada and no quantity-per-product)
      * also blocks — "unknown" is not "finished". Sample orders do not block:
@@ -630,7 +630,10 @@ public class OperationDetailService {
                 : new ArrayList<>(openRequestBlockers.forProduct(operation.getProduct().getId()));
 
         for (OperationOrderUsageRow order : getProductionOrders(operationId)) {
-            if (order.status() == ProductionOrderStatus.DELIVERED) {
+            // Delivered and cancelled are both terminal: neither will ever ask
+            // for another piece of this operation.
+            if (order.status() == ProductionOrderStatus.DELIVERED
+                    || order.status() == ProductionOrderStatus.CANCELLED) {
                 continue;
             }
             if (order.requiredPieces() == null) {

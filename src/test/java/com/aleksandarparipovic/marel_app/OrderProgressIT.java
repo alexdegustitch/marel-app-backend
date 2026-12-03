@@ -4,6 +4,7 @@ import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.OperationDetailService;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
+import com.aleksandarparipovic.marel_app.product.ProductService;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrder;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
@@ -75,6 +76,7 @@ class OrderProgressIT extends AbstractIntegrationTest {
     @Autowired private OrderProgressService progressService;
     @Autowired private ProductionOrderScopeRequestService scopeService;
     @Autowired private OperationDetailService operationDetailService;
+    @Autowired private ProductService productService;
     @Autowired private PayrollScenarioFixture fixture;
     @Autowired private ProductRepository productRepository;
     @Autowired private OperationRepository operationRepository;
@@ -258,6 +260,27 @@ class OrderProgressIT extends AbstractIntegrationTest {
                 .filter(row -> row.orderId().equals(notAgreed.getId())).findFirst().orElseThrow();
         assertThat(withoutScope.requiredPieces()).isEqualTo(20);
         assertThat(withoutScope.requirementFromScope()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a cancelled order owes nothing, so it does not hold back archiving the operation or the product")
+    void cancelledOrderDoesNotBlockArchive() {
+        Product product = aProduct("Krojenje");
+        Operation operation = operationOf(product, "Krojenje");
+        ProductionOrder order = anOrder(product, 10);
+        recordWork(order, operation, 3);
+
+        // Open and 3 of 20 done: both checks refuse, naming the order.
+        assertThat(operationDetailService.getArchiveBlockers(operation.getId()))
+                .anySatisfy(blocker -> assertThat(blocker).contains(order.getCode()));
+        assertThat(productService.getArchiveBlockers(product.getId()))
+                .anySatisfy(blocker -> assertThat(blocker).contains(order.getCode()));
+
+        order.setStatus(ProductionOrderStatus.CANCELLED);
+        orderRepository.saveAndFlush(order);
+
+        assertThat(operationDetailService.getArchiveBlockers(operation.getId())).isEmpty();
+        assertThat(productService.getArchiveBlockers(product.getId())).isEmpty();
     }
 
     // ── Fixtures ────────────────────────────────────────────────────────────
