@@ -665,13 +665,34 @@ public class WorkShiftService {
             throw new ConflictException("Smena je već arhivirana.");
         }
         refuseWhenMonthIsClosed(shift);
+        refuseWhenWorkFeedsADeliveredOrder(
+                workLogRepository.findDeliveredOrderCodesOfLiveLogs(id), "arhivirati");
 
-        shift.setArchivedAt(OffsetDateTime.now());
+        /*
+         * TRUNCATED TO MICROSECONDS: the columns are timestamp(6), and restore
+         * compares the logs' stored stamp against the shift's. An untruncated
+         * Java value would be stored below its in-memory value and the logs
+         * written with it would read as older than the shift.
+         */
+        OffsetDateTime stamp = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        shift.setArchivedAt(stamp);
         shift.setArchivedBy(currentUserService.getCurrentUserId());
         // Kept in step so every query already filtering on it keeps working.
         shift.setIsActive(false);
         shift.setNote(appendReason(shift.getNote(), reason));
         repository.save(shift);
+
+        /*
+         * THE LOGS GO DOWN WITH IT. Order progress sums live work_logs and never
+         * looks at the shift, so a withdrawn shift whose logs stayed live kept
+         * adding its pieces to the order. Same stamp as the shift, so restore
+         * brings back exactly these and not a log removed earlier on its own.
+         */
+        workLogRepository.archiveLiveLogsWithShift(id, stamp);
+        // Analytics facts mirror live logs; the daily job rebuilds them on restore.
+        entityManager.createNativeQuery("DELETE FROM work_log_facts WHERE work_shift_id = :id")
+                .setParameter("id", id)
+                .executeUpdate();
 
         dropDailyReportAndRequeueMonth(shift);
 
@@ -764,6 +785,9 @@ public class WorkShiftService {
             return;
         }
         refuseWhenMonthIsClosed(shift);
+        OffsetDateTime archivedAt = shift.getArchivedAt();
+        refuseWhenWorkFeedsADeliveredOrder(
+                workLogRepository.findDeliveredOrderCodesOfLogsArchivedSince(id, archivedAt), "vratiti");
 
         shift.setArchivedAt(null);
         shift.setArchivedBy(null);
@@ -775,6 +799,9 @@ public class WorkShiftService {
                     "Za taj dan već postoji smena koja se preklapa sa ovom. "
                             + "Uklonite ili pomerite nju pre vraćanja ove.");
         }
+
+        // The logs that went down with it, and only those (same stamp or later).
+        workLogRepository.restoreArchivedWithShift(id, archivedAt);
 
         // Rebuilt from its own logs, rather than restored from anything: the
         // report is derived data and the logs are still there.
@@ -862,6 +889,21 @@ public class WorkShiftService {
                             + " je predat ili zaključan. Vratite ga na doradu"
                             + " pre nego što uklonite smenu.");
         }
+    }
+
+    /**
+     * A shift whose work counts toward a DELIVERED order is frozen: withdrawing
+     * it would lower that order's progress, restoring it would raise it, and a
+     * handed-over order is a finished record either way.
+     */
+    private static void refuseWhenWorkFeedsADeliveredOrder(List<String> orderCodes, String verb) {
+        if (orderCodes.isEmpty()) {
+            return;
+        }
+        String codes = String.join(", ", orderCodes);
+        throw new ConflictException(
+                "Smena ima rad na isporučenom nalogu (" + codes + ") i ne može se " + verb
+                        + ": promenio bi se napredak naloga koji je već isporučen.");
     }
 
     /**
