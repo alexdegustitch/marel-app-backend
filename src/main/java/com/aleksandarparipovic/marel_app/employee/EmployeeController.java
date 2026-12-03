@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.employee;
 
 import com.aleksandarparipovic.marel_app.employee.dto.ArchiveEmployeeRequest;
+import com.aleksandarparipovic.marel_app.employee.dto.DeleteEmployeeRequest;
 import com.aleksandarparipovic.marel_app.employee.dto.EmployeeBasicInfoDto;
 import com.aleksandarparipovic.marel_app.employee.dto.EmployeeDetailDto;
 import com.aleksandarparipovic.marel_app.employee.dto.EmployeeDirectorySummary;
@@ -27,6 +28,7 @@ import java.util.List;
 public class EmployeeController {
 
     private final EmployeeService employeeService;
+    private final EmployeeDeletionService employeeDeletionService;
 
     @GetMapping
     public ResponseEntity<List<EmployeeDto>> search(
@@ -95,6 +97,25 @@ public class EmployeeController {
             @PathVariable Long id,
             @RequestBody @Valid ArchiveEmployeeRequest request) {
         employeeService.archiveEmployee(id, request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** What a permanent delete would refuse on and take with it. */
+    @GetMapping("/{id}/delete-preview")
+    public EmployeeDeletionService.DeletePreview deletePreview(@PathVariable Long id) {
+        return employeeDeletionService.preview(id);
+    }
+
+    /**
+     * Permanently delete a worker with no live work, together with archived
+     * kartoni and shifts. POST rather than DELETE because it carries a
+     * password body.
+     */
+    @PostMapping("/{id}/delete")
+    public ResponseEntity<Void> deleteEmployee(
+            @PathVariable Long id,
+            @RequestBody @Valid DeleteEmployeeRequest request) {
+        employeeDeletionService.delete(id, request.getPassword());
         return ResponseEntity.noContent().build();
     }
 

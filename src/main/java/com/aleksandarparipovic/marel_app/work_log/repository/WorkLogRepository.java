@@ -18,6 +18,73 @@ import java.util.List;
 @Repository
 public interface WorkLogRepository extends JpaRepository<WorkLog, Long>, JpaSpecificationExecutor<WorkLog> {
 
+    // ── Going down with the shift ────────────────────────────────────────────
+
+    /**
+     * Codes of DELIVERED orders that this shift's LIVE logs count toward.
+     *
+     * <p>A shift with such work may not be withdrawn: taking its logs down would
+     * lower the progress of an order that is already handed over, changing a
+     * finished record after the fact.
+     */
+    @Query(value = """
+        SELECT DISTINCT po.code
+        FROM work_logs wl
+        JOIN production_orders po ON po.id = wl.production_order_id
+        WHERE wl.work_shift_id = :shiftId
+          AND wl.is_active
+          AND wl.archived_at IS NULL
+          AND po.status = 'DELIVERED'
+        ORDER BY po.code
+        """, nativeQuery = true)
+    List<String> findDeliveredOrderCodesOfLiveLogs(@Param("shiftId") Long shiftId);
+
+    /**
+     * Codes of DELIVERED orders that the logs withdrawn WITH this shift count
+     * toward — the mirror of {@link #findDeliveredOrderCodesOfLiveLogs}, asked
+     * before a restore would put pieces back onto a handed-over order.
+     */
+    @Query(value = """
+        SELECT DISTINCT po.code
+        FROM work_logs wl
+        JOIN production_orders po ON po.id = wl.production_order_id
+        WHERE wl.work_shift_id = :shiftId
+          AND wl.archived_at IS NOT NULL
+          AND wl.archived_at >= :since
+          AND po.status = 'DELIVERED'
+        ORDER BY po.code
+        """, nativeQuery = true)
+    List<String> findDeliveredOrderCodesOfLogsArchivedSince(@Param("shiftId") Long shiftId,
+                                                           @Param("since") OffsetDateTime since);
+
+    /**
+     * Withdraw the shift's live logs, stamped with the SHIFT's own archived_at.
+     *
+     * <p>The shared stamp is what lets {@link #restoreArchivedWithShift} bring
+     * back exactly these: a log somebody removed earlier, as its own decision,
+     * carries an older stamp and stays removed.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+        UPDATE work_logs
+        SET is_active = FALSE, archived_at = :stamp
+        WHERE work_shift_id = :shiftId
+          AND is_active
+          AND archived_at IS NULL
+        """, nativeQuery = true)
+    int archiveLiveLogsWithShift(@Param("shiftId") Long shiftId, @Param("stamp") OffsetDateTime stamp);
+
+    /** Put back the logs that went down with the shift — see {@link #archiveLiveLogsWithShift}. */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+        UPDATE work_logs
+        SET is_active = TRUE, archived_at = NULL
+        WHERE work_shift_id = :shiftId
+          AND archived_at IS NOT NULL
+          AND archived_at >= :since
+        """, nativeQuery = true)
+    int restoreArchivedWithShift(@Param("shiftId") Long shiftId, @Param("since") OffsetDateTime since);
+
     /**
      * Whether this employee has any work log of a WORK category.
      *
