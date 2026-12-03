@@ -330,7 +330,7 @@ public class ProductService {
      * applies. An OPEN request — a razrada or a manufacturing-time request that
      * is waiting or claimed — pins the product (see {@link OpenRequestBlockers}).
      * And no UNDELIVERED production order may still owe pieces of this product:
-     * a delivered order never blocks, an undelivered one blocks until every
+     * a delivered or cancelled order never blocks, an open one blocks until every
      * operation its razrada asks of this product is fully done. An undelivered
      * order with no razrada for the product also blocks — with nothing agreed
      * to measure against, "unknown" is not "finished". Sample orders do not
@@ -345,7 +345,9 @@ public class ProductService {
                 .findOrderRowsByProductId(productId, null,
                         JpaSort.unsafe(Sort.Direction.DESC, "po.orderDate"))
                 .stream()
-                .filter(order -> order.status() != ProductionOrderStatus.DELIVERED)
+                // Delivered and cancelled are both terminal: neither owes anything.
+                .filter(order -> order.status() != ProductionOrderStatus.DELIVERED
+                        && order.status() != ProductionOrderStatus.CANCELLED)
                 .toList();
         if (undelivered.isEmpty()) {
             return blockers;
