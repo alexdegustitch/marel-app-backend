@@ -69,9 +69,32 @@ public class ProductionOrderMapper {
                 lineItem.getProductDescription(),
                 lineItem.getLineOrder(),
                 lineItem.getNote(),
+                Boolean.TRUE.equals(lineItem.getSubstitutionAllowed()),
+                lineItem.getSubstitutedFrom() == null ? null : lineItem.getSubstitutedFrom().getId(),
+                substitutedFromLabel(lineItem.getSubstitutedFrom()),
+                lineItem.getSubstitutedAt(),
+                lineItem.getSubstitutedBy() == null ? null : lineItem.getSubstitutedBy().getFullName(),
+                lineItem.getSubstitutionNote(),
                 quantities,
                 notes
         );
+    }
+
+    /**
+     * What the replaced line ordered, for the "Zamena za …" badge: the
+     * variant's attributes, or its label, or — on a product without
+     * variants, which cannot happen through the substitute flow but can
+     * through old data — the product name.
+     */
+    private static String substitutedFromLabel(ProductionOrderLineItem original) {
+        if (original == null) {
+            return null;
+        }
+        if (original.getProductVariant() != null) {
+            String attributes = original.getProductVariant().attributesLabel();
+            return attributes != null ? attributes : original.getProductVariant().displayLabel();
+        }
+        return original.getProduct() == null ? null : original.getProduct().getProductName();
     }
 
     public ProductionOrderCardRow toCardRow(

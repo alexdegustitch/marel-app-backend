@@ -75,11 +75,18 @@ public class SupervisorDashboardService {
      */
     private static final int CLAIMED_ROWS = 25;
 
+    /**
+     * "Neslaganja naloga" rows carried along; the tile's figure is the true
+     * count of orders, as on every other block.
+     */
+    private static final int MISMATCH_ROWS = 30;
+
     private final SupervisorDashboardQueryRepository queryRepository;
     private final DashboardQueryRepository adminQueryRepository;
     private final DashboardInsightRepository insightRepository;
     private final DashboardInsightComputeService computeService;
     private final UserRegistrationRequestService registrationRequestService;
+    private final com.aleksandarparipovic.marel_app.production_order_progress.OrderProgressQueryRepository orderProgressQueryRepository;
 
     @Transactional(readOnly = true)
     public SupervisorDashboardResponse load(Long currentUserId) {
@@ -115,7 +122,22 @@ public class SupervisorDashboardService {
                 Block.of(
                         queryRepository.countEntryGaps(),
                         queryRepository.findEntryGaps(ENTRY_GAP_ROWS)),
+                orderMismatches(),
                 insights(today));
+    }
+
+    /**
+     * Open orders whose karton records work their submitted razrada never
+     * named — the whole factory's, because the supervisor is who untangles a
+     * karton. The total counts ORDERS; the rows are per operation.
+     */
+    private Block<com.aleksandarparipovic.marel_app.dashboard.dto.OrderMismatchRow> orderMismatches() {
+        return Block.of(
+                orderProgressQueryRepository.countOrdersWithOutOfScopeWork(null),
+                orderProgressQueryRepository.findOutOfScopeWorkAcrossOpenOrders(null, MISMATCH_ROWS)
+                        .stream()
+                        .map(com.aleksandarparipovic.marel_app.dashboard.dto.OrderMismatchRow::from)
+                        .toList());
     }
 
     /**

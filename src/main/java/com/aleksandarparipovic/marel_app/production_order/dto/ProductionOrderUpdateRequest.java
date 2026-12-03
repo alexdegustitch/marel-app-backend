@@ -41,6 +41,8 @@ public record ProductionOrderUpdateRequest(
             String description,
             String note,
             Integer lineOrder,
+            /** V82: the customer accepts another variant on this line. Null reads as false. */
+            Boolean substitutionAllowed,
             List<@Valid QuantityRequest> quantities
     ) {}
 

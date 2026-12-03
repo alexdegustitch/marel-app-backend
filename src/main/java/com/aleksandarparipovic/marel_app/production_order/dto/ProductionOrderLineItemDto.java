@@ -19,6 +19,19 @@ public record ProductionOrderLineItemDto(
         String productDescription,
         Integer lineOrder,
         String note,
+        /** V82: the customer accepts another variant on this line when the ordered one falls short. */
+        Boolean substitutionAllowed,
+        /** V82: set on a line a substitution created — the line whose remainder it carries. */
+        Long substitutedFromLineItemId,
+        /**
+         * What the replaced line ordered, spelled for a badge: its variant's
+         * attributes, or its label, or the product name. Null on a line no
+         * substitution created.
+         */
+        String substitutedFromLabel,
+        java.time.OffsetDateTime substitutedAt,
+        String substitutedByName,
+        String substitutionNote,
         List<ProductionOrderLineItemQuantityDto> quantities,
         List<ProductionOrderLineItemNoteDto> notes
 ) {

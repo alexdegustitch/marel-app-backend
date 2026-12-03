@@ -88,6 +88,13 @@ public record SupervisorDashboardResponse(
          */
         Block<MissingEntryRow> entryGaps,
 
+        /**
+         * OPEN orders whose karton records work their submitted razrada never
+         * named — live, whole factory, worst first. The total counts ORDERS;
+         * the rows are per operation, because that is what the reader fixes.
+         */
+        Block<OrderMismatchRow> orderMismatches,
+
         Insights insights
 ) {
 
