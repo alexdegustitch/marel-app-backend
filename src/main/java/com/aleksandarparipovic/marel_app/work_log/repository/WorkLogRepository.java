@@ -203,6 +203,41 @@ public interface WorkLogRepository extends JpaRepository<WorkLog, Long>, JpaSpec
             @Param("limit") int limit
     );
 
+    /**
+     * The work recorded on ONE order for ONE operation, newest first — the
+     * drill-down behind that order's "van razrade" row, where the reader picks
+     * which logs to move. Same shape as {@link #findRecentWorkForOperation},
+     * narrowed to the order.
+     */
+    @Query(value = """
+        SELECT wl.id AS workLogId,
+               e.id AS employeeId,
+               e.full_name AS employeeName,
+               ws.work_date AS workDate,
+               wl.start_at AS startAt,
+               wl.end_at AS endAt,
+               wl.duration_min AS durationMin,
+               wl.quantity AS quantity,
+               wl.scrap AS scrap,
+               po.id AS orderId,
+               po.code AS orderCode
+        FROM work_logs wl
+        JOIN work_shifts ws ON ws.id = wl.work_shift_id
+        JOIN employees e ON e.id = ws.employee_id
+        LEFT JOIN production_orders po ON po.id = wl.production_order_id
+        WHERE wl.production_order_id = :orderId
+          AND wl.operation_id = :operationId
+          AND wl.is_active = true
+          AND wl.archived_at IS NULL
+        ORDER BY ws.work_date DESC, wl.id DESC
+        LIMIT :limit
+        """, nativeQuery = true)
+    List<OperationWorkLogProjection> findWorkForOrderAndOperation(
+            @Param("orderId") Long orderId,
+            @Param("operationId") Long operationId,
+            @Param("limit") int limit
+    );
+
     /** Pieces and scrap recorded per production order for this operation. */
     @Query(value = """
         SELECT wl.production_order_id AS orderId,

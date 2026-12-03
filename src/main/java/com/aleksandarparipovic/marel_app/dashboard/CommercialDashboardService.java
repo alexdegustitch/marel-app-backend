@@ -79,6 +79,7 @@ public class CommercialDashboardService {
     private final ProductionOrderService productionOrderService;
     private final SampleOrderService sampleOrderService;
     private final OrderProgressService orderProgressService;
+    private final com.aleksandarparipovic.marel_app.production_order_progress.OrderProgressQueryRepository orderProgressQueryRepository;
 
     @Transactional(readOnly = true)
     public CommercialDashboardResponse load(Long currentUserId) {
@@ -104,7 +105,22 @@ public class CommercialDashboardService {
                 progressOverview(openBook, summaries),
                 myProductionOrders(currentUserId),
                 mySampleOrders(currentUserId),
-                recentRequests(requestsSince));
+                recentRequests(requestsSince),
+                orderMismatches(currentUserId));
+    }
+
+    /**
+     * The caller's open orders whose karton records work their submitted
+     * razrada never named — their own book only; the factory-wide view is the
+     * supervisor's. The total counts ORDERS; the rows are per operation.
+     */
+    Block<com.aleksandarparipovic.marel_app.dashboard.dto.OrderMismatchRow> orderMismatches(Long userId) {
+        return Block.of(
+                orderProgressQueryRepository.countOrdersWithOutOfScopeWork(userId),
+                orderProgressQueryRepository.findOutOfScopeWorkAcrossOpenOrders(userId, DRAWER_ROWS)
+                        .stream()
+                        .map(com.aleksandarparipovic.marel_app.dashboard.dto.OrderMismatchRow::from)
+                        .toList());
     }
 
     /** The whole open book, capped only against the absurd. */

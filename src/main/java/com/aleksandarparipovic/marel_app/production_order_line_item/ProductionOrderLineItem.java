@@ -53,6 +53,34 @@ public class ProductionOrderLineItem {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
+    /**
+     * V82: the customer accepts any other variant of this product on this line
+     * when the ordered one cannot be finished in time. Per line, set by the
+     * order form; no customer-level default.
+     */
+    @Column(name = "substitution_allowed", nullable = false)
+    private Boolean substitutionAllowed = false;
+
+    /**
+     * V82: set on a line CREATED BY a substitution — the line whose remainder
+     * this line carries in another variant. The original stays active with its
+     * quantity reduced in place, so its id (and the razrada submitted against
+     * it) survives.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "substituted_from_line_item_id")
+    private ProductionOrderLineItem substitutedFrom;
+
+    @Column(name = "substituted_at")
+    private OffsetDateTime substitutedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "substituted_by")
+    private com.aleksandarparipovic.marel_app.user.User substitutedBy;
+
+    @Column(name = "substitution_note")
+    private String substitutionNote;
+
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private OffsetDateTime createdAt;
 

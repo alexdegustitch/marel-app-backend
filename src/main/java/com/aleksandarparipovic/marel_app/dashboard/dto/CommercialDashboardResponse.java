@@ -52,7 +52,15 @@ public record CommercialDashboardResponse(
         Block<MyOrderRow> mySampleOrders,
 
         /** Requests answered within the window, newest answer first. Both workflows. */
-        Block<CompletedRequestRow> recentRequests
+        Block<CompletedRequestRow> recentRequests,
+
+        /**
+         * The caller's OPEN orders whose karton records work their submitted
+         * razrada never named — same rows as the supervisor's board, narrowed
+         * to the reader's own book. The total counts ORDERS; the rows are per
+         * operation.
+         */
+        Block<OrderMismatchRow> orderMismatches
 ) {
 
     /** Which order screen a row belongs to. */

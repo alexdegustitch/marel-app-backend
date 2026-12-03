@@ -29,6 +29,7 @@ import java.util.List;
 public class ProductionOrderController {
 
     private final ProductionOrderService productionOrderService;
+    private final OrderMismatchService orderMismatchService;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('commercial', 'admin', 'developer')")
@@ -136,6 +137,61 @@ public class ProductionOrderController {
             @PathVariable Long id, @Valid @RequestBody ProductionOrderUpdateRequest request
     ) {
         return ResponseEntity.ok(productionOrderService.update(id, request));
+    }
+
+    /**
+     * Adds one line to an existing order (or grows a matching one) without
+     * resending the whole form — see {@link ProductionOrderService#addLineItem}.
+     * Same guard as every other order write.
+     */
+    @PostMapping("/{id}/line-items")
+    @PreAuthorize("hasAnyRole('commercial', 'admin', 'developer')")
+    ResponseEntity<ProductionOrderDetailDto> addLineItem(
+            @PathVariable Long id,
+            @Valid @RequestBody com.aleksandarparipovic.marel_app.production_order.dto.LineItemAddRequest request
+    ) {
+        return ResponseEntity.ok(productionOrderService.addLineItem(id, request));
+    }
+
+    /**
+     * "Zamenska varijanta za ostatak" on one line — see
+     * {@link ProductionOrderService#substituteLineItem}.
+     */
+    @PostMapping("/{id}/line-items/{lineItemId}/substitute")
+    @PreAuthorize("hasAnyRole('commercial', 'admin', 'developer')")
+    ResponseEntity<ProductionOrderDetailDto> substituteLineItem(
+            @PathVariable Long id,
+            @PathVariable Long lineItemId,
+            @Valid @RequestBody com.aleksandarparipovic.marel_app.production_order.dto.LineItemSubstitutionRequest request
+    ) {
+        return ResponseEntity.ok(productionOrderService.substituteLineItem(id, lineItemId, request));
+    }
+
+    /**
+     * The work logs behind one "van razrade" row of this order. A GET under
+     * {@code /api/production-orders}, so {@code PRODUCTION_ORDER_VIEW} already
+     * guards it like the progress it drills into.
+     */
+    @GetMapping("/{id}/out-of-scope-logs")
+    ResponseEntity<List<com.aleksandarparipovic.marel_app.production_order.dto.OutOfScopeLogRow>> outOfScopeLogs(
+            @PathVariable Long id,
+            @RequestParam Long operationId
+    ) {
+        return ResponseEntity.ok(orderMismatchService.logsFor(id, operationId));
+    }
+
+    /**
+     * Moves work logs recorded on this order onto the order they belong to —
+     * see {@link OrderMismatchService#reassign}. An order write like any other,
+     * so the same roles as the rest of the non-GET endpoints here.
+     */
+    @PostMapping("/{id}/out-of-scope/reassign")
+    @PreAuthorize("hasAnyRole('commercial', 'admin', 'developer')")
+    ResponseEntity<com.aleksandarparipovic.marel_app.production_order.dto.WorkReassignResult> reassignWork(
+            @PathVariable Long id,
+            @Valid @RequestBody com.aleksandarparipovic.marel_app.production_order.dto.WorkReassignRequest request
+    ) {
+        return ResponseEntity.ok(orderMismatchService.reassign(id, request));
     }
 
     @PatchMapping("/{id}/deliver")

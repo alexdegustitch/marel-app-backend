@@ -195,6 +195,7 @@ public class ProductionOrderService {
                 lineItem.setProductDescription(itemReq.description());
                 lineItem.setNote(itemReq.note());
                 lineItem.setLineOrder(itemReq.lineOrder() != null ? itemReq.lineOrder() : 1);
+                lineItem.setSubstitutionAllowed(Boolean.TRUE.equals(itemReq.substitutionAllowed()));
                 lineItem.setIsActive(true);
                 lineItem = productionOrderLineItemRepository.save(lineItem);
 
@@ -582,7 +583,21 @@ public class ProductionOrderService {
             existing.setIsActive(false);
             productionOrderDeadlineRepository.save(existing);
         }
+        // The save replaces every line with a fresh row (new id), which would
+        // silently strip the substitution trail off a line a substitution
+        // created. Remembered here by what makes a line "the same line" across
+        // two saves (product + variant, same key the mail diff uses) and put
+        // back on the replacement below.
+        Map<String, java.util.ArrayDeque<ProductionOrderLineItem>> substitutionTrail = new HashMap<>();
         for (ProductionOrderLineItem existing : productionOrderLineItemRepository.findByProductionOrder_IdAndIsActiveIsTrueOrderByLineOrderAsc(id)) {
+            if (existing.getSubstitutedFrom() != null) {
+                substitutionTrail
+                        .computeIfAbsent(emailItemKey(
+                                existing.getProduct() == null ? null : existing.getProduct().getId(),
+                                existing.getProductVariant() == null ? null : existing.getProductVariant().getId()),
+                                key -> new java.util.ArrayDeque<>())
+                        .addLast(existing);
+            }
             for (ProductionOrderLineItemQuantity existingQty : productionOrderLineItemQuantityRepository.findByProductionOrderLineItem_IdOrderByOrderQuantityAsc(existing.getId())) {
                 if (Boolean.TRUE.equals(existingQty.getIsActive())) {
                     existingQty.setIsActive(false);
@@ -635,6 +650,22 @@ public class ProductionOrderService {
                 lineItem.setProductDescription(itemReq.description());
                 lineItem.setNote(itemReq.note());
                 lineItem.setLineOrder(itemReq.lineOrder() != null ? itemReq.lineOrder() : 1);
+                lineItem.setSubstitutionAllowed(Boolean.TRUE.equals(itemReq.substitutionAllowed()));
+
+                // The replacement of a line a substitution created keeps the
+                // trail. Consumed in order, so two same-variant lines each take
+                // back their own.
+                java.util.ArrayDeque<ProductionOrderLineItem> replaced = substitutionTrail.get(emailItemKey(
+                        itemReq.productId(),
+                        lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().getId()));
+                if (replaced != null && !replaced.isEmpty()) {
+                    ProductionOrderLineItem predecessor = replaced.pollFirst();
+                    lineItem.setSubstitutedFrom(predecessor.getSubstitutedFrom());
+                    lineItem.setSubstitutedAt(predecessor.getSubstitutedAt());
+                    lineItem.setSubstitutedBy(predecessor.getSubstitutedBy());
+                    lineItem.setSubstitutionNote(predecessor.getSubstitutionNote());
+                }
+
                 lineItem.setIsActive(true);
                 lineItem = productionOrderLineItemRepository.save(lineItem);
 
@@ -660,6 +691,240 @@ public class ProductionOrderService {
         publishOrderUpdated(order, before, beforeState);
 
         return productionOrderMapper.toDetailDto(order, deadlineDtos, lineItemDtos);
+    }
+
+    /**
+     * Adds ONE line to an existing order, or grows one — the "Dodaj u ovaj
+     * nalog" answer to work recorded outside the order's razrada.
+     *
+     * <p>Not routed through {@link #update}: that save replaces every line with
+     * a fresh row, and the razrada already submitted against the old ids would
+     * stop counting. This touches only what it adds; every other line, and the
+     * razrada on it, stays exactly as it was.
+     *
+     * <p>Only on an OPEN order. A delivered order's progress is a frozen
+     * snapshot, and a line slipped in afterwards would contradict it.
+     */
+    @Transactional
+    public ProductionOrderDetailDto addLineItem(Long id, com.aleksandarparipovic.marel_app.production_order.dto.LineItemAddRequest req) {
+        ProductionOrder order = productionOrderRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Proizvodni nalog nije pronađen (id=" + id + ")"));
+        requireOpen(order);
+
+        OrderSnapshot before = snapshot(order);
+        OrderEmailState beforeState = emailState(order);
+
+        if (req.mergeIntoLineItemId() != null) {
+            growLineItem(order, req);
+        } else {
+            createAppendedLineItem(order, req);
+        }
+
+        publishOrderUpdated(order, before, beforeState);
+        return getDetail(id);
+    }
+
+    private void growLineItem(ProductionOrder order, com.aleksandarparipovic.marel_app.production_order.dto.LineItemAddRequest req) {
+        ProductionOrderLineItem item = requireActiveLineOfOrder(order, req.mergeIntoLineItemId());
+        // The screen offered the merge because the line matches; verified here
+        // so a stale screen cannot grow the wrong line.
+        boolean sameProduct = item.getProduct() != null && item.getProduct().getId().equals(req.productId());
+        Long itemVariantId = item.getProductVariant() == null ? null : item.getProductVariant().getId();
+        if (!sameProduct || !Objects.equals(itemVariantId, req.productVariantId())) {
+            throw new ConflictException("Izabrana stavka ne odgovara proizvodu i varijanti koji se dodaju.");
+        }
+
+        item.setQuantity(item.getQuantity() + req.quantity());
+        productionOrderLineItemRepository.save(item);
+
+        int nextOrderQuantity = 1 + productionOrderLineItemQuantityRepository
+                .findByProductionOrderLineItem_IdOrderByOrderQuantityAsc(item.getId())
+                .stream()
+                .mapToInt(ProductionOrderLineItemQuantity::getOrderQuantity)
+                .max()
+                .orElse(0);
+        ProductionOrderLineItemQuantity qty = new ProductionOrderLineItemQuantity();
+        qty.setProductionOrderLineItem(item);
+        qty.setOrderQuantity(nextOrderQuantity);
+        qty.setQuantity(req.quantity());
+        qty.setDeliveryDeadline(req.deliveryDeadline());
+        qty.setIsActive(true);
+        productionOrderLineItemQuantityRepository.save(qty);
+    }
+
+    private void createAppendedLineItem(ProductionOrder order, com.aleksandarparipovic.marel_app.production_order.dto.LineItemAddRequest req) {
+        Product product = productRepository.findById(req.productId())
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "Proizvod nije pronađen (id=" + req.productId() + ")"));
+        if (product.isVirtual()) {
+            throw new IllegalArgumentException(
+                    "Interni proizvod „" + product.getProductName() + "“ ne može na nalog");
+        }
+
+        int lineOrder = 1 + productionOrderLineItemRepository
+                .findByProductionOrder_IdAndIsActiveIsTrueOrderByLineOrderAsc(order.getId())
+                .stream()
+                .mapToInt(ProductionOrderLineItem::getLineOrder)
+                .max()
+                .orElse(0);
+
+        ProductionOrderLineItem lineItem = new ProductionOrderLineItem();
+        lineItem.setProductionOrder(order);
+        lineItem.setProduct(product);
+        lineItem.setProductVariant(
+                productVariantLineResolver.resolveForLine(product, req.productVariantId()));
+        lineItem.setQuantity(req.quantity());
+        lineItem.setProductDescription(req.description());
+        lineItem.setNote(req.note());
+        lineItem.setLineOrder(lineOrder);
+        lineItem.setSubstitutionAllowed(false);
+        lineItem.setIsActive(true);
+        lineItem = productionOrderLineItemRepository.save(lineItem);
+
+        ProductionOrderLineItemQuantity qty = new ProductionOrderLineItemQuantity();
+        qty.setProductionOrderLineItem(lineItem);
+        qty.setOrderQuantity(1);
+        qty.setQuantity(req.quantity());
+        qty.setDeliveryDeadline(req.deliveryDeadline());
+        qty.setIsActive(true);
+        productionOrderLineItemQuantityRepository.save(qty);
+    }
+
+    /**
+     * "Zamenska varijanta za ostatak" — the line's customer accepts another
+     * variant, the ordered one will not be finished in time, and the shortfall
+     * moves to a NEW line in the chosen variant.
+     *
+     * <p>The original line is reduced IN PLACE to {@code keepQuantity}: its id
+     * survives, so the razrada submitted against it keeps counting, now toward
+     * the smaller number. The new line points back at it (who, when, why), and
+     * the customer's original request stays readable on the order. Reduction
+     * comes off the LATEST partial quantities first — the remainder is the part
+     * that was not going to make its date.
+     *
+     * <p>How many of the original will really be delivered is the caller's
+     * number: work logs carry no variant, so nothing can compute it better than
+     * the person closing the shortfall.
+     */
+    @Transactional
+    public ProductionOrderDetailDto substituteLineItem(
+            Long id, Long lineItemId,
+            com.aleksandarparipovic.marel_app.production_order.dto.LineItemSubstitutionRequest req) {
+        ProductionOrder order = productionOrderRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Proizvodni nalog nije pronađen (id=" + id + ")"));
+        requireOpen(order);
+
+        ProductionOrderLineItem original = requireActiveLineOfOrder(order, lineItemId);
+        if (!Boolean.TRUE.equals(original.getSubstitutionAllowed())) {
+            throw new ConflictException("Za ovu stavku nije dozvoljena zamena varijante.");
+        }
+        if (original.getProductVariant() == null) {
+            throw new ConflictException("Stavka nema varijantu, pa nema šta da se zameni.");
+        }
+        if (original.getProductVariant().getId().equals(req.productVariantId())) {
+            throw new ConflictException("Zamenska varijanta mora da se razlikuje od poručene.");
+        }
+
+        int total = original.getQuantity() == null ? 0 : original.getQuantity();
+        if (req.keepQuantity() >= total) {
+            throw new ConflictException(
+                    "Na stavci je poručeno " + total + " kom — da bi zamena imala ostatak, mora da ostane manje od toga.");
+        }
+        int remainder = total - req.keepQuantity();
+
+        OrderSnapshot before = snapshot(order);
+        OrderEmailState beforeState = emailState(order);
+
+        LocalDate remainderDeadline = reduceQuantitiesFromTheEnd(original, remainder);
+        original.setQuantity(req.keepQuantity());
+        productionOrderLineItemRepository.save(original);
+
+        Long userId = currentUserService.getCurrentUserId();
+
+        ProductionOrderLineItem substitute = new ProductionOrderLineItem();
+        substitute.setProductionOrder(order);
+        substitute.setProduct(original.getProduct());
+        substitute.setProductVariant(
+                productVariantLineResolver.resolveForLine(original.getProduct(), req.productVariantId()));
+        substitute.setQuantity(remainder);
+        substitute.setProductDescription(original.getProductDescription());
+        // Right after the original, so the two read as one story on the order.
+        substitute.setLineOrder(original.getLineOrder());
+        // The customer's leniency is the line's property and the remainder is
+        // still that line's goods — a second substitution stays possible.
+        substitute.setSubstitutionAllowed(true);
+        substitute.setSubstitutedFrom(original);
+        substitute.setSubstitutedAt(OffsetDateTime.now());
+        substitute.setSubstitutedBy(userId == null ? null : userRepository.findById(userId).orElse(null));
+        substitute.setSubstitutionNote(blankToNull(req.note()));
+        substitute.setIsActive(true);
+        substitute = productionOrderLineItemRepository.save(substitute);
+
+        ProductionOrderLineItemQuantity qty = new ProductionOrderLineItemQuantity();
+        qty.setProductionOrderLineItem(substitute);
+        qty.setOrderQuantity(1);
+        qty.setQuantity(remainder);
+        qty.setDeliveryDeadline(remainderDeadline);
+        qty.setIsActive(true);
+        productionOrderLineItemQuantityRepository.save(qty);
+
+        publishOrderUpdated(order, before, beforeState);
+        return getDetail(id);
+    }
+
+    /**
+     * Takes {@code remainder} pieces off the line's partial quantities, LAST
+     * first — a row fully consumed is deactivated, a row partly consumed keeps
+     * the rest. Answers the deadline of the last row touched, which is the
+     * date the moved remainder was due.
+     */
+    private LocalDate reduceQuantitiesFromTheEnd(ProductionOrderLineItem item, int remainder) {
+        List<ProductionOrderLineItemQuantity> rows = productionOrderLineItemQuantityRepository
+                .findByProductionOrderLineItem_IdOrderByOrderQuantityAsc(item.getId())
+                .stream()
+                .filter(q -> Boolean.TRUE.equals(q.getIsActive()))
+                .collect(Collectors.toCollection(ArrayList::new));
+
+        LocalDate deadline = rows.isEmpty() ? null : rows.get(rows.size() - 1).getDeliveryDeadline();
+
+        int left = remainder;
+        for (int i = rows.size() - 1; i >= 0 && left > 0; i--) {
+            ProductionOrderLineItemQuantity row = rows.get(i);
+            int rowQty = row.getQuantity() == null ? 0 : row.getQuantity();
+            if (rowQty <= left) {
+                row.setIsActive(false);
+                left -= rowQty;
+            } else {
+                row.setQuantity(rowQty - left);
+                left = 0;
+            }
+            productionOrderLineItemQuantityRepository.save(row);
+        }
+        return deadline;
+    }
+
+    /** The line, proven active and this order's — a stale id answers 404/409, not somebody else's line. */
+    private ProductionOrderLineItem requireActiveLineOfOrder(ProductionOrder order, Long lineItemId) {
+        ProductionOrderLineItem item = productionOrderLineItemRepository.findById(lineItemId)
+                .orElseThrow(() -> new EntityNotFoundException("Stavka naloga nije pronađena (id=" + lineItemId + ")"));
+        if (!item.getProductionOrder().getId().equals(order.getId())) {
+            throw new EntityNotFoundException("Stavka naloga nije pronađena (id=" + lineItemId + ")");
+        }
+        if (!Boolean.TRUE.equals(item.getIsActive())) {
+            throw new ConflictException("Stavka je u međuvremenu izmenjena — osveži nalog pa pokušaj ponovo.");
+        }
+        return item;
+    }
+
+    /**
+     * Open means CREATED. Stricter than {@link #requireNotCancelled} on
+     * purpose: a delivered order's progress is a frozen snapshot, and the
+     * targeted line actions must not contradict it.
+     */
+    private static void requireOpen(ProductionOrder order) {
+        if (order.getStatus() != ProductionOrderStatus.CREATED) {
+            throw new ConflictException("Nalog je zatvoren i stavke više ne mogu da se menjaju.");
+        }
     }
 
     /**

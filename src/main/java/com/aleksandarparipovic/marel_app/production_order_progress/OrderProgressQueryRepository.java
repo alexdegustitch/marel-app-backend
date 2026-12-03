@@ -153,6 +153,135 @@ public interface OrderProgressQueryRepository
     List<OperationRefRow> findOperationRefs(@Param("operationIds") Collection<Long> operationIds);
 
     /**
+     * Open orders whose karton records work their agreed razrada never named —
+     * the "neslaganja naloga" board tile, worst first.
+     *
+     * <p>The same question {@code OrderProgressCalculator} answers per order
+     * (work keyed by {@code COALESCE(group, operation)} that the SUBMITTED
+     * scope does not name), asked across every OPEN order at once. Orders with
+     * no submitted razrada at all are left out on purpose: there everything
+     * would be "outside", and the boards already count those as "bez razrade".
+     *
+     * <p>{@code :userId} narrows to one commercial's orders; NULL means the
+     * whole factory (the supervisor's view).
+     */
+    @Query(value = """
+        SELECT d.order_id        AS orderId,
+               po.code           AS orderCode,
+               po.name           AS orderName,
+               c.name            AS customerName,
+               d.operation_id    AS operationId,
+               o.op_name         AS operationName,
+               p.id              AS productId,
+               p.product_name    AS productName,
+               d.done_pieces     AS donePieces
+        FROM (
+            SELECT wl.production_order_id        AS order_id,
+                   wl.operation_id               AS operation_id,
+                   COALESCE(SUM(wl.quantity), 0) AS done_pieces
+            FROM work_logs wl
+            JOIN production_orders wpo ON wpo.id = wl.production_order_id
+            WHERE wpo.status = 'CREATED'
+              AND wpo.is_active
+              AND wpo.archived_at IS NULL
+              AND (CAST(:userId AS bigint) IS NULL OR wpo.user_id = :userId)
+              AND wl.is_active
+              AND wl.archived_at IS NULL
+            GROUP BY wl.production_order_id, wl.operation_id
+        ) d
+        JOIN production_orders po ON po.id = d.order_id
+        LEFT JOIN customers c  ON c.id = po.customer_id
+        JOIN operations o      ON o.id = d.operation_id
+        LEFT JOIN products p   ON p.id = o.product_id
+        WHERE EXISTS (
+                SELECT 1
+                FROM production_order_scope_requests r
+                JOIN production_order_scope_request_items i ON i.request_id = r.id
+                JOIN production_order_line_items li ON li.id = i.production_order_line_item_id
+                WHERE li.production_order_id = d.order_id
+                  AND r.status = 'COMPLETED'
+                  AND r.result_state = 'SUBMITTED'
+                  AND li.is_active)
+          AND NOT EXISTS (
+                SELECT 1
+                FROM production_order_scope_requests r
+                JOIN production_order_scope_request_items i ON i.request_id = r.id
+                JOIN production_order_scope_request_operations sop ON sop.request_item_id = i.id
+                JOIN production_order_line_items li ON li.id = i.production_order_line_item_id
+                LEFT JOIN operations so ON so.id = sop.operation_id
+                WHERE li.production_order_id = d.order_id
+                  AND r.status = 'COMPLETED'
+                  AND r.result_state = 'SUBMITTED'
+                  AND sop.needed
+                  AND sop.units_per_product_value IS NOT NULL
+                  AND li.is_active
+                  AND COALESCE(so.operation_group_id, sop.operation_id)
+                      = COALESCE(o.operation_group_id, d.operation_id))
+        ORDER BY d.done_pieces DESC, d.order_id DESC, d.operation_id
+        LIMIT :limit
+        """, nativeQuery = true)
+    List<OrderMismatchProjection> findOutOfScopeWorkAcrossOpenOrders(
+            @Param("userId") Long userId,
+            @Param("limit") int limit);
+
+    /** How many OPEN orders {@link #findOutOfScopeWorkAcrossOpenOrders} touches — the tile's figure. */
+    @Query(value = """
+        SELECT COUNT(DISTINCT d.order_id)
+        FROM (
+            SELECT wl.production_order_id        AS order_id,
+                   wl.operation_id               AS operation_id
+            FROM work_logs wl
+            JOIN production_orders wpo ON wpo.id = wl.production_order_id
+            WHERE wpo.status = 'CREATED'
+              AND wpo.is_active
+              AND wpo.archived_at IS NULL
+              AND (CAST(:userId AS bigint) IS NULL OR wpo.user_id = :userId)
+              AND wl.is_active
+              AND wl.archived_at IS NULL
+            GROUP BY wl.production_order_id, wl.operation_id
+        ) d
+        JOIN operations o ON o.id = d.operation_id
+        WHERE EXISTS (
+                SELECT 1
+                FROM production_order_scope_requests r
+                JOIN production_order_scope_request_items i ON i.request_id = r.id
+                JOIN production_order_line_items li ON li.id = i.production_order_line_item_id
+                WHERE li.production_order_id = d.order_id
+                  AND r.status = 'COMPLETED'
+                  AND r.result_state = 'SUBMITTED'
+                  AND li.is_active)
+          AND NOT EXISTS (
+                SELECT 1
+                FROM production_order_scope_requests r
+                JOIN production_order_scope_request_items i ON i.request_id = r.id
+                JOIN production_order_scope_request_operations sop ON sop.request_item_id = i.id
+                JOIN production_order_line_items li ON li.id = i.production_order_line_item_id
+                LEFT JOIN operations so ON so.id = sop.operation_id
+                WHERE li.production_order_id = d.order_id
+                  AND r.status = 'COMPLETED'
+                  AND r.result_state = 'SUBMITTED'
+                  AND sop.needed
+                  AND sop.units_per_product_value IS NOT NULL
+                  AND li.is_active
+                  AND COALESCE(so.operation_group_id, sop.operation_id)
+                      = COALESCE(o.operation_group_id, d.operation_id))
+        """, nativeQuery = true)
+    long countOrdersWithOutOfScopeWork(@Param("userId") Long userId);
+
+    /** One "van razrade" row for the boards: which order, whose work, how much. */
+    interface OrderMismatchProjection {
+        Long getOrderId();
+        String getOrderCode();
+        String getOrderName();
+        String getCustomerName();
+        Long getOperationId();
+        String getOperationName();
+        Long getProductId();
+        String getProductName();
+        Long getDonePieces();
+    }
+
+    /**
      * What the agreed scopes ask of ONE operation, per order.
      *
      * <p>The mirror of {@link #findRequirements}, for the operation detail page:
