@@ -286,6 +286,16 @@ public class SecurityConfig {
                             .access(permission(AppPermission.APP_SETTING_MANAGE))
 
                         /*
+                         * The automatic-operations šifarnik — which standalone
+                         * operation recurs in which shift and when (Higijena's
+                         * last 15 minutes). Defaults only; a person's
+                         * assignments live under /api/employees/** behind
+                         * EMPLOYEE_VIEW, like their shift times and breaks.
+                         */
+                        .requestMatchers("/api/auto-operations/**")
+                            .access(permission(AppPermission.APP_SETTING_MANAGE))
+
+                        /*
                          * The administration's roster — which shift each
                          * administrator works on which day. ONE capability for
                          * reading and writing alike: the screen belongs to the
