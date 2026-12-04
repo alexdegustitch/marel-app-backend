@@ -52,6 +52,7 @@ public class WorkShiftService {
     private final RecalcQueueService recalcQueueService;
     private final ApplicationEventPublisher eventPublisher;
     private final BreakLogWriter breakLogWriter;
+    private final AutoOperationLogWriter autoOperationLogWriter;
     private final DailyReportRepository dailyReportRepository;
     private final com.aleksandarparipovic.marel_app.daily_report_category.DailyReportCategoryRepository dailyReportCategoryRepository;
     private final com.aleksandarparipovic.marel_app.payroll_run_item.PayrollRunItemRepository payrollRunItemRepository;
@@ -500,6 +501,19 @@ public class WorkShiftService {
                     .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena (id: " + created.id() + ")."));
             if (!breakLogWriter.ensureBreakLogs(shift).isEmpty()) {
                 recalcQueueService.enqueueDailyJob(shift, "BREAK_LOG");
+                eventPublisher.publishEvent(new DailyRecalcRequestedEvent(DailyRecalcRequestedEvent.Type.DAILY));
+            }
+        }
+
+        // The ticked automatic operations (Higijena and such) — the same
+        // stance as the pauza above: after the shift exists, idempotent.
+        if (request.getAutoOperationAssignmentIds() != null
+                && !request.getAutoOperationAssignmentIds().isEmpty()) {
+            WorkShift shift = repository.findById(created.id())
+                    .orElseThrow(() -> new EntityNotFoundException("Smena nije pronađena (id: " + created.id() + ")."));
+            if (!autoOperationLogWriter.ensureAutoOperationLogs(
+                    shift, request.getAutoOperationAssignmentIds()).isEmpty()) {
+                recalcQueueService.enqueueDailyJob(shift, "AUTO_OPERATION");
                 eventPublisher.publishEvent(new DailyRecalcRequestedEvent(DailyRecalcRequestedEvent.Type.DAILY));
             }
         }

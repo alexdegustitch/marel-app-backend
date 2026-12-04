@@ -48,5 +48,13 @@ public class WorkShiftCreateRequest {
      * for this employee, shift and date. Absent/false = no break is written.
      */
     private Boolean includeBreak;
+
+    /**
+     * The TICKED automatic operations — ids of this employee's live
+     * assignments (employee_auto_operations) whose logs the form asks to be
+     * drawn right away, each in the window its rule resolves to. Absent/empty
+     * = none are written.
+     */
+    private java.util.List<Long> autoOperationAssignmentIds;
 }
 
