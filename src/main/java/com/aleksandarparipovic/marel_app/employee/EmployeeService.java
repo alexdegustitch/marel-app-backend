@@ -250,8 +250,10 @@ public class EmployeeService {
      * what the business rules forbid (§10), and a scheme added tomorrow gets the
      * right answer with no code change.
      *
-     * <p>Overlap is left to {@code ex_dhp_no_overlap}. A check-then-insert here
-     * would be a race two concurrent requests could both pass.
+     * <p>Several heads of one department may coexist (V87); only the same
+     * person twice over the same span is refused, by
+     * {@code ex_dhp_no_self_overlap} — a check-then-insert here would be a
+     * race two concurrent requests could both pass.
      */
     private void openDepartmentHeadPeriod(Employee employee,
                                           Department department,

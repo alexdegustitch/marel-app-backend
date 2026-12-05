@@ -17,10 +17,10 @@ import java.time.OffsetDateTime;
  * {@code 2026-09-19-02}.
  *
  * <p>{@link #shift} is optional and the two cases differ: null means head across
- * all shifts, a value means that shift only. Both may be in force at once — the
- * {@code ex_dhp_no_overlap} exclusion constraint folds null to -1, so it refuses
- * two department-wide heads and two heads of the same shift, while allowing a
- * general head with shift leads under them.
+ * all shifts, a value means that shift only. A department may have several heads
+ * in force at once (V87) — the only thing refused is the SAME employee holding
+ * two overlapping spells over the same department and shift slot
+ * ({@code ex_dhp_no_self_overlap}, which folds null shift to -1).
  */
 @Entity
 @Table(name = "department_head_periods")
