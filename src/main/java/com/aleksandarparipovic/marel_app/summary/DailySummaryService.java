@@ -29,6 +29,7 @@ import java.util.Set;
 public class DailySummaryService {
 
     private final WorkLogRepository workLogRepo;
+    private final com.aleksandarparipovic.marel_app.work_log.WorkLogMapper workLogMapper;
     private final AppSettingService appSettingService;
     private final WorkIntervalCalculator intervalCalculator;
     private final ShiftIntervalResolver intervalResolver;
@@ -41,7 +42,11 @@ public class DailySummaryService {
     public DailySummaryDto getDailySummary(Long workShiftId) {
         DailySummaryProjection proj = workLogRepo.getDailySummaryByShift(workShiftId);
 
-        List<WorkLogDto> logs = workLogRepo.getAllActiveLogsForShift(workShiftId);
+        // The rows reach the UI, so the viewer sees their role's own names.
+        List<WorkLogDto> logs = workLogRepo.getAllActiveLogsForShift(workShiftId)
+                .stream()
+                .map(workLogMapper::withViewerNames)
+                .toList();
         List<WorkLog> rawLogs = workLogRepo.findActiveLogsWithRefsForShift(workShiftId);
 
         LocalDate workDate = rawLogs.isEmpty() || rawLogs.getFirst().getWorkShift() == null

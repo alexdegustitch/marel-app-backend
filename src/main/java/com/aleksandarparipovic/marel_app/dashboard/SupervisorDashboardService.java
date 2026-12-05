@@ -19,6 +19,7 @@ import com.aleksandarparipovic.marel_app.dashboard.insight.dto.InsightRows.Scrap
 import com.aleksandarparipovic.marel_app.dashboard.insight.dto.InsightRows.SpreadRow;
 import com.aleksandarparipovic.marel_app.dashboard.insight.dto.InsightRows.SuspectEntryRow;
 import com.aleksandarparipovic.marel_app.dashboard.dto.AdminDashboardResponse.RegistrationRequestRow;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.user_registration_request.UserRegistrationRequestService;
 import com.aleksandarparipovic.marel_app.user_registration_request.UserRegistrationRequestStatus;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,7 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /**
  * Composes the supervisor's control board.
@@ -87,6 +89,7 @@ public class SupervisorDashboardService {
     private final DashboardInsightComputeService computeService;
     private final UserRegistrationRequestService registrationRequestService;
     private final com.aleksandarparipovic.marel_app.production_order_progress.OrderProgressQueryRepository orderProgressQueryRepository;
+    private final DisplayNameService displayNames;
 
     @Transactional(readOnly = true)
     public SupervisorDashboardResponse load(Long currentUserId) {
@@ -137,6 +140,7 @@ public class SupervisorDashboardService {
                 orderProgressQueryRepository.findOutOfScopeWorkAcrossOpenOrders(null, MISMATCH_ROWS)
                         .stream()
                         .map(com.aleksandarparipovic.marel_app.dashboard.dto.OrderMismatchRow::from)
+                        .map(row -> row.withViewerNames(displayNames))
                         .toList());
     }
 
@@ -269,25 +273,89 @@ public class SupervisorDashboardService {
                 thresholds.topPerformerMinHours(),
                 thresholds.suspectRatePct(),
                 computedFor.minusDays(1),
-                normTooLow.map(DashboardInsightRepository.Stored::rows).orElseGet(List::of),
-                rows(DashboardInsightKey.NORM_TOO_HIGH, NormFitRow.class),
-                rows(DashboardInsightKey.NO_NORM_HIGH_VOLUME, NoNormRow.class),
-                rows(DashboardInsightKey.MOST_WORKED_OPERATIONS, OperationVolumeRow.class),
-                rows(DashboardInsightKey.LEAST_WORKED_OPERATIONS, OperationVolumeRow.class),
-                rows(DashboardInsightKey.YESTERDAY_TOP_OPERATIONS, OperationVolumeRow.class),
-                rows(DashboardInsightKey.YESTERDAY_TOP_PRODUCTS, ProductVolumeRow.class),
+                normTooLow.map(DashboardInsightRepository.Stored::rows).orElseGet(List::of)
+                        .stream().map(this::viewerNames).toList(),
+                rows(DashboardInsightKey.NORM_TOO_HIGH, NormFitRow.class, this::viewerNames),
+                rows(DashboardInsightKey.NO_NORM_HIGH_VOLUME, NoNormRow.class, this::viewerNames),
+                rows(DashboardInsightKey.MOST_WORKED_OPERATIONS, OperationVolumeRow.class, this::viewerNames),
+                rows(DashboardInsightKey.LEAST_WORKED_OPERATIONS, OperationVolumeRow.class, this::viewerNames),
+                rows(DashboardInsightKey.YESTERDAY_TOP_OPERATIONS, OperationVolumeRow.class, this::viewerNames),
+                rows(DashboardInsightKey.YESTERDAY_TOP_PRODUCTS, ProductVolumeRow.class, this::viewerNames),
                 rows(DashboardInsightKey.YESTERDAY_TOP_ORDERS, OrderVolumeRow.class),
                 rows(DashboardInsightKey.YESTERDAY_TOP_PERFORMERS, PerformerRow.class),
                 rows(DashboardInsightKey.TOP_PERFORMERS, PerformerRow.class),
                 rows(DashboardInsightKey.MISSING_ENTRIES, MissingEntryRow.class),
-                rows(DashboardInsightKey.PERFORMANCE_SPREAD, SpreadRow.class),
-                rows(DashboardInsightKey.SCRAP_SPIKE, ScrapRow.class),
-                rows(DashboardInsightKey.SUSPECT_ENTRIES, SuspectEntryRow.class));
+                rows(DashboardInsightKey.PERFORMANCE_SPREAD, SpreadRow.class, this::viewerNames),
+                rows(DashboardInsightKey.SCRAP_SPIKE, ScrapRow.class, this::viewerNames),
+                rows(DashboardInsightKey.SUSPECT_ENTRIES, SuspectEntryRow.class, this::viewerNames));
     }
 
     private <T> List<T> rows(DashboardInsightKey key, Class<T> rowType) {
         return insightRepository.findLatest(key, rowType)
                 .map(DashboardInsightRepository.Stored::rows)
                 .orElseGet(List::of);
+    }
+
+    /** The same read, with the viewer's role names applied on the way out. */
+    private <T> List<T> rows(DashboardInsightKey key, Class<T> rowType, UnaryOperator<T> viewerNames) {
+        return rows(key, rowType).stream().map(viewerNames).toList();
+    }
+
+    // ── The viewer's role names over the snapshot ────────────────────────────
+    //
+    // The snapshot is PERSISTED with standard names — recomputing it per role
+    // would defeat its purpose — so the role's display names are applied here,
+    // at serving time, to the row kinds that carry the entity's id.
+
+    private NormFitRow viewerNames(NormFitRow r) {
+        return new NormFitRow(r.operationId(),
+                displayNames.operationName(r.operationId(), r.operationName()),
+                r.productId(), displayNames.productName(r.productId(), r.productName()),
+                r.minNorm(), r.maxNorm(), r.ratePct(), r.quantity(), r.durationMin(),
+                r.employeeCount(), r.logCount());
+    }
+
+    private NoNormRow viewerNames(NoNormRow r) {
+        return new NoNormRow(r.operationId(),
+                displayNames.operationName(r.operationId(), r.operationName()),
+                r.productId(), displayNames.productName(r.productId(), r.productName()),
+                r.quantity(), r.durationMin(), r.employeeCount(), r.lastWorkedOn());
+    }
+
+    private OperationVolumeRow viewerNames(OperationVolumeRow r) {
+        return new OperationVolumeRow(r.operationId(),
+                displayNames.operationName(r.operationId(), r.operationName()),
+                r.productId(), displayNames.productName(r.productId(), r.productName()),
+                r.quantity(), r.durationMin(), r.employeeCount());
+    }
+
+    private ProductVolumeRow viewerNames(ProductVolumeRow r) {
+        return new ProductVolumeRow(r.productId(),
+                displayNames.productName(r.productId(), r.productName()),
+                r.quantity(), r.durationMin(), r.operationCount(), r.employeeCount());
+    }
+
+    private SpreadRow viewerNames(SpreadRow r) {
+        return new SpreadRow(r.operationId(),
+                displayNames.operationName(r.operationId(), r.operationName()),
+                r.productId(), displayNames.productName(r.productId(), r.productName()),
+                r.lowestPct(), r.highestPct(), r.spreadPct(),
+                r.lowestEmployeeName(), r.highestEmployeeName(), r.employeeCount(), r.durationMin());
+    }
+
+    private ScrapRow viewerNames(ScrapRow r) {
+        return new ScrapRow(r.operationId(),
+                displayNames.operationName(r.operationId(), r.operationName()),
+                r.productId(), displayNames.productName(r.productId(), r.productName()),
+                r.scrap(), r.quantity(), r.scrapPct(), r.baselinePct(), r.deltaPp());
+    }
+
+    // The suspect row stores the product NAME without its id, so only the
+    // operation's name can be swapped.
+    private SuspectEntryRow viewerNames(SuspectEntryRow r) {
+        return new SuspectEntryRow(r.workShiftId(), r.employeeId(), r.employeeRecordId(),
+                r.employeeName(), r.workDate(), r.operationId(),
+                displayNames.operationName(r.operationId(), r.operationName()),
+                r.productName(), r.minNorm(), r.quantity(), r.durationMin(), r.ratePct());
     }
 }

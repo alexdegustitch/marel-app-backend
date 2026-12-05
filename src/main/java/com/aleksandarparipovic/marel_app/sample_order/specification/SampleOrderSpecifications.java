@@ -127,6 +127,20 @@ public final class SampleOrderSpecifications {
                     like(cb, lineItemNote.get("note"), pattern)
             );
 
+            // The list shows the viewer's own display names, so the typed text
+            // has to match them too, alongside the standard name.
+            Subquery<Long> displayNameMatch = lineItemMatch.subquery(Long.class);
+            Root<com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride> dno =
+                    displayNameMatch.from(com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride.class);
+            displayNameMatch.select(dno.get("id")).where(
+                    cb.equal(dno.get("entityType"),
+                            com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.PRODUCT),
+                    cb.equal(dno.get("entityId"), product.get("id")),
+                    cb.equal(dno.get("roleName"),
+                            com.aleksandarparipovic.marel_app.display_name.ViewerRoles.currentOrEmpty()),
+                    like(cb, dno.get("displayName"), pattern)
+            );
+
             lineItemMatch.select(cb.literal(1)).where(
                     cb.equal(lineItem.get("sampleOrder"), root),
                     cb.isTrue(lineItem.get("isActive")),
@@ -135,6 +149,7 @@ public final class SampleOrderSpecifications {
                             like(cb, lineItem.get("note"), pattern),
                             like(cb, product.get("productName"), pattern),
                             like(cb, product.get("productCode"), pattern),
+                            cb.exists(displayNameMatch),
                             cb.exists(lineItemNoteMatch)
                     )
             );

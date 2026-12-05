@@ -4,5 +4,6 @@ package com.aleksandarparipovic.marel_app.search.dto;
 public interface OperationSearchRow {
     Long getId();
     String getOpName();
+    Long getProductId();
     String getProductName();
 }

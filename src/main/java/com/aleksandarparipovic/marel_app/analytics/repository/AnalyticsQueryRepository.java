@@ -9,6 +9,7 @@ import com.aleksandarparipovic.marel_app.analytics.dto.NoteOccurrenceDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.OperationSummaryDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.ProductDateOperationEmployeeDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.ProductOperationSummaryDto;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -32,6 +33,10 @@ import java.util.List;
 public class AnalyticsQueryRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
+    // Per-role display names are applied here, in the row mappers, because this repository IS
+    // the analytics mapping seam — there is no service between it and the controller. The
+    // queries keep reading and grouping by the STANDARD names; only what travels out is swapped.
+    private final DisplayNameService displayNames;
 
     // Appends WHERE fragments shared across all 5 pages, only for filters that are populated.
     //
@@ -253,7 +258,8 @@ public class AnalyticsQueryRepository {
                 WHERE EXISTS (SELECT 1 FROM work_log_facts f WHERE f.product_id = p.id)
                 ORDER BY p.product_name
                 """,
-                (rs, rowNum) -> new AnalyticsOptionDto(rs.getLong("id"), rs.getString("product_name")));
+                (rs, rowNum) -> new AnalyticsOptionDto(rs.getLong("id"),
+                        displayNames.productName(rs.getLong("id"), rs.getString("product_name"))));
     }
 
     /**
@@ -291,15 +297,22 @@ public class AnalyticsQueryRepository {
         }
 
         if (search != null && !search.isBlank()) {
-            sql.append(" AND o.op_name ILIKE :search");
+            // The user types the name THEY see, which may be their role's override — so the
+            // search matches either spelling.
+            sql.append(" AND (o.op_name ILIKE :search OR EXISTS (")
+               .append("SELECT 1 FROM display_name_overrides dno")
+               .append(" WHERE dno.entity_type = 'OPERATION' AND dno.entity_id = o.id")
+               .append(" AND dno.role_name = :viewerRole AND dno.display_name ILIKE :search))");
             params.addValue("search", "%" + search.trim() + "%");
+            params.addValue("viewerRole", displayNames.viewerRoleOrEmpty());
         }
 
         sql.append(" ORDER BY o.op_name LIMIT :limit");
         params.addValue("limit", limit);
 
         return jdbc.query(sql.toString(), params,
-                (rs, rowNum) -> new AnalyticsOptionDto(rs.getLong("id"), rs.getString("op_name")));
+                (rs, rowNum) -> new AnalyticsOptionDto(rs.getLong("id"),
+                        displayNames.operationName(rs.getLong("id"), rs.getString("op_name"))));
     }
 
     public List<AnalyticsOptionDto> findDistinctEmployees() {
@@ -323,7 +336,7 @@ public class AnalyticsQueryRepository {
         StringBuilder sql = buildSummaryAggregate(filter, params, byProduct);
         sql.append(byProduct ? " ORDER BY product_name" : " ORDER BY product_name, operation_name");
 
-        return jdbc.query(sql.toString(), params, SUMMARY_ROW_MAPPER);
+        return jdbc.query(sql.toString(), params, summaryRowMapper());
     }
 
     /**
@@ -390,7 +403,7 @@ public class AnalyticsQueryRepository {
         List<Long> total = new ArrayList<>(1);
         List<ProductOperationSummaryDto> rows = jdbc.query(sql.toString(), params, (rs, rowNum) -> {
             if (total.isEmpty()) total.add(rs.getLong("total_rows"));
-            return SUMMARY_ROW_MAPPER.mapRow(rs, rowNum);
+            return summaryRowMapper().mapRow(rs, rowNum);
         });
 
         return AnalyticsPageDto.of(rows, size, page, total.isEmpty() ? 0 : total.get(0));
@@ -415,12 +428,14 @@ public class AnalyticsQueryRepository {
         };
     }
 
-    private static final RowMapper<ProductOperationSummaryDto> SUMMARY_ROW_MAPPER = (rs, rowNum) ->
+    // Instance mappers, not static: the viewer's role decides the names they carry.
+    private RowMapper<ProductOperationSummaryDto> summaryRowMapper() {
+        return (rs, rowNum) ->
             new ProductOperationSummaryDto(
                     rs.getLong("product_id"),
-                    rs.getString("product_name"),
+                    this.displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                     (Long) rs.getObject("operation_id"),
-                    rs.getString("operation_name"),
+                    this.displayNames.operationName((Long) rs.getObject("operation_id"), rs.getString("operation_name")),
                     rs.getLong("sum_quantity"),
                     rs.getLong("sum_scrap"),
                     rs.getLong("sum_duration_min"),
@@ -430,6 +445,7 @@ public class AnalyticsQueryRepository {
                     rs.getBigDecimal("sum_weighted_performance"),
                     (Long) rs.getObject("sum_performance_duration_min")
             );
+    }
 
     /** The aggregate itself — SELECT … GROUP BY … HAVING …, with no ordering or paging. */
     private StringBuilder buildSummaryAggregate(
@@ -546,7 +562,7 @@ public class AnalyticsQueryRepository {
         List<Long> total = new ArrayList<>(1);
         List<EmployeeProductOperationDto> rows = jdbc.query(sql.toString(), params, (rs, rowNum) -> {
             if (total.isEmpty()) total.add(rs.getLong("total_rows"));
-            return EMPLOYEE_TREE_ROW_MAPPER.mapRow(rs, rowNum);
+            return employeeTreeRowMapper().mapRow(rs, rowNum);
         });
 
         return AnalyticsPageDto.of(rows, size, page, total.isEmpty() ? 0 : total.get(0));
@@ -571,14 +587,15 @@ public class AnalyticsQueryRepository {
         };
     }
 
-    private static final RowMapper<EmployeeProductOperationDto> EMPLOYEE_TREE_ROW_MAPPER = (rs, rowNum) ->
+    private RowMapper<EmployeeProductOperationDto> employeeTreeRowMapper() {
+        return (rs, rowNum) ->
             new EmployeeProductOperationDto(
                     rs.getLong("employee_id"),
                     rs.getString("employee_name"),
                     rs.getLong("product_id"),
-                    rs.getString("product_name"),
+                    this.displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                     rs.getLong("operation_id"),
-                    rs.getString("operation_name"),
+                    this.displayNames.operationName(rs.getLong("operation_id"), rs.getString("operation_name")),
                     rs.getLong("sum_quantity"),
                     rs.getLong("sum_scrap"),
                     rs.getLong("sum_duration_min"),
@@ -587,6 +604,7 @@ public class AnalyticsQueryRepository {
                     rs.getBigDecimal("sum_weighted_performance"),
                     (Long) rs.getObject("sum_performance_duration_min")
             );
+    }
 
     /** Page 3's aggregate — SELECT … GROUP BY … HAVING …, with no ordering or paging. */
     private StringBuilder buildEmployeeTreeAggregate(AnalyticsFilterRequest filter, MapSqlParameterSource params) {
@@ -661,9 +679,9 @@ public class AnalyticsQueryRepository {
             if (total.isEmpty()) total.add(rs.getLong("total_rows"));
             return new OperationSummaryDto(
                     rs.getLong("operation_id"),
-                    rs.getString("operation_name"),
+                    this.displayNames.operationName(rs.getLong("operation_id"), rs.getString("operation_name")),
                     rs.getLong("product_id"),
-                    rs.getString("product_name"),
+                    this.displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                     rs.getLong("sum_quantity"),
                     rs.getLong("sum_scrap"),
                     rs.getLong("sum_duration_min"),
@@ -810,7 +828,7 @@ public class AnalyticsQueryRepository {
         List<Long> total = new ArrayList<>(1);
         List<ProductDateOperationEmployeeDto> rows = jdbc.query(sql.toString(), params, (rs, rowNum) -> {
             if (total.isEmpty()) total.add(rs.getLong("total_rows"));
-            return DATE_TREE_ROW_MAPPER.mapRow(rs, rowNum);
+            return dateTreeRowMapper().mapRow(rs, rowNum);
         });
 
         return AnalyticsPageDto.of(rows, size, page, total.isEmpty() ? 0 : total.get(0));
@@ -842,15 +860,16 @@ public class AnalyticsQueryRepository {
         };
     }
 
-    private static final RowMapper<ProductDateOperationEmployeeDto> DATE_TREE_ROW_MAPPER = (rs, rowNum) ->
+    private RowMapper<ProductDateOperationEmployeeDto> dateTreeRowMapper() {
+        return (rs, rowNum) ->
             new ProductDateOperationEmployeeDto(
                     rs.getObject("work_date", java.time.LocalDate.class),
                     rs.getLong("shift_type_id"),
                     rs.getString("shift_code"),
                     rs.getLong("product_id"),
-                    rs.getString("product_name"),
+                    this.displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                     rs.getLong("operation_id"),
-                    rs.getString("operation_name"),
+                    this.displayNames.operationName(rs.getLong("operation_id"), rs.getString("operation_name")),
                     rs.getLong("employee_id"),
                     rs.getString("employee_name"),
                     rs.getLong("sum_quantity"),
@@ -862,6 +881,7 @@ public class AnalyticsQueryRepository {
                     rs.getBigDecimal("sum_weighted_performance"),
                     (Long) rs.getObject("sum_performance_duration_min")
             );
+    }
 
     /**
      * Each operation's norm, beside what the filtered work says its norm could be.
@@ -903,7 +923,7 @@ public class AnalyticsQueryRepository {
 
         return jdbc.query(sql.toString(), params, (rs, rowNum) -> new NormBasisDto(
                 rs.getLong("operation_id"),
-                rs.getString("operation_name"),
+                displayNames.operationName(rs.getLong("operation_id"), rs.getString("operation_name")),
                 (Integer) rs.getObject("current_norm"),
                 rs.getObject("norm_date", java.time.LocalDate.class),
                 (Integer) rs.getObject("units_per_product"),
@@ -968,9 +988,9 @@ public class AnalyticsQueryRepository {
                 .addValue("monthStart", monthStart);
         return jdbc.query(sql, params, (rs, rowNum) -> new EmployeeOperationPerf(
                 rs.getLong("operation_id"),
-                rs.getString("operation_name"),
+                displayNames.operationName(rs.getLong("operation_id"), rs.getString("operation_name")),
                 rs.getLong("product_id"),
-                rs.getString("product_name"),
+                displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                 rs.getString("product_code"),
                 rs.getBigDecimal("rate"),
                 rs.getLong("quantity")));

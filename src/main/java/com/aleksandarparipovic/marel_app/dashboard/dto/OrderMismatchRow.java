@@ -31,4 +31,14 @@ public record OrderMismatchRow(
                 row.getProductName(),
                 row.getDonePieces() == null ? 0 : row.getDonePieces());
     }
+
+    /** The same row under the viewer's own names (ids are on the projection). */
+    public OrderMismatchRow withViewerNames(
+            com.aleksandarparipovic.marel_app.display_name.DisplayNameService displayNames) {
+        return new OrderMismatchRow(
+                orderId, orderCode, orderName, customerName,
+                operationId, displayNames.operationName(operationId, operationName),
+                productId, displayNames.productName(productId, productName),
+                donePieces);
+    }
 }

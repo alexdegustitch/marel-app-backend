@@ -61,6 +61,7 @@ public class OperationDeletionService {
     private final PasswordEncoder passwordEncoder;
     private final CurrentUserService currentUserService;
     private final EntityManager entityManager;
+    private final com.aleksandarparipovic.marel_app.display_name.DisplayNameService displayNameService;
 
     /**
      * This same bean, as Spring hands it out.
@@ -175,6 +176,11 @@ public class OperationDeletionService {
         entityManager.createNativeQuery("DELETE FROM operations_history WHERE operation_id = :id")
                 .setParameter("id", id)
                 .executeUpdate();
+        // Every role's display names for it go with it; no FK does this (the id
+        // is polymorphic), so the deletion cleans up behind itself.
+        displayNameService.removeAllForEntities(
+                com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.OPERATION,
+                java.util.List.of(id));
         operationRepository.delete(operation);
         operationRepository.flush();
 

@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.production_order;
 import com.aleksandarparipovic.marel_app.auth.CurrentUserService;
 import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
 import com.aleksandarparipovic.marel_app.production_order.dto.OrderCopySourceLineItemRow;
@@ -123,6 +124,7 @@ public class ProductionOrderService {
     private final OrderProgressService orderProgressService;
     private final PasswordConfirmationService passwordConfirmation;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantLineResolver productVariantLineResolver;
+    private final DisplayNameService displayNameService;
 
     @Transactional
     public ProductionOrderDetailDto create(ProductionOrderCreateRequest req) {
@@ -1609,8 +1611,11 @@ public class ProductionOrderService {
                 .toList();
 
         Product product = lineItem.getProduct();
+        // The viewer searches by the name they see — the role's own when kept.
+        String productName = displayNameService.productName(product.getId(), product.getProductName());
         boolean matched = ProductionOrderSpecifications.containsText(lineItem.getNote(), search)
                 || ProductionOrderSpecifications.containsText(product.getProductName(), search)
+                || ProductionOrderSpecifications.containsText(productName, search)
                 || ProductionOrderSpecifications.containsText(product.getProductCode(), search)
                 || notes.stream().anyMatch(CustomerOrderLineItemNoteRow::matched);
 
@@ -1618,7 +1623,7 @@ public class ProductionOrderService {
                 lineItem.getId(),
                 lineItem.getLineOrder(),
                 product.getId(),
-                product.getProductName(),
+                productName,
                 product.getProductCode(),
                 lineItem.getProductDescription(),
                 lineItem.getQuantity(),
@@ -1805,10 +1810,13 @@ public class ProductionOrderService {
                 && (number.equals(lineItem.getQuantity())
                     || quantities.stream().anyMatch(q -> number.equals(q.getQuantity())));
 
+        // The viewer searches by the name they see — the role's own when kept.
+        String productName = displayNameService.productName(product.getId(), product.getProductName());
         boolean matched = quantityMatched
                 || ProductionOrderSpecifications.containsText(lineItem.getNote(), search)
                 || ProductionOrderSpecifications.containsText(lineItem.getProductDescription(), search)
                 || ProductionOrderSpecifications.containsText(product.getProductName(), search)
+                || ProductionOrderSpecifications.containsText(productName, search)
                 || ProductionOrderSpecifications.containsText(product.getProductCode(), search)
                 || notes.stream().anyMatch(note -> ProductionOrderSpecifications.containsText(note, search));
 
@@ -1816,7 +1824,7 @@ public class ProductionOrderService {
                 lineItem.getId(),
                 lineItem.getLineOrder(),
                 product.getId(),
-                product.getProductName(),
+                productName,
                 product.getProductCode(),
                 lineItem.getProductDescription(),
                 lineItem.getNote(),

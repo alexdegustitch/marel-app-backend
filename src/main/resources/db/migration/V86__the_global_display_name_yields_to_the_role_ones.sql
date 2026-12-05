@@ -1,0 +1,28 @@
+-- =============================================================================
+-- The global display name yields to the role ones
+-- =============================================================================
+-- WHAT CHANGES
+--   products.display_name is DROPPED. V85 introduced per-role display names
+--   (display_name_overrides), and the owner decided the old global override is
+--   not a second tier under them but a leftover: one mechanism remains, and a
+--   product with no role override shows its standard name — product_name plus
+--   the subtype when it carries one.
+--
+-- WHAT THIS DISCARDS, DELIBERATELY
+--   Whatever values the column holds at migration time are gone from the live
+--   schema. This is the owner's call (2026-12-05), not an accident: the values
+--   that mattered are expected to be re-entered as role overrides where a role
+--   actually wants them. The audit trail keeps the history — audit_logs rows
+--   recorded every write to the column while it lived — so nothing is lost to
+--   the record, only to the running application.
+--
+-- MIGRATION IMPACT
+--   · One DROP COLUMN; instant, no table rewrite on PostgreSQL.
+--   · Any product that relied on the global override reads as
+--     product_name [+ ' ' + subtype] again for viewers without a role override.
+--   · Guarded; replaying is safe.
+--   · Rollback: ALTER TABLE products ADD COLUMN display_name varchar(255);
+--     (the data itself returns only from audit_logs, by hand).
+-- =============================================================================
+
+ALTER TABLE products DROP COLUMN IF EXISTS display_name;

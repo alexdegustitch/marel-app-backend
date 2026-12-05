@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.search;
 
 import com.aleksandarparipovic.marel_app.customer.CustomerRepository;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.employee.repository.EmployeeRepository;
 import com.aleksandarparipovic.marel_app.employee_record.repository.EmployeeRecordRepository;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
@@ -57,6 +58,7 @@ public class SearchService {
     private final CustomerRepository customerRepository;
     private final SampleOrderRepository sampleOrderRepository;
     private final EmployeeRecordRepository employeeRecordRepository;
+    private final DisplayNameService displayNameService;
 
     @Transactional(readOnly = true)
     public List<SearchResult> search(String q, Integer month, Integer year, String types, int limit) {
@@ -91,21 +93,23 @@ public class SearchService {
         }
 
         if (wants(wanted, TYPE_PRODUCT)) {
-            productRepository.searchTop(needle, page).forEach(p -> results.add(new SearchResult(
-                    TYPE_PRODUCT,
-                    p.getId(),
-                    p.getProductName(),
-                    p.getProductCode(),
-                    "/app/products/" + p.getId())));
+            productRepository.searchTop(needle, displayNameService.viewerRoleOrEmpty(), page)
+                    .forEach(p -> results.add(new SearchResult(
+                            TYPE_PRODUCT,
+                            p.getId(),
+                            displayNameService.productName(p.getId(), p.getProductName()),
+                            p.getProductCode(),
+                            "/app/products/" + p.getId())));
         }
 
         if (wants(wanted, TYPE_OPERATION)) {
-            operationRepository.searchTop(needle, page).forEach(o -> results.add(new SearchResult(
-                    TYPE_OPERATION,
-                    o.getId(),
-                    o.getOpName(),
-                    o.getProductName(),
-                    "/app/operations/" + o.getId())));
+            operationRepository.searchTop(needle, displayNameService.viewerRoleOrEmpty(), page)
+                    .forEach(o -> results.add(new SearchResult(
+                            TYPE_OPERATION,
+                            o.getId(),
+                            displayNameService.operationName(o.getId(), o.getOpName()),
+                            displayNameService.productName(o.getProductId(), o.getProductName()),
+                            "/app/operations/" + o.getId())));
         }
 
         if (wants(wanted, TYPE_ORDER)) {

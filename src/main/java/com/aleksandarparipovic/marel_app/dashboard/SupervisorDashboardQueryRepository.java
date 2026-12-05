@@ -6,6 +6,7 @@ import com.aleksandarparipovic.marel_app.dashboard.insight.dto.InsightRows.Missi
 import com.aleksandarparipovic.marel_app.dashboard.dto.SupervisorDashboardResponse.RecentPayrollRow;
 import com.aleksandarparipovic.marel_app.dashboard.dto.SupervisorDashboardResponse.RecentRecordRow;
 import com.aleksandarparipovic.marel_app.dashboard.dto.SupervisorDashboardResponse.RequestRow;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -32,6 +33,8 @@ import java.util.List;
 public class SupervisorDashboardQueryRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
+    // Request rows carry a product name to the board, so the viewer's role override applies.
+    private final DisplayNameService displayNames;
 
     // ── What this user was last working on ──────────────────────────────────
 
@@ -157,7 +160,7 @@ public class SupervisorDashboardQueryRepository {
                     return new RequestRow(
                             rs.getLong("id"),
                             rs.getLong("product_id"),
-                            rs.getString("product_name"),
+                            displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                             rs.getString("request_type"),
                             rs.getString("status"),
                             rs.getString("requested_by_name"),
@@ -211,7 +214,7 @@ public class SupervisorDashboardQueryRepository {
                     return new RequestRow(
                             rs.getLong("id"),
                             rs.getLong("product_id"),
-                            rs.getString("product_name"),
+                            displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                             rs.getString("request_type"),
                             rs.getString("status"),
                             rs.getString("requested_by_name"),

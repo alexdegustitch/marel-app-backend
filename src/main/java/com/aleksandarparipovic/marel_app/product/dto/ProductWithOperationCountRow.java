@@ -11,6 +11,11 @@ import lombok.NoArgsConstructor;
 public class ProductWithOperationCountRow {
 
     private Long productId;
+    // What the viewer's role calls the product, when it keeps its own name; the
+    // projection writes the standard name and the service swaps it in place.
+    // The grid never edits the name (renaming lives on the detail page), so the
+    // raw name is not carried alongside.
+    @lombok.Setter
     private String productName;
     private String productCode;
     private String description;

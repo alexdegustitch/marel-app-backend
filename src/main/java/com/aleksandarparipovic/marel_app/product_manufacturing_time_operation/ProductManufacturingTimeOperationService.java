@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.product_manufacturing_time_operation;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time.ProductManufacturingTime;
@@ -21,6 +22,7 @@ public class ProductManufacturingTimeOperationService {
     private final ProductManufacturingTimeOperationRepository repository;
     private final ProductManufacturingTimeService productManufacturingTimeService;
     private final OperationRepository operationRepository;
+    private final DisplayNameService displayNames;
 
     @Transactional
     public ProductManufacturingTimeOperationDto create(ProductManufacturingTimeOperationCreateRequest req) {
@@ -52,7 +54,7 @@ public class ProductManufacturingTimeOperationService {
         entity.setExcluded(Boolean.TRUE.equals(req.getExcluded()));
         entity.setActive(true);
 
-        return new ProductManufacturingTimeOperationDto(repository.save(entity));
+        return new ProductManufacturingTimeOperationDto(repository.save(entity), displayNames);
     }
 
     @Transactional
@@ -75,19 +77,19 @@ public class ProductManufacturingTimeOperationService {
 
         if (req.getExcluded() != null) entity.setExcluded(req.getExcluded());
 
-        return new ProductManufacturingTimeOperationDto(entity);
+        return new ProductManufacturingTimeOperationDto(entity, displayNames);
     }
 
     @Transactional(readOnly = true)
     public ProductManufacturingTimeOperationDto getById(Long id) {
-        return new ProductManufacturingTimeOperationDto(getActiveOrThrow(id));
+        return new ProductManufacturingTimeOperationDto(getActiveOrThrow(id), displayNames);
     }
 
     @Transactional(readOnly = true)
     public List<ProductManufacturingTimeOperationDto> getByProductManufacturingTimeId(Long productManufacturingTimeId) {
         return repository.findByProductManufacturingTime_IdAndActiveTrue(productManufacturingTimeId)
                 .stream()
-                .map(ProductManufacturingTimeOperationDto::new)
+                .map(op -> new ProductManufacturingTimeOperationDto(op, displayNames))
                 .toList();
     }
 

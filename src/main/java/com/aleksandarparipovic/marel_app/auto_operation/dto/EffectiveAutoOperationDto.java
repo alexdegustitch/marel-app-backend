@@ -19,6 +19,12 @@ public record EffectiveAutoOperationDto(
         LocalTime startTime,
         LocalTime endTime
 ) {
+    /** The same row under the name the viewer's role calls the operation. */
+    public EffectiveAutoOperationDto withOperationName(String name) {
+        return new EffectiveAutoOperationDto(assignmentId, operationId, name, shiftId,
+                coverage, durationMin, startTime, endTime);
+    }
+
     public static EffectiveAutoOperationDto from(AutoOperationResolver.ResolvedAutoOperation r) {
         return new EffectiveAutoOperationDto(
                 r.assignment().getId(),

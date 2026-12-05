@@ -20,6 +20,12 @@ public record AutoOperationAdminDto(
         boolean isActive,
         OffsetDateTime archivedAt
 ) {
+    /** The same row under the name the viewer's role calls the operation. */
+    public AutoOperationAdminDto withOperationName(String name) {
+        return new AutoOperationAdminDto(id, operationId, name, shiftId, shiftCode,
+                coverage, durationMin, startTime, endTime, note, isActive, archivedAt);
+    }
+
     public static AutoOperationAdminDto from(EmployeeAutoOperation row) {
         return new AutoOperationAdminDto(
                 row.getId(),

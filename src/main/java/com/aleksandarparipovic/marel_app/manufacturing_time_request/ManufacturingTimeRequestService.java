@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.manufacturing_time_request;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.config.security.AppPermission;
 import com.aleksandarparipovic.marel_app.config.security.PermissionService;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.manufacturing_time_request.dto.*;
 import com.aleksandarparipovic.marel_app.outbox.OutboxAggregateType;
 import com.aleksandarparipovic.marel_app.outbox.OutboxEventPublisher;
@@ -56,6 +57,7 @@ public class ManufacturingTimeRequestService {
     private final UserRepository userRepository;
     private final OutboxEventPublisher outboxEventPublisher;
     private final PermissionService permissionService;
+    private final DisplayNameService displayNames;
 
     /**
      * The statuses that still say something about an order line: work under way,
@@ -555,8 +557,9 @@ public class ManufacturingTimeRequestService {
             Long actorId, Long restrictToCreatedById, String query
     ) {
         // The picker's search: one typed fragment matched, lowercased, against
-        // the description, the product's names and the requester. Blank means no
-        // narrowing at all, exactly as before the box existed.
+        // the description, the product's names — the viewer's role spelling among
+        // them — and the requester. Blank means no narrowing at all, exactly as
+        // before the box existed.
         String q = query == null || query.isBlank()
                 ? null
                 : "%" + query.trim().toLowerCase(java.util.Locale.ROOT) + "%";
@@ -565,7 +568,8 @@ public class ManufacturingTimeRequestService {
                         ManufacturingTimeRequestStatus.IN_REVIEW,
                         actorId,
                         restrictToCreatedById,
-                        q)
+                        q,
+                        displayNames.viewerRoleOrEmpty())
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -708,7 +712,8 @@ public class ManufacturingTimeRequestService {
         return new ManufacturingTimeRequestResponse(
                 r.getId(),
                 r.getProduct().getId(),
-                r.getProduct().getProductName(),
+                // The screen's name; outbound payloads (payloadFor) keep the standard one.
+                displayNames.productName(r.getProduct().getId(), r.getProduct().getProductName()),
                 r.getRequestType(),
                 r.getDescription(),
                 r.getStatus(),

@@ -8,6 +8,7 @@ import com.aleksandarparipovic.marel_app.config.security.PermissionService;
 import com.aleksandarparipovic.marel_app.customer.Customer;
 import com.aleksandarparipovic.marel_app.customer.CustomerRepository;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerSampleOrderRow;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.order_email_view.OrderEmailState;
 import com.aleksandarparipovic.marel_app.order_email_view.OrderEmailView;
 import com.aleksandarparipovic.marel_app.outbox.OutboxAggregateType;
@@ -102,6 +103,7 @@ public class SampleOrderService {
     private final OutboxEventPublisher outboxEventPublisher;
     private final PasswordConfirmationService passwordConfirmation;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantLineResolver productVariantLineResolver;
+    private final DisplayNameService displayNameService;
 
     // ── Writing ─────────────────────────────────────────────────────────────
 
@@ -809,10 +811,13 @@ public class SampleOrderService {
         // The quantity is matched as a NUMBER, exactly as the filter matches it —
         // see SampleOrderSpecifications.matchesAnything for why.
         Integer number = SampleOrderSpecifications.parseSearchNumber(search);
+        // The viewer searches by the name they see — the role's own when kept.
+        String productName = displayNameService.productName(product.getId(), product.getProductName());
         boolean matched = (number != null && number.equals(lineItem.getQuantity()))
                 || SampleOrderSpecifications.containsText(lineItem.getNote(), search)
                 || SampleOrderSpecifications.containsText(lineItem.getProductDescription(), search)
                 || SampleOrderSpecifications.containsText(product.getProductName(), search)
+                || SampleOrderSpecifications.containsText(productName, search)
                 || SampleOrderSpecifications.containsText(product.getProductCode(), search)
                 || notes.stream().anyMatch(note -> SampleOrderSpecifications.containsText(note, search));
 
@@ -820,7 +825,7 @@ public class SampleOrderService {
                 lineItem.getId(),
                 lineItem.getOrderLine(),
                 product.getId(),
-                product.getProductName(),
+                productName,
                 product.getProductCode(),
                 lineItem.getProductDescription(),
                 lineItem.getNote(),

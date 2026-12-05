@@ -222,9 +222,14 @@ public interface ManufacturingTimeRequestRepository
               and (:q is null
                    or lower(r.description) like :q
                    or lower(product.productName) like :q
-                   or lower(coalesce(product.displayName, '')) like :q
                    or lower(coalesce(product.subtype, '')) like :q
-                   or lower(createdBy.fullName) like :q)
+                   or lower(createdBy.fullName) like :q
+                   or exists (select dno.id
+                              from DisplayNameOverride dno
+                              where dno.entityType = com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.PRODUCT
+                                and dno.entityId = product.id
+                                and dno.roleName = :viewerRole
+                                and lower(dno.displayName) like :q))
             order by r.createdAt desc
             """)
     java.util.List<ManufacturingTimeRequest> findPickable(
@@ -232,7 +237,8 @@ public interface ManufacturingTimeRequestRepository
             @Param("inReview") ManufacturingTimeRequestStatus inReview,
             @Param("actorId") Long actorId,
             @Param("createdById") Long createdById,
-            @Param("q") String q);
+            @Param("q") String q,
+            @Param("viewerRole") String viewerRole);
 
     long countByStatusAndCreatedBy_Id(ManufacturingTimeRequestStatus status, Long createdById);
 

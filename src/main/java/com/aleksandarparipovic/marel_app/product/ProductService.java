@@ -6,6 +6,7 @@ import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.common.LikePattern;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.OperationMapper;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationDto;
@@ -64,6 +65,7 @@ public class ProductService {
     private final PasswordConfirmationService passwordConfirmation;
     private final OrderProgressService orderProgressService;
     private final OpenRequestBlockers openRequestBlockers;
+    private final DisplayNameService displayNameService;
 
     @Transactional
     @CacheEvict(value = "product-options", allEntries = true)
@@ -93,7 +95,6 @@ public class ProductService {
                 .catalogNumber(catalogNumber)
                 .subtype(blankToNull(request.getSubtype()))
                 .supervisorName(blankToNull(request.getSupervisorName()))
-                .displayName(blankToNull(request.getDisplayName()))
                 .virtual(Boolean.TRUE.equals(request.getVirtual()))
                 .active(true)
                 .build();
@@ -157,9 +158,6 @@ public class ProductService {
         if (request.getSupervisorName() != null) {
             product.setSupervisorName(blankToNull(request.getSupervisorName()));
         }
-        if (request.getDisplayName() != null) {
-            product.setDisplayName(blankToNull(request.getDisplayName()));
-        }
         if (request.getVirtual() != null) {
             // Marking a product internal does not touch the orders it is
             // already on — the guard refuses NEW line items only.
@@ -201,7 +199,8 @@ public class ProductService {
         String q = query == null || query.isBlank()
                 ? null
                 : "%" + query.trim().toLowerCase(java.util.Locale.ROOT) + "%";
-        return productRepository.searchOptions(q, org.springframework.data.domain.PageRequest.of(0, limit))
+        return productRepository.searchOptions(q, displayNameService.viewerRoleOrEmpty(),
+                        org.springframework.data.domain.PageRequest.of(0, limit))
                 .stream()
                 .map(productMapper::toDtoOption)
                 .toList();
@@ -246,7 +245,8 @@ public class ProductService {
                         .and(JpaSort.unsafe(Sort.Direction.ASC, "opName"))
                         .and(JpaSort.unsafe(Sort.Direction.ASC, "id"))
                 : orderSort(OPERATION_SORTS, sortBy, direction, "opName", "id");
-        return operationRepository.searchByProduct(productId, toPattern(query), sort)
+        return operationRepository.searchByProduct(
+                        productId, toPattern(query), displayNameService.viewerRoleOrEmpty(), sort)
                 .stream()
                 .map(operationMapper::toDto)
                 .toList();
@@ -458,6 +458,10 @@ public class ProductService {
                         pageable,
                         ProductWithOperationCountRow.class
                 );
+
+        // The projection writes standard names; the viewer sees their role's own.
+        page.forEach(row -> row.setProductName(
+                displayNameService.productName(row.getProductId(), row.getProductName())));
 
         List<Long> productIds = page.getContent()
                 .stream()

@@ -32,6 +32,12 @@ public record EmployeeAutoOperationDto(
         }
     }
 
+    /** The same row under the name the viewer's role calls the operation. */
+    public EmployeeAutoOperationDto withOperationName(String name) {
+        return new EmployeeAutoOperationDto(id, operationId, name, shiftId, shiftCode,
+                coverage, durationMin, startTime, endTime, note, effective);
+    }
+
     public static EmployeeAutoOperationDto from(EmployeeAutoOperation row, AutoOperationWindowSpec effective) {
         return new EmployeeAutoOperationDto(
                 row.getId(),

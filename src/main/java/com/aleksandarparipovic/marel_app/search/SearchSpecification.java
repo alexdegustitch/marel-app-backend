@@ -49,12 +49,19 @@ public class SearchSpecification<T> implements Specification<T> {
 
         if (hasText(globalSearch())) {
             String likePattern = "%" + globalSearch().toLowerCase(Locale.ROOT) + "%";
-            List<Predicate> globalPredicates = fieldMapper.getGlobalSearchFields().stream()
+            List<Predicate> globalPredicates = new ArrayList<>(fieldMapper.getGlobalSearchFields().stream()
                     .map(fieldName -> {
                         Path<?> path = fieldMapper.resolvePath(fieldName, root, cb, joinManager);
                         return cb.like(cb.lower(path.as(String.class)), likePattern);
                     })
-                    .toList();
+                    .toList());
+
+            if (query != null) {
+                Predicate extra = fieldMapper.globalSearchExtra(root, query, cb, likePattern);
+                if (extra != null) {
+                    globalPredicates.add(extra);
+                }
+            }
 
             if (!globalPredicates.isEmpty()) {
                 predicates.add(cb.or(globalPredicates.toArray(Predicate[]::new)));

@@ -21,21 +21,31 @@ public interface ProductRepository
 
     /**
      * Options for a lazy product dropdown: the typed fragment matched against
-     * every part of the shown name (name, override, subtype) plus the product
-     * code, live products only, alphabetically. The caller caps the page — a
-     * dropdown never needs the whole catalogue at once.
+     * every part of the shown name (name, override, subtype, the viewer's own
+     * display name) plus the product code, live products only, alphabetically.
+     * {@code viewerRole} is the caller's role (never null; pass '' when there is
+     * none) so what the viewer sees is also what their typed text matches.
+     * The caller caps the page — a dropdown never needs the whole catalogue at
+     * once.
      */
     @Query("""
             select p from Product p
             where p.archivedAt is null
               and (:q is null
                    or lower(p.productName) like :q
-                   or lower(coalesce(p.displayName, '')) like :q
                    or lower(coalesce(p.subtype, '')) like :q
-                   or lower(coalesce(p.productCode, '')) like :q)
+                   or lower(coalesce(p.productCode, '')) like :q
+                   or exists (
+                       select dno.id from DisplayNameOverride dno
+                       where dno.entityType = com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.PRODUCT
+                         and dno.entityId = p.id
+                         and dno.roleName = :viewerRole
+                         and lower(dno.displayName) like :q))
             order by p.productName asc, p.id asc
             """)
-    List<Product> searchOptions(@Param("q") String q, org.springframework.data.domain.Pageable pageable);
+    List<Product> searchOptions(@Param("q") String q,
+                                @Param("viewerRole") String viewerRole,
+                                org.springframework.data.domain.Pageable pageable);
 
     long countByArchivedAtIsNull();
 
@@ -113,12 +123,20 @@ public interface ProductRepository
             where p.archivedAt is null
               and (lower(p.productName) like lower(concat('%', :q, '%'))
                 or lower(coalesce(p.productCode, '')) like lower(concat('%', :q, '%'))
-                or lower(coalesce(p.description, '')) like lower(concat('%', :q, '%')))
+                or lower(coalesce(p.description, '')) like lower(concat('%', :q, '%'))
+                or exists (
+                    select dno.id from DisplayNameOverride dno
+                    where dno.entityType = com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.PRODUCT
+                      and dno.entityId = p.id
+                      and dno.roleName = :viewerRole
+                      and lower(dno.displayName) like lower(concat('%', :q, '%'))))
             order by case when lower(coalesce(p.productCode, '')) = lower(:q) then 0 else 1 end,
                      p.productName asc, p.id asc
             """)
     List<com.aleksandarparipovic.marel_app.search.dto.ProductSearchRow> searchTop(
-            @Param("q") String q, org.springframework.data.domain.Pageable pageable);
+            @Param("q") String q,
+            @Param("viewerRole") String viewerRole,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Diacritic-folding, any-token match for Sparky's fuzzy resolver. Both sides

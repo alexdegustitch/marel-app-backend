@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.dashboard;
 import com.aleksandarparipovic.marel_app.dashboard.dto.CommercialDashboardResponse;
 import com.aleksandarparipovic.marel_app.dashboard.dto.CommercialDashboardResponse.CompletedRequestRow;
 import com.aleksandarparipovic.marel_app.dashboard.dto.CommercialDashboardResponse.DeliveredOrderRow;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -30,6 +31,8 @@ import java.util.List;
 public class CommercialDashboardQueryRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
+    // Completed-request rows carry a product name to the board, so the viewer's role override applies.
+    private final DisplayNameService displayNames;
 
     // ── Delivered lately ────────────────────────────────────────────────────
 
@@ -177,7 +180,7 @@ public class CommercialDashboardQueryRepository {
                         CommercialDashboardResponse.REQUEST_MANUFACTURING_TIME,
                         rs.getLong("id"),
                         rs.getLong("product_id"),
-                        rs.getString("product_name"),
+                        displayNames.productName(rs.getLong("product_id"), rs.getString("product_name")),
                         nullableLong(rs, "production_order_id"),
                         rs.getString("production_order_code"),
                         rs.getString("production_order_name"),

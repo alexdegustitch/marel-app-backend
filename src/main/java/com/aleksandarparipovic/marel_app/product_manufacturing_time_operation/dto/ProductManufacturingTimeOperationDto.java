@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.product_manufacturing_time_operation.dto;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time_operation.ProductManufacturingTimeOperation;
 import lombok.Getter;
 
@@ -32,11 +33,13 @@ public class ProductManufacturingTimeOperationDto {
 
     private final Boolean excluded;
 
-    public ProductManufacturingTimeOperationDto(ProductManufacturingTimeOperation e) {
+    public ProductManufacturingTimeOperationDto(ProductManufacturingTimeOperation e, DisplayNameService displayNames) {
         this.id = e.getId();
         this.productManufacturingTimeId = e.getProductManufacturingTime().getId();
         this.operationId = e.getOperation().getId();
-        this.operationName = e.getOperationName();
+        // The stored column keeps the snapshot's standard name; the viewer's
+        // role name is applied only here, on the way to the screen.
+        this.operationName = displayNames.operationName(operationId, e.getOperationName());
         this.unitsPerProductSnapshot = e.getUnitsPerProductSnapshot();
         this.unitsPerProductOverridden = e.getUnitsPerProductOverridden();
         this.unitsPerProductValue = e.getUnitsPerProductValue();
