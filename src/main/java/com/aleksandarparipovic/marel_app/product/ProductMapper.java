@@ -1,12 +1,18 @@
 package com.aleksandarparipovic.marel_app.product;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.product.dto.ProductBaseRow;
 import com.aleksandarparipovic.marel_app.product.dto.ProductOptionDto;
 import com.aleksandarparipovic.marel_app.product_type.ProductType;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class ProductMapper {
+
+    private final DisplayNameService displayNames;
 
     /**
      * The name a dropdown shows is the same one the rest of the UI shows —
@@ -37,7 +43,6 @@ public class ProductMapper {
                 p.getCatalogNumber(),
                 p.getSubtype(),
                 p.getSupervisorName(),
-                p.getDisplayName(),
                 effectiveDisplayName(p),
                 p.isVirtual(),
                 p.getArchivedAt()
@@ -45,14 +50,26 @@ public class ProductMapper {
     }
 
     /**
-     * What the UI shows for a product: the stored override if there is one, else
-     * the product name with the subtype appended when there is one — never a
-     * trailing space when there is not.
+     * What the UI shows for a product, FOR THE CURRENT VIEWER: the viewer's
+     * role's own name for it when one is kept, else the product name — and the
+     * subtype ALWAYS rides along after whichever won (the owner's rule: the
+     * override renames the product, it never hides the kod). Code that must
+     * stay viewer-independent (emails, exports) uses
+     * {@link #standardDisplayName(Product)} instead.
      */
     public String effectiveDisplayName(Product p) {
-        if (p.getDisplayName() != null && !p.getDisplayName().isBlank()) {
-            return p.getDisplayName();
-        }
+        String base = displayNames.overrideForViewer(DisplayNameEntityType.PRODUCT, p.getId())
+                .orElseGet(p::getProductName);
+        String subtype = p.getSubtype();
+        return (subtype != null && !subtype.isBlank()) ? base + " " + subtype : base;
+    }
+
+    /**
+     * The viewer-independent name: the product name with the subtype appended
+     * when there is one — never a trailing space when there is not. (The global
+     * display_name override was dropped by V86; roles keep their own names now.)
+     */
+    public String standardDisplayName(Product p) {
         String name = p.getProductName();
         String subtype = p.getSubtype();
         return (subtype != null && !subtype.isBlank()) ? name + " " + subtype : name;

@@ -5,6 +5,7 @@ import com.aleksandarparipovic.marel_app.auto_operation.dto.EffectiveAutoOperati
 import com.aleksandarparipovic.marel_app.auto_operation.dto.EmployeeAutoOperationDto;
 import com.aleksandarparipovic.marel_app.auto_operation.dto.UpsertEmployeeAutoOperationRequest;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.employee.Employee;
 import com.aleksandarparipovic.marel_app.employee.repository.EmployeeRepository;
 import com.aleksandarparipovic.marel_app.operation.Operation;
@@ -37,14 +38,13 @@ public class EmployeeAutoOperationService {
     private final AutoOperationAdminService adminService;
     private final AutoOperationResolver resolver;
     private final CurrentUserService currentUserService;
+    private final DisplayNameService displayNames;
 
     /** This employee's live assignments, each with the window that governs it. */
     @Transactional(readOnly = true)
     public List<EmployeeAutoOperationDto> list(Long employeeId) {
         return repository.findLiveAssignments(employeeId).stream()
-                .map(a -> EmployeeAutoOperationDto.from(a,
-                        resolver.windowFor(a, a.getShift() != null ? a.getShift().getId() : null)
-                                .orElse(null)))
+                .map(this::toDto)
                 .toList();
     }
 
@@ -53,6 +53,8 @@ public class EmployeeAutoOperationService {
     public List<EffectiveAutoOperationDto> effective(Long employeeId) {
         return resolver.effectiveFor(employeeId).stream()
                 .map(EffectiveAutoOperationDto::from)
+                .map(dto -> dto.withOperationName(
+                        displayNames.operationName(dto.operationId(), dto.operationName())))
                 .toList();
     }
 
@@ -154,8 +156,9 @@ public class EmployeeAutoOperationService {
     }
 
     private EmployeeAutoOperationDto toDto(EmployeeAutoOperation row) {
-        return EmployeeAutoOperationDto.from(row,
+        EmployeeAutoOperationDto dto = EmployeeAutoOperationDto.from(row,
                 resolver.windowFor(row, row.getShift() != null ? row.getShift().getId() : null)
                         .orElse(null));
+        return dto.withOperationName(displayNames.operationName(dto.operationId(), dto.operationName()));
     }
 }

@@ -52,10 +52,6 @@ public class Product {
     @Column(name = "supervisor_name")
     private String supervisorName;
 
-    /** Optional shown-name override. When null the display name is productName [+ " " + subtype]. */
-    @Column(name = "display_name")
-    private String displayName;
-
     /**
      * An INTERNI proizvod — a holder for internal work (Higijena and the like)
      * logged on kartoni. Never allowed on an order line item; order pickers

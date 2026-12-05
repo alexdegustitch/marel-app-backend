@@ -2,6 +2,8 @@ package com.aleksandarparipovic.marel_app.work_shift;
 
 import com.aleksandarparipovic.marel_app.auth.CurrentUserService;
 import com.aleksandarparipovic.marel_app.common.jpa.EntityReferenceProvider;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
+import com.aleksandarparipovic.marel_app.work_log.WorkLogMapper;
 import com.aleksandarparipovic.marel_app.daily_report.DailyReport;
 import com.aleksandarparipovic.marel_app.daily_report.DailyReportRepository;
 import com.aleksandarparipovic.marel_app.employee.Employee;
@@ -44,6 +46,8 @@ public class WorkShiftService {
     private final WorkShiftRepository repository;
     private final CurrentUserService currentUserService;
     private final WorkLogRepository workLogRepository;
+    private final WorkLogMapper workLogMapper;
+    private final DisplayNameService displayNameService;
     private final WorkShiftMapper workShiftMapper;
     private final ShiftRepository shiftRepository;
     private final ShiftTimeResolver shiftTimeResolver;
@@ -133,7 +137,9 @@ public class WorkShiftService {
                 .toList();
 
         List<WorkLogPreviewDto> logs =
-                workLogRepository.getLogsPreviewForShifts(shiftIds);
+                workLogRepository.getLogsPreviewForShifts(shiftIds).stream()
+                        .map(workLogMapper::withViewerNames)
+                        .toList();
 
         Map<Long, List<WorkLogPreviewDto>> logsByShift =
                 logs.stream()
@@ -167,7 +173,9 @@ public class WorkShiftService {
                 .toList();
 
         List<WorkLogDto> logs =
-                workLogRepository.getLogsForShifts(shiftIds);
+                workLogRepository.getLogsForShifts(shiftIds).stream()
+                        .map(workLogMapper::withViewerNames)
+                        .toList();
 
         Map<Long, List<WorkLogDto>> logsByShift =
                 logs.stream()
@@ -224,7 +232,8 @@ public class WorkShiftService {
         List<Long> ids;
         if (query != null) {
             String pattern = "%" + escapeLike(query) + "%";
-            ids = repository.searchShiftsForEmployeeRecord(employeeRecordId, start, end, pattern);
+            ids = repository.searchShiftsForEmployeeRecord(
+                    employeeRecordId, start, end, pattern, displayNameService.viewerRoleOrEmpty());
         } else if (start != null) {
             ids = start.equals(end)
                     ? repository.getShiftsForEmployeeRecordOnDate(employeeRecordId, start)

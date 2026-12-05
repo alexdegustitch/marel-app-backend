@@ -12,6 +12,14 @@ public class OperationDto {
     private Long productId;
     private String operationName;
 
+    /**
+     * The operation's own (viewer-independent) name. {@code operationName} above
+     * carries the viewer's display name, so rename forms MUST prefill from this
+     * field — writing the display name back as the real name would silently
+     * rename the operation for everybody.
+     */
+    private String standardName;
+
     /** The operation's own description — read by the add-operations drawer so a
      * copy carries the source's definition, not only its name. */
     private String description;

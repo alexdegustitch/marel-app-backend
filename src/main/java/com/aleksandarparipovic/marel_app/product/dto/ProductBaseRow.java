@@ -15,9 +15,11 @@ public record ProductBaseRow(
         String catalogNumber,
         String subtype,
         String supervisorName,
-        /** The stored override, or null when the name is derived. */
-        String displayName,
-        /** What to actually show: displayName, else productName [+ " " + subtype]. */
+        /**
+         * What to actually show: the viewer's role's own name when one is kept,
+         * else productName [+ " " + subtype]. (The global displayName override
+         * was dropped by V86.)
+         */
         String effectiveDisplayName,
         /** An INTERNI proizvod — internal work holder, never on an order. */
         Boolean virtual,

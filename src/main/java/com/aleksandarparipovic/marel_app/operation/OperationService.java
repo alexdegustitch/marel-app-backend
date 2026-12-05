@@ -5,6 +5,7 @@ import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
 import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.common.WrongPasswordException;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.dto.*;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.operation.specification.OperationSpecifications;
@@ -53,6 +54,7 @@ public class OperationService {
     private final OperationDetailService operationDetailService;
     private final OperationNormInForceService normInForce;
     private final OperationNormVersionRepository normVersionRepository;
+    private final DisplayNameService displayNameService;
     private final com.aleksandarparipovic.marel_app.product_type_operation.ProductTypeOperationRepository productTypeOperationRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
@@ -171,11 +173,14 @@ public class OperationService {
                 .stream()
                 .map(operation -> new AbsenceOperationDto(
                         operation.getId(),
-                        operation.getOpName(),
+                        operationMapper.effectiveOpName(operation),
                         // Standalone since V65 — the absence operations carry no
                         // product any more, and the caller no longer needs one.
                         operation.getProduct() == null ? null : operation.getProduct().getId(),
-                        operation.getProduct() == null ? null : operation.getProduct().getProductName(),
+                        operation.getProduct() == null ? null
+                                : displayNameService.productName(
+                                        operation.getProduct().getId(),
+                                        operation.getProduct().getProductName()),
                         operation.getWorkCodeCategory().getId(),
                         operation.getWorkCodeCategory().getCategoryNo()))
                 .toList();
@@ -199,7 +204,25 @@ public class OperationService {
     public Page<OperationWithProductInfoRow> searchAll(SearchRequest request){
         Specification<Operation> spec = OperationSpecifications.fromSearchRequest(request);
         Pageable pageable = PageableBuilder.from(request);
-        return operationRepository.searchWithProjection(spec, pageable, OperationWithProductInfoRow.class);
+        Page<OperationWithProductInfoRow> page =
+                operationRepository.searchWithProjection(spec, pageable, OperationWithProductInfoRow.class);
+        // The projection writes standard names; the viewer sees their role's
+        // own. The product name stays BARE here — the grid renders the subtype
+        // beside it as the emphasized kod, so composing it in would double it.
+        page.forEach(row -> {
+            row.setStandardName(row.getOperationName());
+            row.setOperationName(displayNameService.operationName(row.getOperationId(), row.getOperationName()));
+            row.setProductName(displayNameService.productName(row.getProductId(), row.getProductName()));
+        });
+        return page;
+    }
+
+    /** The standard shown name: productName [+ " " + subtype]; null stays null. */
+    private static String composeProductName(String productName, String subtype) {
+        if (productName == null) {
+            return null;
+        }
+        return (subtype == null || subtype.isBlank()) ? productName : productName + " " + subtype;
     }
 
     /** The operations board's KPI figures — one request for the whole page. */
@@ -215,6 +238,20 @@ public class OperationService {
         return operationMapper.toDto(operation);*/
         OperationWithProductNameDto dto = operationRepository.findByIdWithProduct(id)
                 .orElseThrow(()->new IllegalArgumentException("Operacija nije pronađena."));
+
+        // The projection carries standard names; the viewer sees their role's
+        // own. The rename title prefills from standardName, never operationName.
+        dto.setStandardName(dto.getOperationName());
+        dto.setOperationName(displayNameService.operationName(dto.getId(), dto.getOperationName()));
+        if (dto.getProductId() != null) {
+            // The override renames the product, the subtype always rides along:
+            // (role's name, else productName) + subtype.
+            String shown = composeProductName(
+                    displayNameService.productName(dto.getProductId(), dto.getProductName()),
+                    dto.getProductSubtype());
+            dto.setProductName(shown);
+            dto.setProductDisplayName(shown);
+        }
 
         /*
          * The V77 binding, read from the entity rather than joined into the
@@ -299,11 +336,13 @@ public class OperationService {
         long count = product == null
                 ? 0L
                 : operationRepository.countByProduct_IdAndArchivedAtIsNull(product.getId());
-        return new OperationWithProductInfoRow(
+        OperationWithProductInfoRow row = new OperationWithProductInfoRow(
                 operation.getId(),
                 product == null ? null : product.getId(),
-                operation.getOpName(),
-                product == null ? null : product.getProductName(),
+                operationMapper.effectiveOpName(operation),
+                product == null ? null
+                        : displayNameService.productName(product.getId(), product.getProductName()),
+                product == null ? null : product.getSubtype(),
                 operation.getMinNorm(),
                 operation.getMaxNorm(),
                 operation.getUnitsPerProduct(),
@@ -315,6 +354,8 @@ public class OperationService {
                 operation.isStandalone(),
                 operation.getDescription()
         );
+        row.setStandardName(operation.getOpName());
+        return row;
     }
 
     /**

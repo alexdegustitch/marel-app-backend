@@ -33,7 +33,7 @@ select new com.aleksandarparipovic.marel_app.operation.dto.OperationWithProductN
     o.unitsPerProduct,
     p.id,
     p.productName,
-    p.displayName,
+    p.subtype,
     p.catalogNumber,
     wcc.id,
     o.temporary,
@@ -73,10 +73,17 @@ where o.id = :id
               and o.archivedAt is null
               and (:pattern is null
                    or lower(o.opName) like :pattern
-                   or lower(o.description) like :pattern)
+                   or lower(o.description) like :pattern
+                   or exists (
+                       select dno.id from DisplayNameOverride dno
+                       where dno.entityType = com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.OPERATION
+                         and dno.entityId = o.id
+                         and dno.roleName = :viewerRole
+                         and lower(dno.displayName) like :pattern))
             """)
     List<Operation> searchByProduct(@Param("productId") Long productId,
                                     @Param("pattern") String pattern,
+                                    @Param("viewerRole") String viewerRole,
                                     Sort sort);
 
     /**
@@ -176,16 +183,25 @@ where o.id = :id
     @Query("""
             select o.id as id,
                    o.opName as opName,
+                   p.id as productId,
                    p.productName as productName
             from Operation o
             left join o.product p
             where o.archivedAt is null
               and (lower(o.opName) like lower(concat('%', :q, '%'))
-                or lower(coalesce(o.description, '')) like lower(concat('%', :q, '%')))
+                or lower(coalesce(o.description, '')) like lower(concat('%', :q, '%'))
+                or exists (
+                    select dno.id from DisplayNameOverride dno
+                    where dno.entityType = com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.OPERATION
+                      and dno.entityId = o.id
+                      and dno.roleName = :viewerRole
+                      and lower(dno.displayName) like lower(concat('%', :q, '%'))))
             order by o.opName asc, o.id asc
             """)
     List<com.aleksandarparipovic.marel_app.search.dto.OperationSearchRow> searchTop(
-            @Param("q") String q, org.springframework.data.domain.Pageable pageable);
+            @Param("q") String q,
+            @Param("viewerRole") String viewerRole,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * Diacritic-folding, any-token match for Sparky's fuzzy resolver. Both sides

@@ -2,6 +2,7 @@ package com.aleksandarparipovic.marel_app.monthly_scrap;
 
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.common.jpa.EntityReferenceProvider;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.monthly_scrap.dto.MonthlyScrapResponse;
 import com.aleksandarparipovic.marel_app.monthly_scrap.dto.MonthlyScrapSaveRequest;
 import com.aleksandarparipovic.marel_app.operation.Operation;
@@ -39,11 +40,12 @@ public class MonthlyScrapService {
     private final MonthlyScrapRepository monthlyScrapRepository;
     private final OperationRepository operationRepository;
     private final EntityReferenceProvider referenceProvider;
+    private final DisplayNameService displayNames;
 
     @Transactional(readOnly = true)
     public List<MonthlyScrapResponse> findForMonth(int year, int month) {
         return monthlyScrapRepository.findActiveForPeriod(periodOf(year, month))
-                .stream().map(MonthlyScrapResponse::new).toList();
+                .stream().map(scrap -> new MonthlyScrapResponse(scrap, displayNames)).toList();
     }
 
     @Transactional
@@ -123,7 +125,7 @@ public class MonthlyScrapService {
     }
 
     private MonthlyScrapResponse reload(Long id) {
-        return new MonthlyScrapResponse(require(id));
+        return new MonthlyScrapResponse(require(id), displayNames);
     }
 
     /**

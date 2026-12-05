@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.monthly_scrap.dto;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.monthly_scrap.MonthlyScrap;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrder;
 import lombok.Getter;
@@ -34,16 +35,20 @@ public class MonthlyScrapResponse {
     private final Integer quantity;
     private final String note;
 
-    public MonthlyScrapResponse(MonthlyScrap scrap) {
+    // Resolved HERE because this constructor is the mapping seam: the stored row
+    // keeps standard names, the viewer's role decides what the list calls them.
+    public MonthlyScrapResponse(MonthlyScrap scrap, DisplayNameService displayNames) {
         this.id = scrap.getId();
         this.period = scrap.getPeriod();
 
         this.productId = scrap.getProduct() == null ? null : scrap.getProduct().getId();
-        this.productName = scrap.getProduct() == null ? null : scrap.getProduct().getProductName();
+        this.productName = scrap.getProduct() == null ? null
+                : displayNames.productName(productId, scrap.getProduct().getProductName());
         this.productCode = scrap.getProduct() == null ? null : scrap.getProduct().getProductCode();
 
         this.operationId = scrap.getOperation() == null ? null : scrap.getOperation().getId();
-        this.operationName = scrap.getOperation() == null ? null : scrap.getOperation().getOpName();
+        this.operationName = scrap.getOperation() == null ? null
+                : displayNames.operationName(operationId, scrap.getOperation().getOpName());
 
         ProductionOrder order = scrap.getProductionOrder();
         this.productionOrderId = order == null ? null : order.getId();

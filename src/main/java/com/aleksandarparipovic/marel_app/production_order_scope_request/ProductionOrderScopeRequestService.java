@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.production_order_scope_request;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.config.security.AppPermission;
 import com.aleksandarparipovic.marel_app.config.security.PermissionService;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.outbox.OutboxAggregateType;
@@ -57,6 +58,7 @@ public class ProductionOrderScopeRequestService {
     private final UserRepository userRepository;
     private final OutboxEventPublisher outboxEventPublisher;
     private final PermissionService permissionService;
+    private final DisplayNameService displayNameService;
 
     /**
      * The statuses that still say something about an order line: work under way,
@@ -336,7 +338,7 @@ public class ProductionOrderScopeRequestService {
                         null,
                         line.getId(),
                         line.getProduct().getId(),
-                        line.getProduct().getProductName(),
+                        displayNameService.productName(line.getProduct().getId(), line.getProduct().getProductName()),
                         line.getProductDescription(),
                         line.getQuantity(),
                         notes.get(line.getId())))
@@ -685,7 +687,7 @@ public class ProductionOrderScopeRequestService {
         List<ProductionOrderScopeOperationResponse> rows = item.getOperations().stream()
                 .map(saved -> new ProductionOrderScopeOperationResponse(
                         saved.getOperation().getId(),
-                        saved.getOperationName(),
+                        displayNameService.operationName(saved.getOperation().getId(), saved.getOperationName()),
                         Boolean.TRUE.equals(saved.getNeeded()),
                         saved.getUnitsPerProductSnapshot(),
                         saved.getUnitsPerProductValue()))
@@ -703,7 +705,7 @@ public class ProductionOrderScopeRequestService {
                 .filter(operation -> !alreadyThere.contains(operation.getId()))
                 .forEach(operation -> rows.add(new ProductionOrderScopeOperationResponse(
                         operation.getId(),
-                        operation.getOpName(),
+                        displayNameService.operationName(operation.getId(), operation.getOpName()),
                         true,
                         // The snapshot stays exactly what the catalogue said,
                         // NULL included: it is the record of what was there, and
@@ -856,7 +858,7 @@ public class ProductionOrderScopeRequestService {
                 item.getId(),
                 line.getId(),
                 line.getProduct().getId(),
-                line.getProduct().getProductName(),
+                displayNameService.productName(line.getProduct().getId(), line.getProduct().getProductName()),
                 line.getProductDescription(),
                 line.getQuantity(),
                 item.getNote());

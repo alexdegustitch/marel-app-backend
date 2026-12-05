@@ -69,5 +69,41 @@ public final class OperationFieldMapper implements EntityFieldMapper<Operation> 
     public List<String> getGlobalSearchFields(){
         return List.of("productName", "operationName", "catalogNumber");
     }
+
+    /**
+     * The grid shows the viewer's own display names — the operation's and its
+     * product's — so the typed text has to match them too: two EXISTS arms over
+     * the viewer's role's overrides.
+     */
+    @Override
+    public jakarta.persistence.criteria.Predicate globalSearchExtra(
+            Root<Operation> root,
+            jakarta.persistence.criteria.CriteriaQuery<?> query,
+            CriteriaBuilder cb,
+            String likePattern) {
+        String viewerRole = com.aleksandarparipovic.marel_app.display_name.ViewerRoles.currentOrEmpty();
+
+        jakarta.persistence.criteria.Subquery<Long> opSub = query.subquery(Long.class);
+        Root<com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride> opDno =
+                opSub.from(com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride.class);
+        opSub.select(opDno.get("id")).where(
+                cb.equal(opDno.get("entityType"),
+                        com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.OPERATION),
+                cb.equal(opDno.get("entityId"), root.get("id")),
+                cb.equal(opDno.get("roleName"), viewerRole),
+                cb.like(cb.lower(opDno.get("displayName")), likePattern));
+
+        jakarta.persistence.criteria.Subquery<Long> prodSub = query.subquery(Long.class);
+        Root<com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride> prodDno =
+                prodSub.from(com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride.class);
+        prodSub.select(prodDno.get("id")).where(
+                cb.equal(prodDno.get("entityType"),
+                        com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.PRODUCT),
+                cb.equal(prodDno.get("entityId"), root.get("product").get("id")),
+                cb.equal(prodDno.get("roleName"), viewerRole),
+                cb.like(cb.lower(prodDno.get("displayName")), likePattern));
+
+        return cb.or(cb.exists(opSub), cb.exists(prodSub));
+    }
 }
 

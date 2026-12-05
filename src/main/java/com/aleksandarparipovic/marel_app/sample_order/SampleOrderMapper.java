@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.sample_order;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.sample_order.dto.SampleOrderCardRow;
 import com.aleksandarparipovic.marel_app.sample_order.dto.SampleOrderDetailDto;
 import com.aleksandarparipovic.marel_app.sample_order.dto.SampleOrderLineItemDto;
@@ -9,12 +10,16 @@ import com.aleksandarparipovic.marel_app.sample_order.dto.SampleOrderOptionDto;
 import com.aleksandarparipovic.marel_app.sample_order_line_item.SampleOrderLineItem;
 import com.aleksandarparipovic.marel_app.sample_order_line_item_note.SampleOrderLineItemNote;
 import com.aleksandarparipovic.marel_app.sample_order_line_item_quantity.SampleOrderLineItemQuantity;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 @Component
+@RequiredArgsConstructor
 public class SampleOrderMapper {
+
+    private final DisplayNameService displayNameService;
 
     SampleOrderOptionDto toOptionDto(SampleOrder order) {
         return new SampleOrderOptionDto(order.getId(), order.getCode(), order.getName());
@@ -51,7 +56,7 @@ public class SampleOrderMapper {
         return new SampleOrderLineItemDto(
                 lineItem.getId(),
                 lineItem.getProduct().getId(),
-                lineItem.getProduct().getProductName(),
+                displayNameService.productName(lineItem.getProduct().getId(), lineItem.getProduct().getProductName()),
                 lineItem.getProduct().getProductCode(),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().getId(),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().displayLabel(),

@@ -12,6 +12,7 @@ import com.aleksandarparipovic.marel_app.product_manufacturing_time_operation.Pr
 import com.aleksandarparipovic.marel_app.product_manufacturing_time_operation.ProductManufacturingTimeOperationRepository;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time_operation.dto.ProductManufacturingTimeOperationDto;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.manufacturing_time_request.ManufacturingTimeRequest;
 import com.aleksandarparipovic.marel_app.manufacturing_time_request.ManufacturingTimeRequestRepository;
 import com.aleksandarparipovic.marel_app.manufacturing_time_request.ManufacturingTimeRequestStatus;
@@ -50,6 +51,7 @@ public class ProductManufacturingTimeService {
     private final ProductManufacturingTimeOperationRepository pmtoRepository;
     private final ManufacturingTimeRequestRepository requestRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantLineResolver productVariantLineResolver;
+    private final DisplayNameService displayNames;
 
     private static final ProductManufacturingTimeFieldMapper FIELD_MAPPER =
             new ProductManufacturingTimeFieldMapper();
@@ -256,19 +258,22 @@ public class ProductManufacturingTimeService {
     private Page<ProductManufacturingTimeDto> toDtoPage(Page<ProductManufacturingTime> page) {
         List<Long> ids = page.getContent().stream().map(ProductManufacturingTime::getId).toList();
         if (ids.isEmpty()) {
-            return page.map(e -> new ProductManufacturingTimeDto(e, List.of()));
+            return page.map(e -> new ProductManufacturingTimeDto(e, List.of(), displayNames));
         }
         Map<Long, List<ProductManufacturingTimeOperationDto>> operationsByRecord =
                 pmtoRepository.findByProductManufacturingTime_IdInAndActiveTrueOrderByIdAsc(ids)
                         .stream()
                         .collect(Collectors.groupingBy(
                                 op -> op.getProductManufacturingTime().getId(),
-                                Collectors.mapping(ProductManufacturingTimeOperationDto::new, Collectors.toList())));
+                                Collectors.mapping(
+                                        op -> new ProductManufacturingTimeOperationDto(op, displayNames),
+                                        Collectors.toList())));
         Set<Long> answering = repository.findAnsweringIdsAmong(ids);
         return page.map(e -> new ProductManufacturingTimeDto(
                 e,
                 operationsByRecord.getOrDefault(e.getId(), List.of()),
-                answering.contains(e.getId())));
+                answering.contains(e.getId()),
+                displayNames));
     }
 
     @Transactional(readOnly = true)
@@ -346,8 +351,8 @@ public class ProductManufacturingTimeService {
         List<ProductManufacturingTimeOperationDto> operations =
                 pmtoRepository.findByProductManufacturingTime_IdAndActiveTrue(entity.getId())
                         .stream()
-                        .map(ProductManufacturingTimeOperationDto::new)
+                        .map(op -> new ProductManufacturingTimeOperationDto(op, displayNames))
                         .toList();
-        return new ProductManufacturingTimeDto(entity, operations);
+        return new ProductManufacturingTimeDto(entity, operations, displayNames);
     }
 }

@@ -80,6 +80,7 @@ public class CommercialDashboardService {
     private final SampleOrderService sampleOrderService;
     private final OrderProgressService orderProgressService;
     private final com.aleksandarparipovic.marel_app.production_order_progress.OrderProgressQueryRepository orderProgressQueryRepository;
+    private final com.aleksandarparipovic.marel_app.display_name.DisplayNameService displayNames;
 
     @Transactional(readOnly = true)
     public CommercialDashboardResponse load(Long currentUserId) {
@@ -120,6 +121,7 @@ public class CommercialDashboardService {
                 orderProgressQueryRepository.findOutOfScopeWorkAcrossOpenOrders(userId, DRAWER_ROWS)
                         .stream()
                         .map(com.aleksandarparipovic.marel_app.dashboard.dto.OrderMismatchRow::from)
+                        .map(row -> row.withViewerNames(displayNames))
                         .toList());
     }
 

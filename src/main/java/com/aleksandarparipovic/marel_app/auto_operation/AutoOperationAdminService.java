@@ -5,6 +5,7 @@ import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.auto_operation.dto.AutoOperationAdminDto;
 import com.aleksandarparipovic.marel_app.auto_operation.dto.UpsertAutoOperationRequest;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.shift.Shift;
@@ -40,11 +41,12 @@ public class AutoOperationAdminService {
     private final ShiftRepository shiftRepository;
     private final CurrentUserService currentUserService;
     private final PasswordConfirmationService passwordConfirmation;
+    private final DisplayNameService displayNames;
 
     @Transactional(readOnly = true)
     public List<AutoOperationAdminDto> listAll() {
         return repository.findDefaults().stream()
-                .map(AutoOperationAdminDto::from)
+                .map(this::toDto)
                 .toList();
     }
 
@@ -69,7 +71,7 @@ public class AutoOperationAdminService {
 
         log.info("Auto-operation default created: {} in shift {} ({})",
                 operation.getOpName(), shift != null ? shift.getShiftCode() : "ALL", spec.coverage());
-        return AutoOperationAdminDto.from(saved);
+        return toDto(saved);
     }
 
     @Transactional
@@ -94,7 +96,13 @@ public class AutoOperationAdminService {
         row.setStartTime(spec.startTime());
         row.setEndTime(spec.endTime());
         row.setNote(trimmed(request.getNote()));
-        return AutoOperationAdminDto.from(repository.saveAndFlush(row));
+        return toDto(repository.saveAndFlush(row));
+    }
+
+    // The operation's name travels to the screen, so the viewer's role name applies.
+    private AutoOperationAdminDto toDto(EmployeeAutoOperation row) {
+        AutoOperationAdminDto dto = AutoOperationAdminDto.from(row);
+        return dto.withOperationName(displayNames.operationName(dto.operationId(), dto.operationName()));
     }
 
     /** Archive, signed with the caller's re-typed password. */

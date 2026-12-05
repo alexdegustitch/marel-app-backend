@@ -1,11 +1,15 @@
 package com.aleksandarparipovic.marel_app.production_order_progress;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationOutputRow;
+import com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationProgress;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationRef;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationRefRow;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationRequirementRow;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.OrderProgress;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.OrderProgressSummary;
+import com.aleksandarparipovic.marel_app.production_order_progress.dto.OutOfScopeWork;
+import com.aleksandarparipovic.marel_app.production_order_progress.dto.ProductProgress;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.ScopeRequirementRow;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.UnscopedLineCountRow;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +48,7 @@ public class OrderProgressService {
     private final OrderProgressQueryRepository repository;
     private final com.aleksandarparipovic.marel_app.production_order.repository.ProductionOrderRepository orderRepository;
     private final ClosedOrderProgressStore snapshotStore;
+    private final DisplayNameService displayNameService;
 
     /** One order, fully broken down. Never null: an unknown order has no scope. */
     @Transactional(readOnly = true)
@@ -108,9 +113,78 @@ public class OrderProgressService {
         Map<Long, OrderProgress> result = new LinkedHashMap<>();
         for (Long id : ids) {
             OrderProgress progress = fromSnapshots.get(id);
-            result.put(id, progress != null ? progress : computed.get(id));
+            // Renamed HERE, at the door: the snapshot written above and the one
+            // read back both keep the standard names, and only what is served
+            // carries the viewer's own.
+            result.put(id, withViewerNames(progress != null ? progress : computed.get(id)));
         }
         return result;
+    }
+
+    /** The same progress, with the names the viewer's role keeps for itself. */
+    private OrderProgress withViewerNames(OrderProgress progress) {
+        if (progress == null || (progress.products().isEmpty() && progress.outOfScope().isEmpty())) {
+            return progress;
+        }
+        List<ProductProgress> products = progress.products().stream()
+                .map(this::withViewerNames)
+                .toList();
+        List<OutOfScopeWork> outOfScope = progress.outOfScope().stream()
+                .map(stray -> new OutOfScopeWork(
+                        stray.operationId(),
+                        displayNameService.operationName(stray.operationId(), stray.operationName()),
+                        stray.productId(),
+                        displayNameService.productName(stray.productId(), stray.productName()),
+                        stray.donePieces()))
+                .toList();
+        return new OrderProgress(
+                progress.orderId(),
+                progress.scopeDefined(),
+                progress.linesWithScope(),
+                progress.linesWithoutScope(),
+                progress.requiredPieces(),
+                progress.donePieces(),
+                progress.recordedPieces(),
+                progress.scrapPieces(),
+                progress.percent(),
+                products,
+                outOfScope);
+    }
+
+    private ProductProgress withViewerNames(ProductProgress product) {
+        // A grouped row shows the GROUP's name over a representative member's
+        // id; an override kept for that member must not rename the group.
+        Map<Long, String> renamed = new LinkedHashMap<>();
+        List<OperationProgress> operations = product.operations().stream()
+                .map(operation -> {
+                    String name = operation.operationGroupId() != null
+                            ? operation.operationName()
+                            : displayNameService.operationName(operation.operationId(), operation.operationName());
+                    renamed.put(operation.operationId(), name);
+                    return new OperationProgress(
+                            operation.operationId(),
+                            name,
+                            operation.operationGroupId(),
+                            operation.operationGroupName(),
+                            operation.unitsPerProduct(),
+                            operation.requiredPieces(),
+                            operation.donePieces(),
+                            operation.scrapPieces());
+                })
+                .toList();
+        return new ProductProgress(
+                product.productId(),
+                displayNameService.productName(product.productId(), product.productName()),
+                product.lineItemIds(),
+                product.requiredProducts(),
+                product.wholeProductsDone(),
+                product.wholeProductsDoneMax(),
+                product.percent(),
+                product.percentMax(),
+                product.bottleneckOperationId(),
+                renamed.getOrDefault(product.bottleneckOperationId(), product.bottleneckOperationName()),
+                operations,
+                product.lines());
     }
 
     private Map<Long, OrderProgress> compute(Set<Long> ids) {

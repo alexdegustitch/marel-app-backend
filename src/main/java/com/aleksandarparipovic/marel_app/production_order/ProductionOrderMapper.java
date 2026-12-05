@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.production_order;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.production_order.dto.ProductionOrderCardRow;
 import com.aleksandarparipovic.marel_app.production_order.dto.ProductionOrderDeadlineDto;
 import com.aleksandarparipovic.marel_app.production_order.dto.ProductionOrderDetailDto;
@@ -11,13 +12,17 @@ import com.aleksandarparipovic.marel_app.production_order_deadline.ProductionOrd
 import com.aleksandarparipovic.marel_app.production_order_line_item.ProductionOrderLineItem;
 import com.aleksandarparipovic.marel_app.production_order_line_item_note.ProductionOrderLineItemNote;
 import com.aleksandarparipovic.marel_app.production_order_line_item_quantity.ProductionOrderLineItemQuantity;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.util.List;
 
 @Component
+@RequiredArgsConstructor
 public class ProductionOrderMapper {
+
+    private final DisplayNameService displayNameService;
 
     ProductionOrderOptionDto toOptionDto(ProductionOrder productionOrder){
         return new ProductionOrderOptionDto(productionOrder.getId(), productionOrder.getCode(), productionOrder.getName());
@@ -62,7 +67,7 @@ public class ProductionOrderMapper {
         return new ProductionOrderLineItemDto(
                 lineItem.getId(),
                 lineItem.getProduct().getId(),
-                lineItem.getProduct().getProductName(),
+                displayNameService.productName(lineItem.getProduct().getId(), lineItem.getProduct().getProductName()),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().getId(),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().displayLabel(),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().attributesLabel(),
@@ -86,7 +91,7 @@ public class ProductionOrderMapper {
      * variants, which cannot happen through the substitute flow but can
      * through old data — the product name.
      */
-    private static String substitutedFromLabel(ProductionOrderLineItem original) {
+    private String substitutedFromLabel(ProductionOrderLineItem original) {
         if (original == null) {
             return null;
         }
@@ -94,7 +99,8 @@ public class ProductionOrderMapper {
             String attributes = original.getProductVariant().attributesLabel();
             return attributes != null ? attributes : original.getProductVariant().displayLabel();
         }
-        return original.getProduct() == null ? null : original.getProduct().getProductName();
+        return original.getProduct() == null ? null
+                : displayNameService.productName(original.getProduct().getId(), original.getProduct().getProductName());
     }
 
     public ProductionOrderCardRow toCardRow(

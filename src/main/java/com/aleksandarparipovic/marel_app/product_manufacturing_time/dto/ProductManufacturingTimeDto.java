@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.product_manufacturing_time.dto;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time.ProductManufacturingTime;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time_operation.dto.ProductManufacturingTimeOperationDto;
 import lombok.Getter;
@@ -47,21 +48,25 @@ public class ProductManufacturingTimeDto {
 
     private final List<ProductManufacturingTimeOperationDto> operations;
 
-    public ProductManufacturingTimeDto(ProductManufacturingTime e, List<ProductManufacturingTimeOperationDto> operations) {
-        this(e, operations, false);
+    public ProductManufacturingTimeDto(ProductManufacturingTime e, List<ProductManufacturingTimeOperationDto> operations,
+                                       DisplayNameService displayNames) {
+        this(e, operations, false, displayNames);
     }
 
     public ProductManufacturingTimeDto(
             ProductManufacturingTime e,
             List<ProductManufacturingTimeOperationDto> operations,
-            boolean answersRequests
+            boolean answersRequests,
+            DisplayNameService displayNames
     ) {
         this.id = e.getId();
         this.title = e.getTitle();
         this.note = e.getNote();
         this.userId = e.getUser().getId();
         this.productId = e.getProduct().getId();
-        this.productName = e.getProductName();
+        // The stored column keeps the snapshot's standard name; the viewer's
+        // role name is applied only here, on the way to the screen.
+        this.productName = displayNames.productName(productId, e.getProductName());
         this.productVariantId = e.getProductVariant() == null ? null : e.getProductVariant().getId();
         this.productVariantLabel = e.getProductVariant() == null ? null : e.getProductVariant().displayLabel();
         this.dateOfIssue = e.getDateOfIssue();

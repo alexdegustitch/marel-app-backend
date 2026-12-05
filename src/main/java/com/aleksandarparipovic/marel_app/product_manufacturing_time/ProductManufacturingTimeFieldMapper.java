@@ -51,4 +51,28 @@ public final class ProductManufacturingTimeFieldMapper
     public List<String> getGlobalSearchFields() {
         return List.of("title", "productName");
     }
+
+    /**
+     * The list shows the viewer's own display name over the denormalised one,
+     * so the typed text has to match it too: one EXISTS arm over the viewer's
+     * role's overrides, correlated on the record's product.
+     */
+    @Override
+    public jakarta.persistence.criteria.Predicate globalSearchExtra(
+            Root<ProductManufacturingTime> root,
+            jakarta.persistence.criteria.CriteriaQuery<?> query,
+            CriteriaBuilder cb,
+            String likePattern) {
+        jakarta.persistence.criteria.Subquery<Long> sub = query.subquery(Long.class);
+        Root<com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride> dno =
+                sub.from(com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride.class);
+        sub.select(dno.get("id")).where(
+                cb.equal(dno.get("entityType"),
+                        com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.PRODUCT),
+                cb.equal(dno.get("entityId"), root.get("product").get("id")),
+                cb.equal(dno.get("roleName"),
+                        com.aleksandarparipovic.marel_app.display_name.ViewerRoles.currentOrEmpty()),
+                cb.like(cb.lower(dno.get("displayName")), likePattern));
+        return cb.exists(sub);
+    }
 }

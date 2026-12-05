@@ -62,6 +62,7 @@ public class OperationRepositoryImpl implements OperationRepositoryCustom {
                     productJoin(joinManager, cb).get("id"),
                     root.get("opName"),
                     productJoin(joinManager, cb).get("productName"),
+                    productJoin(joinManager, cb).get("subtype"),
                     root.get("minNorm"),
                     root.get("maxNorm"),
                     root.get("unitsPerProduct"),

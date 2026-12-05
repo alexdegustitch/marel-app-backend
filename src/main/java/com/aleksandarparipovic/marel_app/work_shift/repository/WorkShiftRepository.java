@@ -284,6 +284,8 @@ public interface WorkShiftRepository extends JpaRepository<WorkShift, Long>, Jpa
      *
      * <p>Dates are optional here (CAST keeps the null typed for Postgres), so
      * one query serves "search the month" and "search the picked period" alike.
+     * The viewer's role may call a product or operation by its own name, and the
+     * karton prints that name — so it must match here too (:viewerRole).
      */
     @Query(value = """
     SELECT ws.id
@@ -303,10 +305,15 @@ public interface WorkShiftRepository extends JpaRepository<WorkShift, Long>, Jpa
             AND wl.is_active = true
             AND (o.op_name ILIKE :pattern
               OR p.product_name ILIKE :pattern
-              OR p.display_name ILIKE :pattern
               OR p.catalog_number ILIKE :pattern
               OR po.code ILIKE :pattern
-              OR po.name ILIKE :pattern)
+              OR po.name ILIKE :pattern
+              OR EXISTS (SELECT 1 FROM display_name_overrides dno
+                         WHERE dno.entity_type = 'PRODUCT' AND dno.entity_id = p.id
+                           AND dno.role_name = :viewerRole AND dno.display_name ILIKE :pattern)
+              OR EXISTS (SELECT 1 FROM display_name_overrides dno
+                         WHERE dno.entity_type = 'OPERATION' AND dno.entity_id = o.id
+                           AND dno.role_name = :viewerRole AND dno.display_name ILIKE :pattern))
       )
     ORDER BY ws.start_at DESC
     """, nativeQuery = true)
@@ -314,7 +321,8 @@ public interface WorkShiftRepository extends JpaRepository<WorkShift, Long>, Jpa
             @Param("employeeRecordId") Long employeeRecordId,
             @Param("fromDate") LocalDate fromDate,
             @Param("toDate") LocalDate toDate,
-            @Param("pattern") String pattern
+            @Param("pattern") String pattern,
+            @Param("viewerRole") String viewerRole
     );
 
     /**

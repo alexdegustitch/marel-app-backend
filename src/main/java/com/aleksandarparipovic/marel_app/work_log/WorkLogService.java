@@ -42,7 +42,9 @@ public class WorkLogService {
     private final ShiftAbsenceSync shiftAbsenceSync;
 
     public List<WorkLogDto> fetchAllActiveLogsForShift(Long shiftId) {
-        return repository.getAllActiveLogsForShift(shiftId);
+        return repository.getAllActiveLogsForShift(shiftId).stream()
+                .map(workLogMapper::withViewerNames)
+                .toList();
     }
 
     @Transactional

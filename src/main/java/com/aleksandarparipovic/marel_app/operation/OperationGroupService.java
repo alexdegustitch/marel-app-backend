@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.operation;
 
 import com.aleksandarparipovic.marel_app.common.ConflictException;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationGroupDtos.*;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationGroupRepository;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
@@ -35,6 +36,7 @@ public class OperationGroupService {
     private final OperationGroupRepository groups;
     private final OperationRepository operations;
     private final ProductRepository products;
+    private final DisplayNameService displayNames;
 
     @Transactional(readOnly = true)
     public List<OperationGroupDto> listForProduct(Long productId) {
@@ -247,7 +249,7 @@ public class OperationGroupService {
                 .sorted(Comparator.comparing(Operation::getId))
                 .map(m -> OperationGroupMemberDto.builder()
                         .operationId(m.getId())
-                        .operationName(m.getOpName())
+                        .operationName(displayNames.operationName(m.getId(), m.getOpName()))
                         .minNorm(m.getMinNorm())
                         .maxNorm(m.getMaxNorm())
                         .unitsPerProduct(m.getUnitsPerProduct())

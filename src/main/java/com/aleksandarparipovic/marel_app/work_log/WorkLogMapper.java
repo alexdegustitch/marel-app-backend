@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.work_log;
 
 import com.aleksandarparipovic.marel_app.common.jpa.EntityReferenceProvider;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.product.ProductMapper;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrder;
@@ -13,6 +14,8 @@ import com.aleksandarparipovic.marel_app.work_code.WorkCodeCategory;
 import com.aleksandarparipovic.marel_app.work_log.dto.WorkLogDto;
 import com.aleksandarparipovic.marel_app.work_log.dto.WorkLogDtoImpl;
 import com.aleksandarparipovic.marel_app.work_log.dto.WorkLogFormDto;
+import com.aleksandarparipovic.marel_app.work_log.dto.WorkLogPreviewDto;
+import com.aleksandarparipovic.marel_app.work_log.dto.WorkLogPreviewDtoImpl;
 import com.aleksandarparipovic.marel_app.work_log.validation.WorkLogValidator;
 import com.aleksandarparipovic.marel_app.work_shift.WorkShift;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +43,7 @@ public class WorkLogMapper {
     private final WorkLogCompensationSnapshot compensationSnapshot;
     private final CurrentUserService currentUserService;
     private final ProductMapper productMapper;
+    private final DisplayNameService displayNameService;
 
     public WorkLogDto toDto(WorkLog workLog) {
         Operation operation = workLog.getOperation();
@@ -56,11 +60,12 @@ public class WorkLogMapper {
             productName = productMapper.effectiveDisplayName(operation.getProduct());
         }
 
+        Long operationId = operation == null ? null : operation.getId();
         return new WorkLogDtoImpl(
                 workLog.getId(),
                 workLog.getWorkShift() == null ? null : workLog.getWorkShift().getId(),
-                operation == null ? null : operation.getId(),
-                operation == null ? null : operation.getOpName(),
+                operationId,
+                displayNameService.operationName(operationId, operation == null ? null : operation.getOpName()),
                 operation == null ? null : operation.getMinNorm(),
                 productionOrder == null ? null : productionOrder.getId(),
                 productionOrder == null ? null : productionOrder.getName(),
@@ -90,6 +95,67 @@ public class WorkLogMapper {
 
     private Instant toInstant(java.time.OffsetDateTime value) {
         return value == null ? null : value.toInstant();
+    }
+
+    /**
+     * A projection row with the names the viewer's role keeps. The native rows
+     * are interface projections, so the swap is a copy rather than a setter;
+     * rows with nothing to rename are returned as they came.
+     */
+    public WorkLogDto withViewerNames(WorkLogDto row) {
+        String operationName = displayNameService.operationName(row.getOperationId(), row.getOperationName());
+        String productName = displayNameService.productName(row.getProductId(), row.getProductName());
+        if (java.util.Objects.equals(operationName, row.getOperationName())
+                && java.util.Objects.equals(productName, row.getProductName())) {
+            return row;
+        }
+        return new WorkLogDtoImpl(
+                row.getId(),
+                row.getShiftId(),
+                row.getOperationId(),
+                operationName,
+                row.getMinNorm(),
+                row.getProductionOrderId(),
+                row.getProductionOrderName(),
+                row.getProductionOrderCode(),
+                row.getProductId(),
+                productName,
+                row.getPerformanceRate(),
+                row.getApprovedPerformanceRate(),
+                row.getStartAt(),
+                row.getEndAt(),
+                row.getDurationMin(),
+                row.getQuantity(),
+                row.getScrap(),
+                row.getNote(),
+                row.getHourlyOutput(),
+                row.getWorkCodeCategoryId(),
+                row.getWorkCodeCategoryNo(),
+                row.getEffectiveWorkCodeCategoryId(),
+                row.getEffectiveWorkCodeCategoryNo(),
+                row.getIsActive(),
+                row.getNormMultiplierSnapshot(),
+                row.getNormMultiplierManual(),
+                row.getAllowsParallelWork(),
+                row.getPerformanceRateManual()
+        );
+    }
+
+    /** The preview counterpart of {@link #withViewerNames(WorkLogDto)}. */
+    public WorkLogPreviewDto withViewerNames(WorkLogPreviewDto row) {
+        String operationName = displayNameService.operationName(row.getOperationId(), row.getOperationName());
+        if (java.util.Objects.equals(operationName, row.getOperationName())) {
+            return row;
+        }
+        return new WorkLogPreviewDtoImpl(
+                row.getId(),
+                row.getShiftId(),
+                row.getOperationId(),
+                operationName,
+                row.getStartAt(),
+                row.getEndAt(),
+                row.getDurationMin()
+        );
     }
 
     /**

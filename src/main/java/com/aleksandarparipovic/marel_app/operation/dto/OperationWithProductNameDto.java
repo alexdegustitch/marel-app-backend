@@ -10,6 +10,12 @@ import java.time.LocalDate;
 public class OperationWithProductNameDto {
     private Long id;
     private String operationName;
+    /**
+     * The operation's own (viewer-independent) name. operationName above carries
+     * the viewer's display name; the rename title MUST prefill from this field.
+     * Filled by the service after the projection runs.
+     */
+    private String standardName;
     private Integer minNorm;
     private Integer maxNorm;
     private Boolean normRequired;
@@ -17,7 +23,13 @@ public class OperationWithProductNameDto {
     private Integer unitsPerProduct;
     private Long productId;
     private String productName;
-    /** The product's display name, when it carries one — what its own page titles itself. */
+    /** The product's subtype, carried so the service can compose the standard shown name. */
+    private String productSubtype;
+    /**
+     * What the product's own page titles itself for this viewer: the role's
+     * display name when one is kept, else productName [+ " " + subtype].
+     * Filled by the service, not the projection (V86 dropped the global override).
+     */
     private String productDisplayName;
     /** The product's catalogue number ("kataloški broj"); null when it carries none. */
     private String catalogNumber;
@@ -63,7 +75,7 @@ public class OperationWithProductNameDto {
             Integer unitsPerProduct,
             Long productId,
             String productName,
-            String productDisplayName,
+            String productSubtype,
             String catalogNumber,
             Long workCodeCategoryId,
             Boolean normTemporary,
@@ -80,7 +92,7 @@ public class OperationWithProductNameDto {
         this.unitsPerProduct = unitsPerProduct;
         this.productId = productId;
         this.productName = productName;
-        this.productDisplayName = productDisplayName;
+        this.productSubtype = productSubtype;
         this.catalogNumber = catalogNumber;
         this.workCodeCategoryId = workCodeCategoryId;
         this.normTemporary = normTemporary;

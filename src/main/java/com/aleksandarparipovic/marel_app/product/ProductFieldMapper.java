@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.product;
 
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType;
+import com.aleksandarparipovic.marel_app.display_name.DisplayNameOverride;
+import com.aleksandarparipovic.marel_app.display_name.ViewerRoles;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.search.EntityFieldMapper;
 import com.aleksandarparipovic.marel_app.search.JoinManager;
@@ -87,5 +90,25 @@ public final class ProductFieldMapper implements EntityFieldMapper<Product> {
         // subtype), catalogue number, description and operation name. Deliberately
         // NOT productCode ("šifra") — it is a legacy field the business no longer uses.
         return List.of("productName", "typeCode", "subtype", "catalogNumber", "description", "operationName");
+    }
+
+    /**
+     * The grid shows the viewer's own display names, so what they type has to
+     * match them too: one EXISTS arm over the viewer's role's overrides.
+     */
+    @Override
+    public jakarta.persistence.criteria.Predicate globalSearchExtra(
+            Root<Product> root,
+            jakarta.persistence.criteria.CriteriaQuery<?> query,
+            CriteriaBuilder cb,
+            String likePattern) {
+        jakarta.persistence.criteria.Subquery<Long> sub = query.subquery(Long.class);
+        Root<DisplayNameOverride> dno = sub.from(DisplayNameOverride.class);
+        sub.select(dno.get("id")).where(
+                cb.equal(dno.get("entityType"), DisplayNameEntityType.PRODUCT),
+                cb.equal(dno.get("entityId"), root.get("id")),
+                cb.equal(dno.get("roleName"), ViewerRoles.currentOrEmpty()),
+                cb.like(cb.lower(dno.get("displayName")), likePattern));
+        return cb.exists(sub);
     }
 }
