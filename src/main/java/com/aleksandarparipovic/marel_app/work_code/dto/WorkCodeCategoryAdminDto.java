@@ -13,8 +13,13 @@ import java.time.LocalDate;
  * @param hasNightShiftBonusPair the same for {@code NIGHT_SHIFT_BONUS} and the
  *                              "3" pair.
  * @param derivedFromCategoryId when this row IS such a pair: the base version it
- *                              mirrors. A derived row is edited through its
+ *                              belongs to. A derived row is edited through its
  *                              base, never directly.
+ * @param weekendPairNo         the open weekend pair's code (JB), or null.
+ * @param weekendPairMultiplier that pair's OWN coefficient — the bonus.
+ * @param nightPairNo           the open night pair's code (for J it is D, not
+ *                              "J3" — seeded pairs keep their Excel codes).
+ * @param nightPairMultiplier   that pair's own coefficient.
  * @param current               whether this version governs today.
  * @param editable              whether the edit form may open this row: the
  *                              open-ended version of a chain that is not a
@@ -47,6 +52,10 @@ public record WorkCodeCategoryAdminDto(
         Long derivedFromCategoryId,
         String derivedFromCategoryNo,
         boolean current,
-        boolean editable
+        boolean editable,
+        String weekendPairNo,
+        Double weekendPairMultiplier,
+        String nightPairNo,
+        Double nightPairMultiplier
 ) {
 }

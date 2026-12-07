@@ -22,6 +22,11 @@ import java.util.List;
  *                          for an open scheme; a closed scheme always gets its
  *                          decision written, so the data can tell a decision
  *                          from an oversight.
+ * @param weekendPairMultiplier the weekend pair's OWN coefficient (JB 1.1 next
+ *                          to J 1.0) — the higher coefficient IS the bonus.
+ *                          Required when the pair is created; {@code null} on
+ *                          an existing pair keeps its coefficient.
+ * @param nightPairMultiplier the same for the night ("III smena") pair.
  */
 public record UpsertWorkCodeCategoryRequest(
         String categoryNo,
@@ -48,7 +53,9 @@ public record UpsertWorkCodeCategoryRequest(
          */
         String color,
         String pattern,
-        List<SchemeRuleInput> schemeRules
+        List<SchemeRuleInput> schemeRules,
+        Double weekendPairMultiplier,
+        Double nightPairMultiplier
 ) {
 
     /**

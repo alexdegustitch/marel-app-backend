@@ -43,13 +43,21 @@ import java.util.Set;
  * work date. Submitting the SAME "važi od" as the current version corrects that
  * version in place instead — a fix, not a change of policy.
  *
- * <p><strong>The bonus pairs are maintained, never edited.</strong> The
+ * <p><strong>The bonus pairs are edited through their base.</strong> The
  * "vikend" checkbox stands for a derived category (code + "B",
  * name + " bonus") plus a {@code WEEKEND_BONUS} mapping; the "treća smena"
  * checkbox for code + "3", name + " noćna smena" and
- * {@code NIGHT_SHIFT_BONUS}. A pair mirrors its base — same values, same
- * scheme rules — and follows every re-version; switching a checkbox off closes
- * the pair and its mapping rather than deleting either.
+ * {@code NIGHT_SHIFT_BONUS}. Recalc moves qualifying work onto the pair and
+ * pays it at the PAIR's coefficient, so that coefficient IS the bonus
+ * (J 1.0 → JB 1.1, J → D 1.2 → DB 1.3, G 1.1 → GB 1.2). A pair therefore keeps
+ * its own coefficient, name and note — given on the base's form — and shares
+ * only the base's flags, appearance and scheme rules. A changed pair
+ * coefficient with a later "važi od" re-versions the pair, like any other
+ * calculation value. Switching a checkbox off closes the pair and its mapping
+ * rather than deleting either.
+ *
+ * <p>Until 2026-12-07 a pair was a full copy of its base, so saving J wrote
+ * JB = 1.0 and D = 1.0 and renamed D — the bonus silently disappeared.
  *
  * <p><strong>Scheme rules follow the doc's own discipline</strong>
  * (compensation-schemes-and-category-localization.md): an in-force rule is
@@ -153,9 +161,13 @@ public class WorkCodeCategoryAdminService {
         requireCodeFree(form.categoryNo());
         if (form.weekendPair()) {
             requireCodeFree(form.categoryNo() + WEEKEND_CODE_SUFFIX);
+            requirePairMultiplier(form.weekendPairMultiplier(), MAPPING_WEEKEND,
+                    form.categoryNo() + WEEKEND_CODE_SUFFIX);
         }
         if (form.nightPair()) {
             requireCodeFree(form.categoryNo() + NIGHT_CODE_SUFFIX);
+            requirePairMultiplier(form.nightPairMultiplier(), MAPPING_NIGHT,
+                    form.categoryNo() + NIGHT_CODE_SUFFIX);
         }
 
         int displayOrder = nextDisplayOrder();
@@ -167,10 +179,12 @@ public class WorkCodeCategoryAdminService {
         insertRules(base, decisions, form.validFrom());
 
         if (form.weekendPair()) {
-            createPair(base, WEEKEND_CODE_SUFFIX, WEEKEND_NAME_SUFFIX, MAPPING_WEEKEND, form.validFrom(), decisions);
+            createPair(base, WEEKEND_CODE_SUFFIX, WEEKEND_NAME_SUFFIX, MAPPING_WEEKEND, form.validFrom(), decisions,
+                    form.weekendPairMultiplier());
         }
         if (form.nightPair()) {
-            createPair(base, NIGHT_CODE_SUFFIX, NIGHT_NAME_SUFFIX, MAPPING_NIGHT, form.validFrom(), decisions);
+            createPair(base, NIGHT_CODE_SUFFIX, NIGHT_NAME_SUFFIX, MAPPING_NIGHT, form.validFrom(), decisions,
+                    form.nightPairMultiplier());
         }
         return detail(base.getId());
     }
@@ -247,9 +261,9 @@ public class WorkCodeCategoryAdminService {
         reconcileRules(current, decisions, effective);
 
         syncPair(current, weekendMapping, form.weekendPair(),
-                WEEKEND_CODE_SUFFIX, WEEKEND_NAME_SUFFIX, MAPPING_WEEKEND, effective, decisions);
+                WEEKEND_CODE_SUFFIX, WEEKEND_NAME_SUFFIX, MAPPING_WEEKEND, effective, decisions, form.weekendPairMultiplier());
         syncPair(current, nightMapping, form.nightPair(),
-                NIGHT_CODE_SUFFIX, NIGHT_NAME_SUFFIX, MAPPING_NIGHT, effective, decisions);
+                NIGHT_CODE_SUFFIX, NIGHT_NAME_SUFFIX, MAPPING_NIGHT, effective, decisions, form.nightPairMultiplier());
 
         return detail(current.getId());
     }
@@ -286,9 +300,9 @@ public class WorkCodeCategoryAdminService {
         repointRulesTargeting(current, next, effective);
 
         reversionPair(current, next, weekendMapping, form.weekendPair(),
-                WEEKEND_CODE_SUFFIX, WEEKEND_NAME_SUFFIX, MAPPING_WEEKEND, effective, decisions);
+                WEEKEND_CODE_SUFFIX, WEEKEND_NAME_SUFFIX, MAPPING_WEEKEND, effective, decisions, form.weekendPairMultiplier());
         reversionPair(current, next, nightMapping, form.nightPair(),
-                NIGHT_CODE_SUFFIX, NIGHT_NAME_SUFFIX, MAPPING_NIGHT, effective, decisions);
+                NIGHT_CODE_SUFFIX, NIGHT_NAME_SUFFIX, MAPPING_NIGHT, effective, decisions, form.nightPairMultiplier());
 
         return detail(next.getId());
     }
@@ -332,11 +346,13 @@ public class WorkCodeCategoryAdminService {
                                                String nameSuffix,
                                                String mappingType,
                                                LocalDate validFrom,
-                                               List<RuleDecision> decisions) {
+                                               List<RuleDecision> decisions,
+                                               Double pairMultiplier) {
         String pairCode = base.getCategoryNo() + codeSuffix;
         requireCodeFree(pairCode);
+        requirePairMultiplier(pairMultiplier, mappingType, pairCode);
 
-        Normalized mirror = Normalized.mirroring(base, validFrom);
+        Normalized mirror = Normalized.mirroring(base, validFrom, pairMultiplier, base.getNote());
         WorkCodeCategory pair = buildCategory(mirror, pairCode, base.getCategoryName() + nameSuffix,
                 validFrom, base.getDisplayOrder());
         carryUnformedFields(base, pair);
@@ -352,37 +368,59 @@ public class WorkCodeCategoryAdminService {
                 .build());
     }
 
-    /** In-place path: toggle a pair on or off, or keep an existing one mirrored. */
-    private WorkCodeCategoryMapping syncPair(WorkCodeCategory base,
-                                             WorkCodeCategoryMapping mapping,
-                                             boolean wanted,
-                                             String codeSuffix,
-                                             String nameSuffix,
-                                             String mappingType,
-                                             LocalDate effective,
-                                             List<RuleDecision> decisions) {
+    /**
+     * In-place path of the base: toggle a pair on or off, or keep an existing
+     * one in step — the base's flags, the pair's own (possibly new)
+     * coefficient. A pair whose values change with a "važi od" after the
+     * pair's own start is re-versioned, so a recalculated older month keeps
+     * the coefficient it was worked under; on or before that start it is a
+     * correction in place.
+     */
+    private void syncPair(WorkCodeCategory base,
+                          WorkCodeCategoryMapping mapping,
+                          boolean wanted,
+                          String codeSuffix,
+                          String nameSuffix,
+                          String mappingType,
+                          LocalDate effective,
+                          List<RuleDecision> decisions,
+                          Double pairMultiplier) {
         if (wanted && mapping == null) {
-            return createPair(base, codeSuffix, nameSuffix, mappingType, effective, decisions);
+            createPair(base, codeSuffix, nameSuffix, mappingType, effective, decisions, pairMultiplier);
+            return;
         }
         if (!wanted && mapping != null) {
             closePair(mapping, effective);
-            return null;
+            return;
         }
-        if (wanted) {
-            WorkCodeCategory pair = mapping.getTargetCategory();
-            applyValues(pair, Normalized.mirroring(base, pair.getValidFrom()));
-            pair.setCategoryName(base.getCategoryName() + nameSuffix);
-            pair.setNote(base.getNote());
-            // Cosmetic, mirrored like name/note so a pair reads as its base.
-            pair.setColor(base.getColor());
-            pair.setPattern(normalizePattern(base.getPattern()));
-            categoryRepository.saveAndFlush(pair);
-            reconcileRules(pair, decisions, effective);
+        if (!wanted) {
+            return;
         }
-        return mapping;
+
+        WorkCodeCategory pair = mapping.getTargetCategory();
+        Double multiplier = pairMultiplier != null ? pairMultiplier : pair.getNormMultiplier();
+        Normalized values = Normalized.mirroring(base, pair.getValidFrom(), multiplier, pair.getNote());
+
+        if (versionedValuesDiffer(pair, values) && effective.isAfter(pair.getValidFrom())) {
+            reversionPair(base, base, mapping, true, codeSuffix, nameSuffix, mappingType,
+                    effective, decisions, multiplier);
+            return;
+        }
+
+        applyValues(pair, values);
+        // Cosmetic, shared so a category and its pair read as one colour. The
+        // pair's own name and note stay its own.
+        pair.setColor(base.getColor());
+        pair.setPattern(normalizePattern(base.getPattern()));
+        categoryRepository.saveAndFlush(pair);
+        reconcileRules(pair, decisions, effective);
     }
 
-    /** New-version path: carry a pair (or its absence) over to the new base row. */
+    /**
+     * New-version path: carry a pair (or its absence) over to a new base row —
+     * or, with {@code oldBase == newBase}, re-version the pair alone. The pair
+     * keeps its name and note; its coefficient is the given one, else its own.
+     */
     private void reversionPair(WorkCodeCategory oldBase,
                                WorkCodeCategory newBase,
                                WorkCodeCategoryMapping mapping,
@@ -391,10 +429,11 @@ public class WorkCodeCategoryAdminService {
                                String nameSuffix,
                                String mappingType,
                                LocalDate effective,
-                               List<RuleDecision> decisions) {
+                               List<RuleDecision> decisions,
+                               Double pairMultiplier) {
         if (mapping == null) {
             if (wanted) {
-                createPair(newBase, codeSuffix, nameSuffix, mappingType, effective, decisions);
+                createPair(newBase, codeSuffix, nameSuffix, mappingType, effective, decisions, pairMultiplier);
             }
             return;
         }
@@ -404,12 +443,13 @@ public class WorkCodeCategoryAdminService {
         }
 
         WorkCodeCategory oldPair = mapping.getTargetCategory();
+        Double multiplier = pairMultiplier != null ? pairMultiplier : oldPair.getNormMultiplier();
         closeVersion(oldPair, effective);
         closeMapping(mapping, effective);
 
-        Normalized mirror = Normalized.mirroring(newBase, effective);
+        Normalized mirror = Normalized.mirroring(newBase, effective, multiplier, oldPair.getNote());
         WorkCodeCategory newPair = buildCategory(mirror, oldPair.getCategoryNo(),
-                newBase.getCategoryName() + nameSuffix, effective, newBase.getDisplayOrder());
+                oldPair.getCategoryName(), effective, newBase.getDisplayOrder());
         carryUnformedFields(oldPair, newPair);
         newPair = categoryRepository.saveAndFlush(newPair);
         copyTranslations(oldPair, newPair);
@@ -670,16 +710,22 @@ public class WorkCodeCategoryAdminService {
                               boolean nightPair,
                               String color,
                               String pattern,
-                              List<UpsertWorkCodeCategoryRequest.SchemeRuleInput> schemeRules) {
+                              List<UpsertWorkCodeCategoryRequest.SchemeRuleInput> schemeRules,
+                              Double weekendPairMultiplier,
+                              Double nightPairMultiplier) {
 
-        /** A pair's values: its base's, dated its own way. Code and name differ. */
-        static Normalized mirroring(WorkCodeCategory base, LocalDate validFrom) {
+        /**
+         * A pair's values: its base's flags, but its OWN coefficient and note,
+         * dated its own way. Code and name are given separately.
+         */
+        static Normalized mirroring(WorkCodeCategory base, LocalDate validFrom,
+                                    Double pairMultiplier, String pairNote) {
             return new Normalized(
                     base.getCategoryNo(), base.getCategoryName(), base.getType(),
-                    base.getNormMultiplier(), validFrom,
+                    pairMultiplier, validFrom,
                     Boolean.TRUE.equals(base.getIsPaid()),
                     Boolean.TRUE.equals(base.getAffectsNorm()),
-                    base.getNote(),
+                    pairNote,
                     Boolean.TRUE.equals(base.getFixedHourlyRate()),
                     base.getHourlyRate(),
                     Boolean.TRUE.equals(base.getAffectsMealAllowance()),
@@ -691,7 +737,19 @@ public class WorkCodeCategoryAdminService {
                     // A derived pair (B/3) inherits the base's appearance, so a
                     // category and its bonus pair read as one colour.
                     base.getColor(), normalizePattern(base.getPattern()),
-                    List.of());
+                    List.of(), null, null);
+        }
+    }
+
+    /**
+     * No silent default: a pair at the base's coefficient pays no bonus, which
+     * is exactly the failure the pair's own coefficient exists to prevent.
+     */
+    private static void requirePairMultiplier(Double multiplier, String mappingType, String pairCode) {
+        if (multiplier == null) {
+            String what = MAPPING_WEEKEND.equals(mappingType) ? "rad vikendom" : "rad u III smeni";
+            throw new IllegalArgumentException(
+                    "Unesite koeficijent za " + what + " (kategorija \"" + pairCode + "\").");
         }
     }
 
@@ -732,6 +790,12 @@ public class WorkCodeCategoryAdminService {
             throw new IllegalArgumentException(
                     "Vikend i noćni bonus par imaju smisla samo za kategorije tipa \"na poslu\".");
         }
+        if (request.weekendPairMultiplier() != null && request.weekendPairMultiplier() < 0) {
+            throw new IllegalArgumentException("Koeficijent za rad vikendom ne može biti negativan.");
+        }
+        if (request.nightPairMultiplier() != null && request.nightPairMultiplier() < 0) {
+            throw new IllegalArgumentException("Koeficijent za rad u III smeni ne može biti negativan.");
+        }
         return new Normalized(
                 code, name, request.type(), request.normMultiplier(), request.validFrom(),
                 !Boolean.FALSE.equals(request.isPaid()),
@@ -747,7 +811,9 @@ public class WorkCodeCategoryAdminService {
                 weekendPair, nightPair,
                 blankToNull(request.color()),
                 normalizePattern(request.pattern()),
-                request.schemeRules() == null ? List.of() : request.schemeRules());
+                request.schemeRules() == null ? List.of() : request.schemeRules(),
+                weekendPair ? request.weekendPairMultiplier() : null,
+                nightPair ? request.nightPairMultiplier() : null);
     }
 
     /** NONE unless the form sends a value we recognise; matches the DB CHECK. */
@@ -962,6 +1028,10 @@ public class WorkCodeCategoryAdminService {
                                                 Map<Long, String> englishNames,
                                                 LocalDate today) {
         WorkCodeCategoryMapping derivedVia = pairs.derivedByTargetId().get(c.getId());
+        WorkCodeCategoryMapping weekend = pairs.openMapping(c.getId(), MAPPING_WEEKEND);
+        WorkCodeCategoryMapping night = pairs.openMapping(c.getId(), MAPPING_NIGHT);
+        WorkCodeCategory weekendPair = weekend == null ? null : weekend.getTargetCategory();
+        WorkCodeCategory nightPair = night == null ? null : night.getTargetCategory();
         boolean current = c.isInForceOn(today);
         boolean editable = c.getValidUntil() == null && derivedVia == null;
         return new WorkCodeCategoryAdminDto(
@@ -986,12 +1056,16 @@ public class WorkCodeCategoryAdminService {
                 c.getColor(),
                 c.getPattern(),
                 c.getDisplayOrder(),
-                pairs.openMapping(c.getId(), MAPPING_WEEKEND) != null,
-                pairs.openMapping(c.getId(), MAPPING_NIGHT) != null,
+                weekend != null,
+                night != null,
                 derivedVia == null ? null : derivedVia.getSourceCategory().getId(),
                 derivedVia == null ? null : derivedVia.getSourceCategory().getCategoryNo(),
                 current,
-                editable);
+                editable,
+                weekendPair == null ? null : weekendPair.getCategoryNo(),
+                weekendPair == null ? null : weekendPair.getNormMultiplier(),
+                nightPair == null ? null : nightPair.getCategoryNo(),
+                nightPair == null ? null : nightPair.getNormMultiplier());
     }
 
     private static boolean bigDecimalEquals(BigDecimal a, BigDecimal b) {

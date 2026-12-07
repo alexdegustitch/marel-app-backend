@@ -70,17 +70,36 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
                 true, true, true, true, false,
                 false, false,
                 null, null,
-                List.of());
+                List.of(), null, null);
     }
+
+    /** The Excel shape: J 1.0 → JB 1.1 on a weekend, → D 1.2 in the III shift. */
+    private static final Double WEEKEND_K = 1.1;
+    private static final Double NIGHT_K = 1.2;
 
     private UpsertWorkCodeCategoryRequest withPairs(UpsertWorkCodeCategoryRequest r,
                                                     boolean weekend, boolean night) {
+        return withPairs(r, weekend, night, weekend ? WEEKEND_K : null, night ? NIGHT_K : null);
+    }
+
+    private UpsertWorkCodeCategoryRequest withPairs(UpsertWorkCodeCategoryRequest r,
+                                                    boolean weekend, boolean night,
+                                                    Double weekendK, Double nightK) {
         return new UpsertWorkCodeCategoryRequest(
                 r.categoryNo(), r.categoryName(), r.type(), r.normMultiplier(), r.validFrom(),
                 r.isPaid(), r.affectsNorm(), r.note(), r.fixedHourlyRate(), r.hourlyRate(),
                 r.affectsMealAllowance(), r.basicWorkOperation(), r.affectsWeekendBonus(),
                 r.affectsMonthlyBonus(), r.isFullDay(), weekend, night,
-                r.color(), r.pattern(), r.schemeRules());
+                r.color(), r.pattern(), r.schemeRules(), weekendK, nightK);
+    }
+
+    private UpsertWorkCodeCategoryRequest renamed(UpsertWorkCodeCategoryRequest r, String name) {
+        return new UpsertWorkCodeCategoryRequest(
+                r.categoryNo(), name, r.type(), r.normMultiplier(), r.validFrom(),
+                r.isPaid(), r.affectsNorm(), r.note(), r.fixedHourlyRate(), r.hourlyRate(),
+                r.affectsMealAllowance(), r.basicWorkOperation(), r.affectsWeekendBonus(),
+                r.affectsMonthlyBonus(), r.isFullDay(), r.weekendBonusPair(), r.nightShiftBonusPair(),
+                r.color(), r.pattern(), r.schemeRules(), r.weekendPairMultiplier(), r.nightPairMultiplier());
     }
 
     private CompensationScheme scheme(String code) {
@@ -135,7 +154,10 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         assertThat(weekend.getCategoryName()).isEqualTo("Kategorija " + code + " bonus");
         assertThat(night.getCategoryName()).isEqualTo("Kategorija " + code + " noćna smena");
         assertThat(weekend.getValidFrom()).isEqualTo(FROM);
-        assertThat(weekend.getNormMultiplier()).isEqualTo(base.getNormMultiplier());
+        // The pair's own coefficient — the bonus — not a copy of the base's.
+        assertThat(base.getNormMultiplier()).isEqualTo(1.0);
+        assertThat(weekend.getNormMultiplier()).isEqualTo(WEEKEND_K);
+        assertThat(night.getNormMultiplier()).isEqualTo(NIGHT_K);
 
         WorkCodeCategoryMapping weekendMapping = openMapping(base.getId(), "WEEKEND_BONUS").orElseThrow();
         assertThat(weekendMapping.getTargetCategory().getId()).isEqualTo(weekend.getId());
@@ -172,7 +194,8 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
                         new UpsertWorkCodeCategoryRequest.SchemeRuleInput(
                                 standard.getId(), null, null, true, true, null),
                         new UpsertWorkCodeCategoryRequest.SchemeRuleInput(
-                                foreign.getId(), null, new BigDecimal("1.00"), true, true, "fiksno")));
+                                foreign.getId(), null, new BigDecimal("1.00"), true, true, "fiksno")),
+                WEEKEND_K, null);
 
         adminService.create(withRules);
         WorkCodeCategory created = open(code);
@@ -208,7 +231,7 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         UpsertWorkCodeCategoryRequest corrected = new UpsertWorkCodeCategoryRequest(
                 code, "Ispravljen naziv", "WORK", 1.2, FROM,
                 true, true, "beleška", false, null,
-                true, true, true, true, false, false, false, null, null, List.of());
+                true, true, true, true, false, false, false, null, null, List.of(), null, null);
         WorkCodeCategoryAdminDetailDto result = adminService.update(id, corrected);
 
         assertThat(result.category().id()).isEqualTo(id);
@@ -229,7 +252,7 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         UpsertWorkCodeCategoryRequest change = new UpsertWorkCodeCategoryRequest(
                 code, "Kategorija " + code, "WORK", 1.5, cutover,
                 true, true, null, false, null,
-                true, true, true, true, false, true, false, null, null, List.of());
+                true, true, true, true, false, true, false, null, null, List.of(), null, null);
         WorkCodeCategoryAdminDetailDto result = adminService.update(firstId, change);
 
         Long secondId = result.category().id();
@@ -245,9 +268,10 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
                 .orElseThrow().getNormMultiplier()).isEqualTo(1.5);
 
         // The pair re-versioned with its base, and the mapping follows the ids.
+        // It keeps its OWN coefficient: the base's new 1.5 is not the bonus.
         WorkCodeCategory secondPair = open(code + "B");
         assertThat(secondPair.getId()).isNotEqualTo(firstPair.getId());
-        assertThat(secondPair.getNormMultiplier()).isEqualTo(1.5);
+        assertThat(secondPair.getNormMultiplier()).isEqualTo(WEEKEND_K);
         assertThat(categoryRepository.findById(firstPair.getId()).orElseThrow().getValidUntil())
                 .isEqualTo(cutover.minusDays(1));
         WorkCodeCategoryMapping mapping = openMapping(secondId, "WEEKEND_BONUS").orElseThrow();
@@ -270,7 +294,7 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         UpsertWorkCodeCategoryRequest change = new UpsertWorkCodeCategoryRequest(
                 code, "Kategorija " + code, "WORK", 2.0, FROM.minusDays(1),
                 true, true, null, false, null,
-                true, true, true, true, false, false, false, null, null, List.of());
+                true, true, true, true, false, false, false, null, null, List.of(), null, null);
         assertThatThrownBy(() -> adminService.update(id, change))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("važi od");
@@ -287,7 +311,7 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         UpsertWorkCodeCategoryRequest off = new UpsertWorkCodeCategoryRequest(
                 code, "Kategorija " + code, "WORK", 1.0, cutover,
                 true, true, null, false, null,
-                true, true, true, true, false, false, false, null, null, List.of());
+                true, true, true, true, false, false, false, null, null, List.of(), null, null);
         WorkCodeCategoryAdminDetailDto result = adminService.update(id, off);
 
         assertThat(result.category().hasWeekendBonusPair()).isFalse();
@@ -313,7 +337,7 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         adminService.update(idA, new UpsertWorkCodeCategoryRequest(
                 a, "Kategorija " + a, "WORK", 1.3, FROM.plusMonths(1),
                 true, true, null, false, null,
-                true, true, true, true, false, false, false, null, null, List.of()));
+                true, true, true, true, false, false, false, null, null, List.of(), null, null));
         Long idA2 = open(a).getId();
 
         List<Long> order = adminService.listAll().stream()
@@ -340,7 +364,7 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         UpsertWorkCodeCategoryRequest fixedWithoutRate = new UpsertWorkCodeCategoryRequest(
                 code, "X", "WORK", 1.0, FROM, true, true, null,
                 true, null,
-                true, true, true, true, false, false, false, null, null, List.of());
+                true, true, true, true, false, false, false, null, null, List.of(), null, null);
         assertThatThrownBy(() -> adminService.create(fixedWithoutRate))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("satnic");
@@ -348,7 +372,7 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
         UpsertWorkCodeCategoryRequest basicWorkOperationAbsence = new UpsertWorkCodeCategoryRequest(
                 code, "X", "ABSENCE", 1.0, FROM, true, true, null,
                 false, null,
-                true, true, true, true, false, false, false, null, null, List.of());
+                true, true, true, true, false, false, false, null, null, List.of(), null, null);
         assertThatThrownBy(() -> adminService.create(basicWorkOperationAbsence))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("na poslu");
@@ -384,5 +408,104 @@ class WorkCodeCategoryAdminIT extends AbstractIntegrationTest {
                 .findFirst().orElseThrow();
         assertThat(foreign.hasRule()).isTrue();
         assertThat(foreign.isAllowed()).isFalse();
+    }
+
+    // ── the pair's own coefficient: the weekend / night bonus ───────────────
+
+    /*
+     * Recalc moves qualifying work onto the pair and pays it at the PAIR's
+     * coefficient, so that coefficient is the whole bonus. Until 2026-12-07 a
+     * save of the base copied the base onto its pairs: saving J on prod wrote
+     * JB 1.1 → 1.0 and D "III smena" 1.2 → "I, II smena noćna smena" 1.0.
+     */
+
+    @Test
+    @DisplayName("saving the base keeps each pair's own coefficient, name and note")
+    void savingBaseKeepsPairOwnValues() {
+        String code = freshCode();
+        UpsertWorkCodeCategoryRequest created = withPairs(request(code, FROM), true, true);
+        Long id = adminService.create(created).category().id();
+        // A seeded pair carries its own Excel name ("III smena"), not base + suffix.
+        WorkCodeCategory night = open(code + "3");
+        night.setCategoryName("III smena");
+        night.setNote("iz Excel-a");
+        categoryRepository.saveAndFlush(night);
+
+        // An ordinary edit of the base: a new name, pair coefficients not sent.
+        adminService.update(id, withPairs(renamed(request(code, FROM), "Preimenovana"), true, true, null, null));
+
+        WorkCodeCategory weekendAfter = open(code + "B");
+        WorkCodeCategory nightAfter = open(code + "3");
+        assertThat(weekendAfter.getNormMultiplier()).isEqualTo(WEEKEND_K);
+        assertThat(nightAfter.getNormMultiplier()).isEqualTo(NIGHT_K);
+        assertThat(nightAfter.getCategoryName()).isEqualTo("III smena");
+        assertThat(nightAfter.getNote()).isEqualTo("iz Excel-a");
+        assertThat(weekendAfter.getCategoryName()).isEqualTo("Kategorija " + code + " bonus");
+    }
+
+    @Test
+    @DisplayName("a new pair needs its coefficient — no silent copy of the base's")
+    void newPairRequiresCoefficient() {
+        String code = freshCode();
+        assertThatThrownBy(() -> adminService.create(
+                withPairs(request(code, FROM), true, false, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("rad vikendom");
+
+        Long id = adminService.create(request(code, FROM)).category().id();
+        assertThatThrownBy(() -> adminService.update(id,
+                withPairs(request(code, FROM), false, true, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("III smeni");
+    }
+
+    @Test
+    @DisplayName("a pair coefficient changed from a later date re-versions the pair alone")
+    void pairCoefficientLaterDateReversionsPair() {
+        String code = freshCode();
+        Long baseId = adminService.create(withPairs(request(code, FROM), true, false)).category().id();
+        WorkCodeCategory firstPair = open(code + "B");
+
+        LocalDate cutover = FROM.plusMonths(1);
+        WorkCodeCategoryAdminDetailDto result = adminService.update(baseId,
+                withPairs(request(code, cutover), true, false, 1.15, null));
+
+        // The base did not change, so it is not re-versioned.
+        assertThat(result.category().id()).isEqualTo(baseId);
+        assertThat(categoryRepository.findById(baseId).orElseThrow().getValidUntil()).isNull();
+
+        WorkCodeCategory secondPair = open(code + "B");
+        assertThat(secondPair.getId()).isNotEqualTo(firstPair.getId());
+        assertThat(categoryRepository.findById(firstPair.getId()).orElseThrow().getValidUntil())
+                .isEqualTo(cutover.minusDays(1));
+        // An older month keeps the coefficient it was worked under.
+        assertThat(categoryRepository.findInForceByCategoryNo(code + "B", cutover.minusDays(5))
+                .orElseThrow().getNormMultiplier()).isEqualTo(WEEKEND_K);
+        assertThat(categoryRepository.findInForceByCategoryNo(code + "B", cutover.plusDays(5))
+                .orElseThrow().getNormMultiplier()).isEqualTo(1.15);
+
+        WorkCodeCategoryMapping mapping = openMapping(baseId, "WEEKEND_BONUS").orElseThrow();
+        assertThat(mapping.getTargetCategory().getId()).isEqualTo(secondPair.getId());
+        assertThat(result.category().weekendPairNo()).isEqualTo(code + "B");
+        assertThat(result.category().weekendPairMultiplier()).isEqualTo(1.15);
+    }
+
+    @Test
+    @DisplayName("a pair coefficient on the pair's own start date is corrected in place")
+    void pairCoefficientSameDateCorrectsInPlace() {
+        String code = freshCode();
+        Long baseId = adminService.create(withPairs(request(code, FROM), true, true)).category().id();
+        WorkCodeCategory night = open(code + "3");
+
+        WorkCodeCategoryAdminDetailDto result = adminService.update(baseId,
+                withPairs(request(code, FROM), true, true, null, 1.25));
+
+        WorkCodeCategory nightAfter = open(code + "3");
+        assertThat(nightAfter.getId()).isEqualTo(night.getId());
+        assertThat(nightAfter.getNormMultiplier()).isEqualTo(1.25);
+        assertThat(categoryRepository.findByCategoryNoIgnoreCaseAndArchivedAtIsNull(code + "3")).hasSize(1);
+        assertThat(result.category().nightPairNo()).isEqualTo(code + "3");
+        assertThat(result.category().nightPairMultiplier()).isEqualTo(1.25);
+        assertThat(result.category().weekendPairMultiplier()).isEqualTo(WEEKEND_K);
     }
 }
