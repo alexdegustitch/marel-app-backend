@@ -69,4 +69,15 @@ public class OperationDto {
 
     /** The whole binding — one row per attribute, AND across rows; empty = every variant. */
     private java.util.List<OperationBindingDto> bindings;
+
+    // ── V89: uslovna operacija ───────────────────────────────────────────────
+
+    /** Uslovna ulazi u zahtev i u vreme izrade samo kroz okidače iz {@link #dependsOn}. */
+    private Boolean conditional;
+
+    /**
+     * Okidači ove USLOVNE operacije („ide samo uz: …"). Konfigurator vremena
+     * izrade iz ovoga zna da uz izbor člana grupe upali/ugasi uslovne redove.
+     */
+    private java.util.List<OperationDependencyRefDto> dependsOn;
 }

@@ -98,6 +98,22 @@ public class Operation {
     @OneToMany(mappedBy = "operation", cascade = CascadeType.ALL, orphanRemoval = true)
     private java.util.List<OperationVariantOption> variantBindings = new java.util.ArrayList<>();
 
+    /**
+     * V89 — uslovna operacija ulazi u zahtev naloga i u vreme izrade SAMO kroz
+     * svoje okidače ({@link #dependsOn}). Servis drži flag ⇔ lista nije prazna.
+     */
+    @Column(name = "is_conditional", nullable = false)
+    private boolean conditional = false;
+
+    /**
+     * Okidači ove USLOVNE operacije: redovi u kojima je ona
+     * {@code required_operation_id}. Prazna na običnoj operaciji. Zamena cele
+     * liste je jedini način pisanja ({@code setDependencies}), pa orphanRemoval
+     * čisti skinute okidače.
+     */
+    @OneToMany(mappedBy = "requiredOperation", cascade = CascadeType.ALL, orphanRemoval = true)
+    private java.util.List<OperationDependency> dependsOn = new java.util.ArrayList<>();
+
     @Column(name = "archived_by_product", nullable = false)
     private boolean archivedByProduct = false;
 

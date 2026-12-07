@@ -51,6 +51,7 @@ public class ProductManufacturingTimeService {
     private final ProductManufacturingTimeOperationRepository pmtoRepository;
     private final ManufacturingTimeRequestRepository requestRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantLineResolver productVariantLineResolver;
+    private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository operationDependencyRepository;
     private final DisplayNameService displayNames;
 
     private static final ProductManufacturingTimeFieldMapper FIELD_MAPPER =
@@ -322,6 +323,8 @@ public class ProductManufacturingTimeService {
     private void saveOperations(ProductManufacturingTime pmt, List<ProductManufacturingTimeOperationRequest> requests) {
         if (requests == null || requests.isEmpty()) return;
 
+        validateConditionalConsistency(pmt, requests);
+
         for (ProductManufacturingTimeOperationRequest opReq : requests) {
             Operation operation = operationRepository.findById(opReq.getOperationId())
                     .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena (id: " + opReq.getOperationId() + ")."));
@@ -345,6 +348,68 @@ public class ProductManufacturingTimeService {
             op.setActive(true);
             pmtoRepository.save(op);
         }
+    }
+
+    /**
+     * V89 — ruta mora biti saglasna sa zavisnostima (predlog 2026-12-07, 5.2):
+     * uz uključen okidač njegove uslovne operacije moraju biti uključene, a
+     * uključena uslovna mora imati bar jedan uključen okidač. HICO
+     * konfiguracija sa sečenjem u zbiru se zato ne da sačuvati.
+     *
+     * <p>Sudi se samo redovima PRISUTNIM u zahtevu: varijantni filter sme da
+     * sakrije operaciju iz ponude, i to nije prekršaj rute.
+     */
+    private void validateConditionalConsistency(
+            ProductManufacturingTime pmt, List<ProductManufacturingTimeOperationRequest> requests) {
+        java.util.Map<Long, Boolean> includedById = new java.util.LinkedHashMap<>();
+        for (ProductManufacturingTimeOperationRequest opReq : requests) {
+            if (opReq.getOperationId() != null) {
+                includedById.put(opReq.getOperationId(), !Boolean.TRUE.equals(opReq.getExcluded()));
+            }
+        }
+        if (includedById.isEmpty() || pmt.getProduct() == null) {
+            return;
+        }
+        List<com.aleksandarparipovic.marel_app.operation.OperationDependency> dependencies =
+                operationDependencyRepository.findByProductId(pmt.getProduct().getId());
+        if (dependencies.isEmpty()) {
+            return;
+        }
+
+        for (var dependency : dependencies) {
+            Long triggerId = dependency.getOperation().getId();
+            Long conditionalId = dependency.getRequiredOperation().getId();
+            Boolean triggerIncluded = includedById.get(triggerId);
+            Boolean conditionalIncluded = includedById.get(conditionalId);
+            // Uključen okidač → prisutna uslovna ne sme biti isključena.
+            if (Boolean.TRUE.equals(triggerIncluded) && Boolean.FALSE.equals(conditionalIncluded)) {
+                throw new IllegalArgumentException(
+                        "Operacija „" + dependency.getRequiredOperation().getOpName()
+                                + "“ ide uz „" + dependency.getOperation().getOpName()
+                                + "“ i ne može biti isključena dok je ona u zbiru.");
+            }
+        }
+
+        // Uključena uslovna → bar jedan njen okidač uključen (ako je ijedan ponuđen).
+        java.util.Map<Long, List<com.aleksandarparipovic.marel_app.operation.OperationDependency>> byConditional =
+                dependencies.stream().collect(Collectors.groupingBy(d -> d.getRequiredOperation().getId()));
+        byConditional.forEach((conditionalId, rows) -> {
+            if (!Boolean.TRUE.equals(includedById.get(conditionalId))) {
+                return;
+            }
+            boolean anyTriggerPresent = rows.stream()
+                    .anyMatch(d -> includedById.containsKey(d.getOperation().getId()));
+            boolean anyTriggerIncluded = rows.stream()
+                    .anyMatch(d -> Boolean.TRUE.equals(includedById.get(d.getOperation().getId())));
+            if (anyTriggerPresent && !anyTriggerIncluded) {
+                throw new IllegalArgumentException(
+                        "Operacija „" + rows.get(0).getRequiredOperation().getOpName()
+                                + "“ je uslovna i u zbir ulazi samo uz: "
+                                + rows.stream().map(d -> "„" + d.getOperation().getOpName() + "“")
+                                        .collect(Collectors.joining(", "))
+                                + ". Uključite okidač ili je isključite.");
+            }
+        });
     }
 
     private ProductManufacturingTimeDto toDto(ProductManufacturingTime entity) {

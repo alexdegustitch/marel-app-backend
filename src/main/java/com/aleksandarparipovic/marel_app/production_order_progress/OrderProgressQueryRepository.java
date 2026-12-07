@@ -86,13 +86,33 @@ public interface OrderProgressQueryRepository
     @Query(value = """
         SELECT o.id                 AS operationId,
                o.operation_group_id AS operationGroupId,
-               og.name              AS operationGroupName
+               og.name              AS operationGroupName,
+               o.is_conditional     AS conditional
         FROM operations o
         LEFT JOIN operation_groups og ON og.id = o.operation_group_id
         WHERE o.id IN (:operationIds)
         """, nativeQuery = true)
     List<com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKeyRow>
     findOperationKeys(@Param("operationIds") Collection<Long> operationIds);
+
+    /**
+     * V89 — okidači svake USLOVNE operacije među viđenim operacijama. Uslovnoj
+     * je zahtev dinamičan: srazmeran količini koja stvarno prođe kroz okidače
+     * (predlog 2026-12-07, odeljak 5.4), pa kalkulator mora da zna parove.
+     */
+    @Query(value = """
+        SELECT d.operation_id          AS triggerOperationId,
+               d.required_operation_id AS conditionalOperationId
+        FROM operation_dependencies d
+        WHERE d.required_operation_id IN (:operationIds)
+        """, nativeQuery = true)
+    List<DependencyPairProjection> findDependencyPairs(@Param("operationIds") Collection<Long> operationIds);
+
+    /** One okidač → uslovna pair, as the calculator reads it. */
+    interface DependencyPairProjection {
+        Long getTriggerOperationId();
+        Long getConditionalOperationId();
+    }
 
     /**
      * What was recorded: pieces and scrap per order and operation.

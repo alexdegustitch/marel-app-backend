@@ -61,6 +61,18 @@ public final class OrderProgressCalculator {
     private OrderProgressCalculator() {
     }
 
+    /** The pre-V89 shape: no conditional operations anywhere. Tests from then still read true. */
+    public static Map<Long, OrderProgress> calculate(
+            Collection<? extends ScopeRequirementRow> requirements,
+            Collection<? extends OperationOutputRow> output,
+            Map<Long, OperationKey> operationKeys,
+            Map<Long, OperationRef> operations,
+            Map<Long, Integer> linesWithoutScope,
+            Collection<Long> orderIds) {
+        return calculate(requirements, output, operationKeys, operations,
+                linesWithoutScope, orderIds, Map.of());
+    }
+
     /**
      * @param requirements      the SUBMITTED scope, one row per needed operation per line
      * @param output            pieces recorded per order and operation
@@ -68,6 +80,10 @@ public final class OrderProgressCalculator {
      * @param operations        names for operations found outside the scope
      * @param linesWithoutScope how many lines of each order have no agreed scope
      * @param orderIds          every order to answer for, including ones with neither
+     * @param triggersByConditional V89 — okidači svake USLOVNE operacije: njen
+     *                          zahtev je dinamičan, srazmeran količini koja
+     *                          stvarno prođe kroz okidače (formula V-a, predlog
+     *                          2026-12-07 odeljak 5.4)
      * @return one entry per requested order, never null and never missing an id
      */
     public static Map<Long, OrderProgress> calculate(
@@ -76,7 +92,8 @@ public final class OrderProgressCalculator {
             Map<Long, OperationKey> operationKeys,
             Map<Long, OperationRef> operations,
             Map<Long, Integer> linesWithoutScope,
-            Collection<Long> orderIds) {
+            Collection<Long> orderIds,
+            Map<Long, List<Long>> triggersByConditional) {
 
         // Work logs land on their KEY: the group when the operation is in one.
         Map<Long, Map<KeyId, Long>> doneByOrder = new HashMap<>();
@@ -113,7 +130,8 @@ public final class OrderProgressCalculator {
                     doneByOperation.getOrDefault(orderId, Map.of()),
                     operationKeys,
                     operations,
-                    missing));
+                    missing,
+                    triggersByConditional));
         }
         return result;
     }
@@ -126,7 +144,8 @@ public final class OrderProgressCalculator {
             Map<Long, Long> doneByOperation,
             Map<Long, OperationKey> operationKeys,
             Map<Long, OperationRef> operations,
-            int linesWithoutScope) {
+            int linesWithoutScope,
+            Map<Long, List<Long>> triggersByConditional) {
 
         // Grouped by product, the grain the data distinguishes; inside, by KEY
         // and by LINE — the two directions the range question runs along.
@@ -145,6 +164,7 @@ public final class OrderProgressCalculator {
         Set<KeyId> inScopeKeys = new HashSet<>();
 
         for (ProductGroup group : groups.values()) {
+            group.applyConditionalRequirements(done, doneByOperation, operationKeys, triggersByConditional);
             ProductProgress product = group.toProgress(done, scrap);
             products.add(product);
             inScopeOperations.addAll(group.memberOperationIds);
@@ -237,7 +257,103 @@ public final class OrderProgressCalculator {
             long needed = value(row.getLineQuantity()) * units;
             // Razrada may name the same key twice for one line (two members of
             // one group written out) — their needs merge rather than multiply.
-            agg.perLine.merge(row.getLineItemId(), new LineNeed(needed, units), LineNeed::mergeMax);
+            agg.perLine.merge(row.getLineItemId(), new LineNeed(needed, units, 0), LineNeed::mergeMax);
+        }
+
+        /**
+         * V89 — formula V-a (predlog 2026-12-07, 5.4): uslovnoj operaciji je
+         * zahtev dinamičan,
+         *
+         * <pre>R_eff = min(R_plan, max(D_uslovne, Σ po okidačima komadi×upp))</pre>
+         *
+         * pa ceo nalog kroz HICO stiže do 100 % bez sečenja, mešovit vuče
+         * sečenje tačno za klasični deo, a sečenje UNAPRED nikad ne obara
+         * procenat ({@code max(D, …)} — vlasnikova odluka 07.12). Komadi koje
+         * izabrana ruta oslobađa postaju {@code LineNeed.free} i mera 2 ih
+         * broji kao gotove bez ove operacije.
+         */
+        private void applyConditionalRequirements(
+                Map<KeyId, Long> doneByKey,
+                Map<Long, Long> doneByOperation,
+                Map<Long, OperationKey> operationKeys,
+                Map<Long, List<Long>> triggersByConditional) {
+            if (triggersByConditional.isEmpty()) {
+                return;
+            }
+            for (Map.Entry<KeyId, KeyAgg> entry : byKey.entrySet()) {
+                // A conditional operation is never a group member (service
+                // invariant), so its key carries the operation id.
+                Long conditionalId = entry.getKey().operationId();
+                if (conditionalId == null) {
+                    continue;
+                }
+                List<Long> triggers = triggersByConditional.get(conditionalId);
+                if (triggers == null || triggers.isEmpty()) {
+                    continue;
+                }
+                KeyAgg agg = entry.getValue();
+                long plan = agg.requiredPieces();
+                long unitsC = agg.perLine.values().stream()
+                        .mapToLong(n -> n.units).filter(u -> u > 0).findFirst().orElse(1);
+                if (plan <= 0) {
+                    continue;
+                }
+
+                long viaTriggers = 0;
+                for (Long triggerId : triggers) {
+                    long doneTrigger = doneByOperation.getOrDefault(triggerId, 0L);
+                    if (doneTrigger <= 0) {
+                        continue;
+                    }
+                    // The trigger's own units come from its key's razrada rows
+                    // (group members share units by invariant); a trigger the
+                    // razrada never priced falls back to the conditional's.
+                    long unitsT = unitsOf(keyOf(triggerId, operationKeys), unitsC);
+                    viaTriggers += (doneTrigger / unitsT) * unitsC;
+                }
+
+                long doneConditional = doneByKey.getOrDefault(entry.getKey(), 0L);
+                long effective = Math.min(plan, Math.max(doneConditional, viaTriggers));
+                if (effective >= plan) {
+                    continue;
+                }
+
+                // Largest-remainder split of the effective need over the lines,
+                // so no single line is arbitrarily chosen to "own" the cutting.
+                List<Map.Entry<Long, LineNeed>> lines = new ArrayList<>(agg.perLine.entrySet());
+                long[] base = new long[lines.size()];
+                long[] remainderNum = new long[lines.size()];
+                long assigned = 0;
+                for (int i = 0; i < lines.size(); i++) {
+                    LineNeed need = lines.get(i).getValue();
+                    long exactNum = need.needed * effective; // / plan
+                    base[i] = exactNum / plan;
+                    remainderNum[i] = exactNum % plan;
+                    assigned += base[i];
+                }
+                long leftover = effective - assigned;
+                Integer[] order = new Integer[lines.size()];
+                for (int i = 0; i < order.length; i++) order[i] = i;
+                java.util.Arrays.sort(order, (a, b) -> Long.compare(remainderNum[b], remainderNum[a]));
+                for (int j = 0; j < order.length && leftover > 0; j++, leftover--) {
+                    base[order[j]]++;
+                }
+                for (int i = 0; i < lines.size(); i++) {
+                    LineNeed need = lines.get(i).getValue();
+                    agg.perLine.put(lines.get(i).getKey(),
+                            new LineNeed(base[i], need.units, need.needed - base[i]));
+                }
+            }
+        }
+
+        /** Units of a key's razrada rows, or the fallback when it has none. */
+        private long unitsOf(KeyId keyId, long fallback) {
+            KeyAgg agg = byKey.get(keyId);
+            if (agg == null) {
+                return fallback <= 0 ? 1 : fallback;
+            }
+            return agg.perLine.values().stream()
+                    .mapToLong(n -> n.units).filter(u -> u > 0).findFirst().orElse(fallback <= 0 ? 1 : fallback);
         }
 
         private ProductProgress toProgress(Map<KeyId, Long> doneByKey, Map<KeyId, Long> scrapByKey) {
@@ -283,8 +399,9 @@ public final class OrderProgressCalculator {
                     hasKey = true;
                     long s = allowed.get(entry.getKey());
                     long othersNeed = entry.getValue().requiredPieces() - need.needed;
-                    maxForLine = Math.min(maxForLine, Math.min(s, need.needed) / need.units);
-                    minForLine = Math.min(minForLine, Math.max(0, s - othersNeed) / need.units);
+                    // V89: free pieces complete without this key in BOTH bounds.
+                    maxForLine = Math.min(maxForLine, (Math.min(s, need.needed) + need.free) / need.units);
+                    minForLine = Math.min(minForLine, (Math.max(0, s - othersNeed) + need.free) / need.units);
                 }
                 if (!hasKey) {
                     maxForLine = 0;
@@ -405,7 +522,9 @@ public final class OrderProgressCalculator {
                 continue;
             }
             hasKey = true;
-            ceiling = Math.min(ceiling, Math.min(caps.get(entry.getKey()), need.needed) / need.units);
+            // V89: free pieces (routes that skip this key) count as covered.
+            ceiling = Math.min(ceiling,
+                    (Math.min(caps.get(entry.getKey()), need.needed) + need.free) / need.units);
         }
         return hasKey ? Math.max(0, ceiling) : 0;
     }
@@ -418,7 +537,9 @@ public final class OrderProgressCalculator {
             if (need == null || need.units <= 0) {
                 continue;
             }
-            next.merge(entry.getKey(), -pieces * need.units, Long::sum);
+            // V89: the free pieces spend nothing of this key — optimistic for
+            // the MAX search, which keeps it an upper bound.
+            next.merge(entry.getKey(), -Math.max(0, pieces * need.units - need.free), Long::sum);
         }
         return next;
     }
@@ -465,7 +586,7 @@ public final class OrderProgressCalculator {
                         if (need == null || need.units <= 0) continue;
                         long others = entry.getValue().requiredPieces() - need.needed;
                         lineMin = Math.min(lineMin,
-                                Math.max(0, allowed.get(entry.getKey()) - others) / need.units);
+                                (Math.max(0, allowed.get(entry.getKey()) - others) + need.free) / need.units);
                     }
                     sum += lineMin;
                 }
@@ -510,9 +631,19 @@ public final class OrderProgressCalculator {
                 othersNeed += entry.getValue().needed;
             }
         }
+        // V89: a starved line's FREE pieces complete without this key whatever
+        // the allocation, so they are a floor of their own.
+        long freeFloors = 0;
+        for (LineInfo line : starved) {
+            LineNeed need = agg.perLine.get(line.lineItemId);
+            if (need != null && need.units > 0) {
+                freeFloors += need.free / need.units;
+            }
+        }
+
         long leftover = Math.max(0, allowed.get(keyId) - othersNeed);
         if (leftover == 0) {
-            return 0;
+            return freeFloors;
         }
         // Everybody first swallows units−1 pieces — the most that completes
         // nothing. What remains must complete pieces; fewest when it lands on
@@ -527,10 +658,10 @@ public final class OrderProgressCalculator {
         }
         long remaining = leftover - waste;
         if (remaining <= 0) {
-            return 0;
+            return freeFloors;
         }
         needs.sort(Comparator.comparingLong((LineNeed n) -> n.units).reversed());
-        long floors = 0;
+        long floors = freeFloors;
         for (LineNeed need : needs) {
             if (remaining <= 0) {
                 break;
@@ -576,7 +707,13 @@ public final class OrderProgressCalculator {
         }
     }
 
-    private record LineNeed(long needed, long units) {
+    /**
+     * @param free V89 — pieces of the line's ORIGINAL need that the chosen
+     *             routes exempt (HICO needs no cutting): they complete without
+     *             this key, so every bound counts them as already covered.
+     *             Zero everywhere until a conditional requirement shrinks.
+     */
+    private record LineNeed(long needed, long units, long free) {
         /** Two razrada rows of one key for one line: the larger statement wins. */
         private static LineNeed mergeMax(LineNeed a, LineNeed b) {
             return a.needed >= b.needed ? a : b;

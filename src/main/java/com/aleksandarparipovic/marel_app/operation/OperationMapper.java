@@ -52,6 +52,12 @@ public class OperationMapper {
             dto.setOperationGroupName(o.getOperationGroup().getName());
         }
         dto.setGroupDefault(o.isGroupDefault());
+        // V89 — the configurator's auto-sync reads the triggers off every row.
+        dto.setConditional(o.isConditional());
+        dto.setDependsOn(o.getDependsOn().stream()
+                .map(d -> new com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto(
+                        d.getOperation().getId(), effectiveOpName(d.getOperation())))
+                .toList());
         java.util.List<OperationBindingDto> bindings = bindingDtos(o);
         dto.setBindings(bindings);
         // The singular fields stay filled (first row) for clients from before

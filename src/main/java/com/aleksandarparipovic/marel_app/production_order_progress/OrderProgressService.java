@@ -196,11 +196,38 @@ public class OrderProgressService {
             linesWithoutScope.put(row.getOrderId(), row.getLineCount() == null ? 0 : row.getLineCount().intValue());
         }
 
+        Map<Long, com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey> keys =
+                operationKeys(requirements, output);
+
         return OrderProgressCalculator.calculate(
                 requirements, output,
-                operationKeys(requirements, output),
+                keys,
                 strayOperations(requirements, output),
-                linesWithoutScope, ids);
+                linesWithoutScope, ids,
+                dependencyTriggers(keys));
+    }
+
+    /**
+     * V89 — okidači svake viđene USLOVNE operacije. Fetched only when some seen
+     * operation is conditional at all, so the common order pays nothing.
+     */
+    private Map<Long, List<Long>> dependencyTriggers(
+            Map<Long, com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey> keys) {
+        Set<Long> conditionalIds = new HashSet<>();
+        keys.forEach((operationId, key) -> {
+            if (key.conditional()) {
+                conditionalIds.add(operationId);
+            }
+        });
+        if (conditionalIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<Long>> triggers = new HashMap<>();
+        for (var pair : repository.findDependencyPairs(conditionalIds)) {
+            triggers.computeIfAbsent(pair.getConditionalOperationId(), k -> new java.util.ArrayList<>())
+                    .add(pair.getTriggerOperationId());
+        }
+        return triggers;
     }
 
     /**
@@ -228,7 +255,8 @@ public class OrderProgressService {
         for (var row : repository.findOperationKeys(operationIds)) {
             keys.put(row.getOperationId(),
                     new com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey(
-                            row.getOperationGroupId(), row.getOperationGroupName()));
+                            row.getOperationGroupId(), row.getOperationGroupName(),
+                            Boolean.TRUE.equals(row.getConditional())));
         }
         return keys;
     }

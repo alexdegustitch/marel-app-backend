@@ -115,6 +115,30 @@ public class OperationController {
     }
 
     /**
+     * Obe strane zavisnosti jedne operacije (V89): čiji je uslov („zahteva pre
+     * sebe") i od koga sama zavisi („ide samo uz").
+     */
+    @GetMapping("/{id}/dependencies")
+    public ResponseEntity<com.aleksandarparipovic.marel_app.operation.dto.OperationDependenciesDto> getDependencies(
+            @PathVariable Long id
+    ){
+        return ResponseEntity.ok(operationService.getDependencies(id));
+    }
+
+    /**
+     * Postavlja okidače USLOVNE operacije — cela lista odjednom, kao binding.
+     * Prazna lista vraća operaciju u običnu.
+     */
+    @PutMapping("/{id}/dependencies")
+    public ResponseEntity<Void> setDependencies(
+            @PathVariable Long id,
+            @RequestBody com.aleksandarparipovic.marel_app.operation.dto.OperationDependenciesRequest request
+    ){
+        operationService.setDependencies(id, request.resolvedTriggerIds());
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
      * The operations a full-day absence is drawn with, by category CODE.
      *
      * <p>Declared before {@code /{id}} so the literal path is not read as an id.

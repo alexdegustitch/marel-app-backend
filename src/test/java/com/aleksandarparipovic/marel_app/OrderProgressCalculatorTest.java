@@ -347,6 +347,123 @@ class OrderProgressCalculatorTest {
         }
     }
 
+    // ── V89: uslovna operacija — predlog 2026-12-07, odeljak 6 ─────────────
+    // Sečenje lima (10) ide SAMO uz Štancovanje obično (11); HICO (12) ga ne
+    // treba; 11 i 12 su grupa 500. Formula V-a (odluka vlasnika 07.12):
+    // R_eff = min(plan, max(D_sečenja, komadi kroz okidače)).
+
+    @Nested
+    @DisplayName("V89: sečenje je uslovno — zahtev prati obično štancovanje")
+    class ConditionalOperation {
+
+        private static final long SECENJE = 10, OBICNO = 11, HICO = 12, SAVIJANJE = 13;
+        private static final long GRUPA = 500;
+
+        private OrderProgress run(List<OperationOutputRow> output) {
+            List<ScopeRequirementRow> rows = List.of(
+                    row(SECENJE, "Sečenje lima", null, null),
+                    row(OBICNO, "Štancovanje obično", GRUPA, "Štancovanje"),
+                    row(SAVIJANJE, "Savijanje ivice", null, null));
+            Map<Long, com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey> keys = Map.of(
+                    OBICNO, new com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey(GRUPA, "Štancovanje"),
+                    HICO, new com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey(GRUPA, "Štancovanje"));
+            return OrderProgressCalculator.calculate(
+                            rows, output, keys, Map.of(), Map.of(), List.of(ORDER),
+                            Map.of(SECENJE, List.of(OBICNO)))
+                    .get(ORDER);
+        }
+
+        @Test
+        @DisplayName("sve na HICO: sečenje ispada iz imenioca i nalog stiže do 100 %")
+        void allHico() {
+            OrderProgress progress = run(List.of(output(HICO, 100), output(SAVIJANJE, 100)));
+
+            assertThat(progress.requiredPieces()).isEqualTo(200); // bez sečenja
+            assertThat(progress.percent()).isEqualByComparingTo("100.0");
+            OperationProgress secenje = operation(progress, SECENJE);
+            assertThat(secenje.requiredPieces()).isZero();
+            // Gotovi proizvodi: svih 100 je gotovo i bez ijednog sečenja.
+            assertThat(progress.products().get(0).wholeProductsDone()).isEqualTo(100);
+            assertThat(progress.products().get(0).wholeProductsDoneMax()).isEqualTo(100);
+        }
+
+        @Test
+        @DisplayName("sve klasično: zahtev je pun, kao i pre V89")
+        void allClassic() {
+            OrderProgress progress = run(List.of(
+                    output(SECENJE, 100), output(OBICNO, 100), output(SAVIJANJE, 100)));
+
+            assertThat(progress.requiredPieces()).isEqualTo(300);
+            assertThat(progress.percent()).isEqualByComparingTo("100.0");
+            assertThat(operation(progress, SECENJE).requiredPieces()).isEqualTo(100);
+        }
+
+        @Test
+        @DisplayName("mešovito 60 HICO + 40 klasično: sečenje treba tačno za 40")
+        void mixedRoutes() {
+            OrderProgress progress = run(List.of(
+                    output(SECENJE, 40), output(OBICNO, 40), output(HICO, 60),
+                    output(SAVIJANJE, 100)));
+
+            OperationProgress secenje = operation(progress, SECENJE);
+            assertThat(secenje.requiredPieces()).isEqualTo(40);
+            assertThat(progress.requiredPieces()).isEqualTo(240);
+            assertThat(progress.percent()).isEqualByComparingTo("100.0");
+            assertThat(progress.products().get(0).wholeProductsDone()).isEqualTo(100);
+        }
+
+        @Test
+        @DisplayName("V-a: sečenje UNAPRED se broji čim je urađeno i ne obara procenat")
+        void cutAheadCountsAtOnce() {
+            OrderProgress progress = run(List.of(output(SECENJE, 100)));
+
+            OperationProgress secenje = operation(progress, SECENJE);
+            // max(D, kroz okidače) = max(100, 0) → zahtev ostaje pun i rad se broji.
+            assertThat(secenje.requiredPieces()).isEqualTo(100);
+            assertThat(secenje.countedPieces()).isEqualTo(100);
+            assertThat(progress.requiredPieces()).isEqualTo(300);
+            assertThat(progress.percent()).isEqualByComparingTo("33.3");
+        }
+
+        @Test
+        @DisplayName("na pola: 50 kroz HICO bez sečenja već daje gotove komade")
+        void midwayThroughHico() {
+            OrderProgress progress = run(List.of(output(HICO, 50), output(SAVIJANJE, 50)));
+
+            // Zahtev za sečenjem je 0 (ništa nije išlo klasično), pa je 50
+            // komada zaista gotovo; ostatak naloga tek treba da se radi.
+            assertThat(operation(progress, SECENJE).requiredPieces()).isZero();
+            assertThat(progress.products().get(0).wholeProductsDoneMax()).isEqualTo(50);
+            assertThat(progress.percent()).isEqualByComparingTo("50.0");
+        }
+
+        private OperationProgress operation(OrderProgress progress, long operationId) {
+            return progress.products().get(0).operations().stream()
+                    .filter(o -> o.operationId() == operationId)
+                    .findFirst().orElseThrow();
+        }
+
+        private ScopeRequirementRow row(long operationId, String name, Long groupId, String groupName) {
+            return new V89Row(operationId, name, groupId, groupName);
+        }
+
+        private record V89Row(long operationId, String name, Long groupId, String groupName)
+                implements ScopeRequirementRow {
+            @Override public Long getOrderId() { return ORDER; }
+            @Override public Long getLineItemId() { return LINE; }
+            @Override public Long getProductId() { return PRODUCT; }
+            @Override public String getProductName() { return "Poklopac PA-450"; }
+            @Override public Long getOperationId() { return operationId; }
+            @Override public String getOperationName() { return name; }
+            @Override public Integer getUnitsPerProduct() { return 1; }
+            @Override public Integer getLineQuantity() { return 100; }
+            @Override public Long getOperationGroupId() { return groupId; }
+            @Override public String getOperationGroupName() { return groupName; }
+            @Override public Long getProductVariantId() { return null; }
+            @Override public String getVariantLabel() { return null; }
+        }
+    }
+
     // ── Fixtures ────────────────────────────────────────────────────────────
 
     private static OrderProgress calculate(

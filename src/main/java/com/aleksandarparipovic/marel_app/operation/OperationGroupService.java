@@ -131,6 +131,11 @@ public class OperationGroupService {
         if (operation.isArchived()) {
             throw new ConflictException("Arhivirana operacija ne ulazi u grupu.");
         }
+        // V89: uslovna prati izbor člana grupe — kad bi sama bila član, "da li
+        // se radi" i "na kojoj mašini" bi se mešali u istom redu.
+        if (operation.isConditional()) {
+            throw new ConflictException("Uslovna operacija ne može u grupu — prvo joj skini zavisnosti.");
+        }
 
         List<Operation> members = operations.findByOperationGroup_Id(groupId);
         if (members.isEmpty()) {

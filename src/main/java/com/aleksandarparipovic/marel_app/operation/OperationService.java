@@ -58,6 +58,7 @@ public class OperationService {
     private final com.aleksandarparipovic.marel_app.product_type_operation.ProductTypeOperationRepository productTypeOperationRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
+    private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository operationDependencyRepository;
 
     private WorkCodeCategory resolveWorkCodeCategory(Long id) {
         if (id == null) {
@@ -721,6 +722,84 @@ public class OperationService {
             }
             operationRepository.save(target);
         }
+    }
+
+    /**
+     * Postavlja okidače USLOVNE operacije (V89): cela lista odjednom, kao
+     * binding. Prazna lista vraća operaciju u običnu. Flag {@code is_conditional}
+     * se vodi ODAVDE — on je ⇔ „lista nije prazna", nigde se ne pali ručno.
+     *
+     * <p>Invarijante (predlog 2026-12-07, odeljak 4): okidač i uslovna dele
+     * proizvod (i baza to drži), okidač nije sâm uslovan i uslovna nije nikome
+     * okidač (bez lanaca), uslovna nije u grupi niti default. Okidač SME biti
+     * član grupe — to je cela poenta (Štancovanje obično).
+     */
+    @Transactional
+    public void setDependencies(Long operationId, List<Long> triggerOperationIds) {
+        Operation operation = operationRepository.findById(operationId)
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena: " + operationId));
+        if (operation.getProduct() == null) {
+            throw new IllegalArgumentException("Osnovna operacija ne može biti uslovna.");
+        }
+
+        List<Long> triggerIds = triggerOperationIds == null ? List.of()
+                : triggerOperationIds.stream().filter(Objects::nonNull).distinct().toList();
+
+        if (!triggerIds.isEmpty()) {
+            if (operation.getOperationGroup() != null) {
+                throw new IllegalArgumentException(
+                        "Operacija iz grupe ne može biti uslovna — uslovna prati izbor člana, ne obrnuto.");
+            }
+            if (operationDependencyRepository.existsByOperation_Id(operationId)) {
+                throw new IllegalArgumentException(
+                        "Operacija je već okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+            }
+        }
+
+        operation.getDependsOn().clear();
+        for (Long triggerId : triggerIds) {
+            if (triggerId.equals(operationId)) {
+                throw new IllegalArgumentException("Operacija ne može zavisiti od same sebe.");
+            }
+            Operation trigger = operationRepository.findById(triggerId)
+                    .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena: " + triggerId));
+            if (trigger.getProduct() == null
+                    || !trigger.getProduct().getId().equals(operation.getProduct().getId())) {
+                throw new IllegalArgumentException(
+                        "Okidač „" + trigger.getOpName() + "“ ne pripada istom proizvodu.");
+            }
+            if (trigger.isConditional()) {
+                throw new IllegalArgumentException(
+                        "Okidač „" + trigger.getOpName() + "“ je i sâm uslovna operacija — lanci zavisnosti nisu dozvoljeni.");
+            }
+            operation.getDependsOn().add(OperationDependency.builder()
+                    .operation(trigger)
+                    .requiredOperation(operation)
+                    .productId(operation.getProduct().getId())
+                    .build());
+        }
+        operation.setConditional(!triggerIds.isEmpty());
+        operationRepository.save(operation);
+    }
+
+    /** Obe strane zavisnosti jedne operacije — sekcija „Zavisnosti" na stranici. */
+    @Transactional(readOnly = true)
+    public com.aleksandarparipovic.marel_app.operation.dto.OperationDependenciesDto getDependencies(Long operationId) {
+        Operation operation = operationRepository.findById(operationId)
+                .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena: " + operationId));
+        List<com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto> dependsOn =
+                operation.getDependsOn().stream()
+                        .map(d -> new com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto(
+                                d.getOperation().getId(), operationMapper.effectiveOpName(d.getOperation())))
+                        .toList();
+        List<com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto> requiredBy =
+                operationDependencyRepository.findByOperation_Id(operationId).stream()
+                        .map(d -> new com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto(
+                                d.getRequiredOperation().getId(),
+                                operationMapper.effectiveOpName(d.getRequiredOperation())))
+                        .toList();
+        return new com.aleksandarparipovic.marel_app.operation.dto.OperationDependenciesDto(
+                operation.isConditional(), dependsOn, requiredBy);
     }
 
     /** Replaces the operation's binding with the given options, after the checks. */

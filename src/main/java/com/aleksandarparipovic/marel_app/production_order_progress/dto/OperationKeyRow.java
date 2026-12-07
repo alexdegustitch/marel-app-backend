@@ -10,4 +10,7 @@ public interface OperationKeyRow {
     Long getOperationId();
     Long getOperationGroupId();
     String getOperationGroupName();
+
+    /** V89 — uslovna operacija: zahtev joj je dinamičan (prati okidače). */
+    Boolean getConditional();
 }

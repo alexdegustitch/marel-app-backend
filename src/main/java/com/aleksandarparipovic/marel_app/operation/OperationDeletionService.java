@@ -138,6 +138,15 @@ public class OperationDeletionService {
                     .formatted(operation.getOperationGroup().getName()));
         }
 
+        // V89: the FK refuses deleting a conditional somebody still triggers;
+        // said here so the screen explains instead of surfacing a constraint.
+        long triggeredBy = count(
+                "SELECT count(*) FROM operation_dependencies WHERE required_operation_id = :id", id);
+        if (triggeredBy > 0) {
+            blockers.add(("Operacija je uslov drugim operacijama (%d) — prvo skinite zavisnosti.")
+                    .formatted(triggeredBy));
+        }
+
         long normVersions = count(
                 "SELECT count(*) FROM operation_norm_versions WHERE operation_id = :id", id);
 
