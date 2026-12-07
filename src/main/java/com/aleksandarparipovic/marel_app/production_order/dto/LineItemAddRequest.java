@@ -17,6 +17,8 @@ public record LineItemAddRequest(
         @NotNull Long productId,
         /** Required when the product has live variants, as on the order form. */
         Long productVariantId,
+        /** V88: which identity of the product is ordered; NULL = the main product itself. */
+        Long productSubstituteId,
         @NotNull @Min(1) Integer quantity,
         LocalDate deliveryDeadline,
         String description,

@@ -99,7 +99,7 @@ class CustomerOrdersPageIT extends AbstractIntegrationTest {
                 false, false, false,
                 List.of(),
                 List.of(new ProductionOrderCreateRequest.LineItemRequest(
-                        product.getId(), null, null, "bez posebne napomene", 1, null,
+                        product.getId(), null, null, null, "bez posebne napomene", 1, null,
                         List.of(new ProductionOrderCreateRequest.QuantityRequest(1, null)))),
                 null));
     }
@@ -112,7 +112,7 @@ class CustomerOrdersPageIT extends AbstractIntegrationTest {
         List<ProductionOrderCreateRequest.LineItemRequest> lines = lineNote == null
                 ? List.of()
                 : List.of(new ProductionOrderCreateRequest.LineItemRequest(
-                        aProduct().getId(), null, null, lineNote, 1, null,
+                        aProduct().getId(), null, null, null, lineNote, 1, null,
                         List.of(new ProductionOrderCreateRequest.QuantityRequest(5, null))));
 
         return productionOrderService.create(new ProductionOrderCreateRequest(
@@ -284,10 +284,10 @@ class CustomerOrdersPageIT extends AbstractIntegrationTest {
                 List.of(),
                 List.of(
                         new ProductionOrderCreateRequest.LineItemRequest(
-                                aProduct().getId(), null, null, "obična obrada", 1, null,
+                                aProduct().getId(), null, null, null, "obična obrada", 1, null,
                                 List.of(new ProductionOrderCreateRequest.QuantityRequest(1, null))),
                         new ProductionOrderCreateRequest.LineItemRequest(
-                                aProduct().getId(), null, null, "lakirati u sivo", 2, null,
+                                aProduct().getId(), null, null, null, "lakirati u sivo", 2, null,
                                 List.of(new ProductionOrderCreateRequest.QuantityRequest(1, null)))),
                 null));
 

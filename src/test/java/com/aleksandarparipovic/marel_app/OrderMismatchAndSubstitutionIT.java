@@ -197,7 +197,7 @@ class OrderMismatchAndSubstitutionIT extends AbstractIntegrationTest {
 
         Product newcomer = aProduct("Presovanje");
         ProductionOrderDetailDto detail = orderService.addLineItem(order.getId(),
-                new LineItemAddRequest(newcomer.getId(), null, 7, null, "hitno", null, null));
+                new LineItemAddRequest(newcomer.getId(), null, null, 7, null, "hitno", null, null));
 
         assertThat(detail.lineItems()).hasSize(2);
         ProductionOrderLineItemDto added = detail.lineItems().stream()
@@ -219,7 +219,7 @@ class OrderMismatchAndSubstitutionIT extends AbstractIntegrationTest {
                 .get(0).getId();
 
         ProductionOrderDetailDto detail = orderService.addLineItem(order.getId(),
-                new LineItemAddRequest(product.getId(), null, 4, null, null, null, lineId));
+                new LineItemAddRequest(product.getId(), null, null, 4, null, null, null, lineId));
 
         ProductionOrderLineItemDto line = detail.lineItems().stream()
                 .filter(li -> li.id().equals(lineId)).findFirst().orElseThrow();
@@ -230,7 +230,7 @@ class OrderMismatchAndSubstitutionIT extends AbstractIntegrationTest {
         // A merge target that does not match the product is refused.
         Product other = aProduct("Presovanje");
         assertThatThrownBy(() -> orderService.addLineItem(order.getId(),
-                new LineItemAddRequest(other.getId(), null, 1, null, null, null, lineId)))
+                new LineItemAddRequest(other.getId(), null, null, 1, null, null, null, lineId)))
                 .isInstanceOf(ConflictException.class);
     }
 

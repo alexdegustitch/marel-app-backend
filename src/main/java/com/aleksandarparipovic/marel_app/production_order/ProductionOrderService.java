@@ -124,6 +124,7 @@ public class ProductionOrderService {
     private final OrderProgressService orderProgressService;
     private final PasswordConfirmationService passwordConfirmation;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantLineResolver productVariantLineResolver;
+    private final com.aleksandarparipovic.marel_app.product_substitute.ProductSubstituteLineResolver productSubstituteLineResolver;
     private final DisplayNameService displayNameService;
 
     @Transactional
@@ -193,6 +194,9 @@ public class ProductionOrderService {
                 // V78: a product with live variants is ordered AS a variant.
                 lineItem.setProductVariant(
                         productVariantLineResolver.resolveForLine(product, itemReq.productVariantId()));
+                // V88: the exact identity ordered — NULL = the main product itself.
+                lineItem.setProductSubstitute(
+                        productSubstituteLineResolver.resolveForLine(product, itemReq.productSubstituteId()));
                 lineItem.setQuantity(totalQty);
                 lineItem.setProductDescription(itemReq.description());
                 lineItem.setNote(itemReq.note());
@@ -300,6 +304,17 @@ public class ProductionOrderService {
 
     private OrderEmailState.Item emailItem(ProductionOrderLineItem item) {
         String name = item.getProduct() == null ? "-" : item.getProduct().getProductName();
+        // A line ordered under a substitute identity (V88) is that identity on
+        // the documents: its own name, with its code so the factory floor and
+        // the customer read the same article.
+        if (item.getProductSubstitute() != null) {
+            var substitute = item.getProductSubstitute();
+            name = substitute.getName();
+            String identifier = substitute.getCode() != null ? substitute.getCode() : substitute.getCatalogNumber();
+            if (identifier != null) {
+                name += " (" + identifier + ")";
+            }
+        }
         // The ordered variant belongs in the name: without it two lines of the
         // same product in different materials read as one product ordered twice.
         String variant = variantSuffix(item.getProductVariant());
@@ -328,7 +343,8 @@ public class ProductionOrderService {
 
         return new OrderEmailState.Item(
                 emailItemKey(item.getProduct() == null ? null : item.getProduct().getId(),
-                        item.getProductVariant() == null ? null : item.getProductVariant().getId()),
+                        item.getProductVariant() == null ? null : item.getProductVariant().getId(),
+                        item.getProductSubstitute() == null ? null : item.getProductSubstitute().getId()),
                 name,
                 quantity,
                 blankToNull(item.getNote()));
@@ -338,10 +354,19 @@ public class ProductionOrderService {
      * What makes a line "the same line" across two saves. The product alone is
      * not enough once a product has variants: two lines differing only in
      * variant would pair with each other and a quantity would read as changed.
+     * Since V88 the ordered IDENTITY counts too: the same product under another
+     * code is another line. A line without either keeps the pre-V78 key, so old
+     * diffs stay comparable.
      */
-    private static String emailItemKey(Long productId, Long variantId) {
-        String product = productId == null ? "-" : String.valueOf(productId);
-        return variantId == null ? product : product + "#" + variantId;
+    private static String emailItemKey(Long productId, Long variantId, Long substituteId) {
+        String key = productId == null ? "-" : String.valueOf(productId);
+        if (variantId != null) {
+            key += "#" + variantId;
+        }
+        if (substituteId != null) {
+            key += "#s" + substituteId;
+        }
+        return key;
     }
 
     /**
@@ -596,7 +621,8 @@ public class ProductionOrderService {
                 substitutionTrail
                         .computeIfAbsent(emailItemKey(
                                 existing.getProduct() == null ? null : existing.getProduct().getId(),
-                                existing.getProductVariant() == null ? null : existing.getProductVariant().getId()),
+                                existing.getProductVariant() == null ? null : existing.getProductVariant().getId(),
+                                existing.getProductSubstitute() == null ? null : existing.getProductSubstitute().getId()),
                                 key -> new java.util.ArrayDeque<>())
                         .addLast(existing);
             }
@@ -648,6 +674,9 @@ public class ProductionOrderService {
                 // V78: a product with live variants is ordered AS a variant.
                 lineItem.setProductVariant(
                         productVariantLineResolver.resolveForLine(product, itemReq.productVariantId()));
+                // V88: the exact identity ordered — NULL = the main product itself.
+                lineItem.setProductSubstitute(
+                        productSubstituteLineResolver.resolveForLine(product, itemReq.productSubstituteId()));
                 lineItem.setQuantity(totalQty);
                 lineItem.setProductDescription(itemReq.description());
                 lineItem.setNote(itemReq.note());
@@ -659,7 +688,8 @@ public class ProductionOrderService {
                 // back their own.
                 java.util.ArrayDeque<ProductionOrderLineItem> replaced = substitutionTrail.get(emailItemKey(
                         itemReq.productId(),
-                        lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().getId()));
+                        lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().getId(),
+                        lineItem.getProductSubstitute() == null ? null : lineItem.getProductSubstitute().getId()));
                 if (replaced != null && !replaced.isEmpty()) {
                     ProductionOrderLineItem predecessor = replaced.pollFirst();
                     lineItem.setSubstitutedFrom(predecessor.getSubstitutedFrom());
@@ -732,7 +762,9 @@ public class ProductionOrderService {
         // so a stale screen cannot grow the wrong line.
         boolean sameProduct = item.getProduct() != null && item.getProduct().getId().equals(req.productId());
         Long itemVariantId = item.getProductVariant() == null ? null : item.getProductVariant().getId();
-        if (!sameProduct || !Objects.equals(itemVariantId, req.productVariantId())) {
+        Long itemSubstituteId = item.getProductSubstitute() == null ? null : item.getProductSubstitute().getId();
+        if (!sameProduct || !Objects.equals(itemVariantId, req.productVariantId())
+                || !Objects.equals(itemSubstituteId, req.productSubstituteId())) {
             throw new ConflictException("Izabrana stavka ne odgovara proizvodu i varijanti koji se dodaju.");
         }
 
@@ -775,6 +807,9 @@ public class ProductionOrderService {
         lineItem.setProduct(product);
         lineItem.setProductVariant(
                 productVariantLineResolver.resolveForLine(product, req.productVariantId()));
+        // V88: the exact identity ordered — NULL = the main product itself.
+        lineItem.setProductSubstitute(
+                productSubstituteLineResolver.resolveForLine(product, req.productSubstituteId()));
         lineItem.setQuantity(req.quantity());
         lineItem.setProductDescription(req.description());
         lineItem.setNote(req.note());
@@ -848,6 +883,9 @@ public class ProductionOrderService {
         substitute.setProduct(original.getProduct());
         substitute.setProductVariant(
                 productVariantLineResolver.resolveForLine(original.getProduct(), req.productVariantId()));
+        // The remainder is still the same ordered identity (V88) — only the
+        // variant changes hands here.
+        substitute.setProductSubstitute(original.getProductSubstitute());
         substitute.setQuantity(remainder);
         substitute.setProductDescription(original.getProductDescription());
         // Right after the original, so the two read as one story on the order.
