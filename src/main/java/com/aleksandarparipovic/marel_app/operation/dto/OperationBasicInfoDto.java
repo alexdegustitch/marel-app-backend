@@ -15,6 +15,9 @@ public record OperationBasicInfoDto(
         Boolean groupDefault,
         String bindingAttributeName,
         Long bindingOptionId,
-        String bindingOptionValue
+        String bindingOptionValue,
+        /** The whole binding, one row per attribute (AND); the three singular
+         *  fields above carry its first row for pre-multi clients. */
+        java.util.List<OperationBindingDto> bindings
 ) {
 }

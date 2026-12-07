@@ -5,6 +5,7 @@ import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.employee.Employee;
 import com.aleksandarparipovic.marel_app.employee.dto.EmployeeDto;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationBasicInfoDto;
+import com.aleksandarparipovic.marel_app.operation.dto.OperationBindingDto;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -51,26 +52,49 @@ public class OperationMapper {
             dto.setOperationGroupName(o.getOperationGroup().getName());
         }
         dto.setGroupDefault(o.isGroupDefault());
-        // One row by the service's rule (SPEC odluka 4); first() is the whole set.
-        o.getVariantBindings().stream().findFirst().ifPresent(binding -> {
-            dto.setBindingAttributeId(binding.getAttribute().getId());
-            dto.setBindingAttributeName(binding.getAttribute().getName());
-            dto.setBindingOptionId(binding.getOption().getId());
-            dto.setBindingOptionValue(binding.getOption().getValue());
-        });
+        java.util.List<OperationBindingDto> bindings = bindingDtos(o);
+        dto.setBindings(bindings);
+        // The singular fields stay filled (first row) for clients from before
+        // the multi-attribute binding; the list is the whole truth.
+        if (!bindings.isEmpty()) {
+            OperationBindingDto first = bindings.get(0);
+            dto.setBindingAttributeId(first.attributeId());
+            dto.setBindingAttributeName(first.attributeName());
+            dto.setBindingOptionId(first.optionId());
+            dto.setBindingOptionValue(first.optionValue());
+        }
         return dto;
     }
 
     public OperationBasicInfoDto toBasicDto(Operation o){
         Long workCodeCategoryId = o.getWorkCodeCategory() != null ? o.getWorkCodeCategory().getId() : null;
-        OperationVariantOption binding = o.getVariantBindings().stream().findFirst().orElse(null);
+        java.util.List<OperationBindingDto> bindings = bindingDtos(o);
+        OperationBindingDto first = bindings.isEmpty() ? null : bindings.get(0);
         return new OperationBasicInfoDto(
                 o.getId(), effectiveOpName(o), o.getMinNorm(), workCodeCategoryId,
                 o.getOperationGroup() == null ? null : o.getOperationGroup().getId(),
                 o.getOperationGroup() == null ? null : o.getOperationGroup().getName(),
                 o.isGroupDefault(),
-                binding == null ? null : binding.getAttribute().getName(),
-                binding == null ? null : binding.getOption().getId(),
-                binding == null ? null : binding.getOption().getValue());
+                first == null ? null : first.attributeName(),
+                first == null ? null : first.optionId(),
+                first == null ? null : first.optionValue(),
+                bindings);
+    }
+
+    /**
+     * The operation's whole binding, one row per attribute, ordered by
+     * attribute name so every reader draws the same label.
+     */
+    public static java.util.List<OperationBindingDto> bindingDtos(Operation o) {
+        return o.getVariantBindings().stream()
+                .map(b -> new OperationBindingDto(
+                        b.getAttribute().getId(),
+                        b.getAttribute().getName(),
+                        b.getOption().getId(),
+                        b.getOption().getValue()))
+                .sorted(java.util.Comparator.comparing(
+                        OperationBindingDto::attributeName,
+                        java.text.Collator.getInstance(new java.util.Locale("sr"))))
+                .toList();
     }
 }

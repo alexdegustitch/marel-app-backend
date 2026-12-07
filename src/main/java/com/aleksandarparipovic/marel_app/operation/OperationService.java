@@ -257,14 +257,15 @@ public class OperationService {
          * The V77 binding, read from the entity rather than joined into the
          * projection above: the table takes one row per attribute, so a join
          * could return this operation more than once and break the Optional.
-         * One row is the service's rule (SPEC odluka 4), so first() is the set.
          */
-        operationRepository.findById(id)
-                .flatMap(operation -> operation.getVariantBindings().stream().findFirst())
-                .ifPresent(binding -> {
-                    dto.setBindingAttributeName(binding.getAttribute().getName());
-                    dto.setBindingOptionValue(binding.getOption().getValue());
-                });
+        operationRepository.findById(id).ifPresent(operation -> {
+            List<OperationBindingDto> bindings = OperationMapper.bindingDtos(operation);
+            dto.setBindings(bindings);
+            if (!bindings.isEmpty()) {
+                dto.setBindingAttributeName(bindings.get(0).attributeName());
+                dto.setBindingOptionValue(bindings.get(0).optionValue());
+            }
+        });
 
         return dto;
     }
@@ -677,11 +678,12 @@ public class OperationService {
         // V77: the binding travels with creation so the AddOperationsDrawer can
         // say "važi za Prohrom" in one request. Group membership is NOT set
         // here — a group has its own invariants and its own endpoints.
-        if (request.getVariantAttributeOptionId() != null) {
+        List<Long> bindingOptionIds = request.resolvedBindingOptionIds();
+        if (!bindingOptionIds.isEmpty()) {
             if (operation.getProduct() == null) {
                 throw new IllegalArgumentException("Osnovna operacija nema varijante, pa ni binding.");
             }
-            applyBinding(operation, request.getVariantAttributeOptionId());
+            applyBinding(operation, bindingOptionIds);
         }
         operation = operationRepository.save(operation);
 
@@ -693,15 +695,16 @@ public class OperationService {
     }
 
     /**
-     * Sets or clears the binding: the attribute value this operation exists
-     * for (SPEC odluka 4 — exactly one value, or none).
+     * Sets or clears the binding: the attribute values this operation exists
+     * for — at most one value per attribute, combined with AND (a variant must
+     * carry every listed value). An empty list clears the binding.
      *
      * <p>On a group member the change is applied to EVERY member: the members
      * share the binding set by invariant, and changing them together is the
      * only edit that keeps it true.
      */
     @Transactional
-    public void setBinding(Long operationId, Long variantAttributeOptionId) {
+    public void setBinding(Long operationId, List<Long> variantAttributeOptionIds) {
         Operation operation = operationRepository.findById(operationId)
                 .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena: " + operationId));
         if (operation.getProduct() == null) {
@@ -711,34 +714,50 @@ public class OperationService {
                 ? List.of(operation)
                 : operationRepository.findByOperationGroup_Id(operation.getOperationGroup().getId());
         for (Operation target : targets) {
-            if (variantAttributeOptionId == null) {
+            if (variantAttributeOptionIds == null || variantAttributeOptionIds.isEmpty()) {
                 target.getVariantBindings().clear();
             } else {
-                applyBinding(target, variantAttributeOptionId);
+                applyBinding(target, variantAttributeOptionIds);
             }
             operationRepository.save(target);
         }
     }
 
-    /** Replaces the operation's binding with the one option, after the checks. */
-    private void applyBinding(Operation operation, Long optionId) {
-        VariantAttributeOption option = variantAttributeOptionRepository.findById(optionId)
-                .orElseThrow(() -> new EntityNotFoundException("Opcija varijantnog atributa nije pronađena: " + optionId));
+    /** Replaces the operation's binding with the given options, after the checks. */
+    private void applyBinding(Operation operation, List<Long> optionIds) {
         Product product = operation.getProduct();
-        if (product.getProductType() == null
-                || !option.getAttribute().getProductType().getId().equals(product.getProductType().getId())) {
-            throw new IllegalArgumentException("Opcija ne pripada tipu ovog proizvoda.");
-        }
-        if (option.isArchived() || option.getAttribute().isArchived()) {
-            throw new IllegalArgumentException(
-                    "Opcija „" + option.getValue() + "“ je arhivirana i ne ulazi u nove bindinge.");
+        // One value per attribute (uq_ovo_operation_attr) — checked here so the
+        // refusal names the attribute instead of surfacing a constraint error.
+        Map<Long, VariantAttributeOption> byAttribute = new java.util.LinkedHashMap<>();
+        for (Long optionId : optionIds) {
+            if (optionId == null) {
+                continue;
+            }
+            VariantAttributeOption option = variantAttributeOptionRepository.findById(optionId)
+                    .orElseThrow(() -> new EntityNotFoundException("Opcija varijantnog atributa nije pronađena: " + optionId));
+            if (product.getProductType() == null
+                    || !option.getAttribute().getProductType().getId().equals(product.getProductType().getId())) {
+                throw new IllegalArgumentException("Opcija ne pripada tipu ovog proizvoda.");
+            }
+            if (option.isArchived() || option.getAttribute().isArchived()) {
+                throw new IllegalArgumentException(
+                        "Opcija „" + option.getValue() + "“ je arhivirana i ne ulazi u nove bindinge.");
+            }
+            VariantAttributeOption previous = byAttribute.put(option.getAttribute().getId(), option);
+            if (previous != null && !previous.getId().equals(option.getId())) {
+                throw new IllegalArgumentException(
+                        "Atribut „" + option.getAttribute().getName()
+                                + "“ može nositi najviše jednu vrednost u bindingu.");
+            }
         }
         operation.getVariantBindings().clear();
-        operation.getVariantBindings().add(OperationVariantOption.builder()
-                .operation(operation)
-                .attribute(option.getAttribute())
-                .option(option)
-                .build());
+        for (VariantAttributeOption option : byAttribute.values()) {
+            operation.getVariantBindings().add(OperationVariantOption.builder()
+                    .operation(operation)
+                    .attribute(option.getAttribute())
+                    .option(option)
+                    .build());
+        }
     }
 
     /**

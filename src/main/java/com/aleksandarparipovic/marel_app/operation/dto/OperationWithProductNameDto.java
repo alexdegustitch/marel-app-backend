@@ -41,19 +41,21 @@ public class OperationWithProductNameDto {
     private Boolean standalone;
 
     /*
-     * The V77 binding — the variant this operation exists for. Filled AFTER the
-     * projection rather than inside it: the table takes one row per attribute,
-     * so a join in the constructor query could return the operation twice and
-     * turn a detail page into a NonUniqueResult. The service reads the single
-     * row the rule allows and sets these.
+     * The V77 binding — the variant values this operation exists for. Filled
+     * AFTER the projection rather than inside it: the table takes one row per
+     * attribute, so a join in the constructor query could return the operation
+     * more than once and turn a detail page into a NonUniqueResult. The service
+     * reads the entity's rows and sets these.
      *
-     * All four null = the operation applies to every variant of its product,
-     * which is what every pre-V77 operation means.
+     * Empty list and null singles = the operation applies to every variant of
+     * its product, which is what every pre-V77 operation means.
      */
-    /** e.g. "Navrtka" — which attribute the operation is bound on. */
+    /** e.g. "Navrtka" — the FIRST bound attribute, for pre-multi clients. */
     private String bindingAttributeName;
     /** e.g. "Cu" — the value of that attribute. */
     private String bindingOptionValue;
+    /** The whole binding — one row per attribute, AND across rows. */
+    private java.util.List<OperationBindingDto> bindings;
 
     /** Null = live. The page opens either way; archived draws the banner. */
     private java.time.OffsetDateTime archivedAt;

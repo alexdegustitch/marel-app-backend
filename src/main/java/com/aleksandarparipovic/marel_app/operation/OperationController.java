@@ -101,16 +101,16 @@ public class OperationController {
     }
 
     /**
-     * Sets or clears the binding — the attribute value the operation exists
-     * for. On a group member it changes every member, because members share
-     * the binding set by invariant.
+     * Sets or clears the binding — the attribute values the operation exists
+     * for (at most one per attribute, AND). On a group member it changes every
+     * member, because members share the binding set by invariant.
      */
     @PutMapping("/{id}/binding")
     public ResponseEntity<Void> setBinding(
             @PathVariable Long id,
             @RequestBody OperationBindingRequest request
     ){
-        operationService.setBinding(id, request.getVariantAttributeOptionId());
+        operationService.setBinding(id, request.resolvedOptionIds());
         return ResponseEntity.noContent().build();
     }
 

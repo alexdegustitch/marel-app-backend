@@ -58,10 +58,15 @@ public class OperationDto {
     /**
      * The binding: the attribute value this operation exists for. All four null
      * = the operation applies to every variant of its product (every pre-V77
-     * operation). The karton badge and the "važi za" chip read these.
+     * operation). The karton badge and the "važi za" chip read these. Since the
+     * multi-attribute binding they carry the FIRST row of {@link #bindings};
+     * the list is the whole truth.
      */
     private Long bindingAttributeId;
     private String bindingAttributeName;
     private Long bindingOptionId;
     private String bindingOptionValue;
+
+    /** The whole binding — one row per attribute, AND across rows; empty = every variant. */
+    private java.util.List<OperationBindingDto> bindings;
 }

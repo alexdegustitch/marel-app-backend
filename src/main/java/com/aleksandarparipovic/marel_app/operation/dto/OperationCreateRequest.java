@@ -48,6 +48,22 @@ public class OperationCreateRequest {
      */
     private Long variantAttributeOptionId;
 
+    /**
+     * The multi-attribute spelling of the binding — at most one value per
+     * attribute, combined with AND. When present it wins over the singular
+     * field above, which stays honored for older clients.
+     */
+    private java.util.List<Long> variantAttributeOptionIds;
+
+    /** The requested binding under either spelling; never null. */
+    public java.util.List<Long> resolvedBindingOptionIds() {
+        if (variantAttributeOptionIds != null) {
+            return variantAttributeOptionIds;
+        }
+        return variantAttributeOptionId == null
+                ? java.util.List.of() : java.util.List.of(variantAttributeOptionId);
+    }
+
     /** V77 — step within the product; equal numbers run in parallel. */
     private Integer sortOrder;
 }

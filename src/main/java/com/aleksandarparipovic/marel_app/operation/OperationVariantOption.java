@@ -13,10 +13,12 @@ import lombok.*;
  * with one norm and one history. An operation with no binding rows applies to
  * every variant of its product, which is what every pre-V77 operation means.
  *
- * <p>The service keeps it to ONE row per operation (SPEC odluka 4); the table
- * takes one per attribute (AND-semantics) so relaxing that someday is a
- * validation change, not a migration. The attribute is denormalized for the
- * same composite-FK reason as in {@code product_variant_values}.
+ * <p>One row PER ATTRIBUTE (uq_ovo_operation_attr), AND-semantics across rows:
+ * the operation exists for variants carrying EVERY listed value. SPEC odluka 4
+ * originally narrowed this to one row per operation altogether; that service
+ * rule was lifted in December 2026 — exactly the relaxation the schema was
+ * shaped for, so nothing migrated. The attribute is denormalized for the same
+ * composite-FK reason as in {@code product_variant_values}.
  */
 @Entity
 @Table(name = "operation_variant_options")
