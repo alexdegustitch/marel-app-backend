@@ -38,6 +38,17 @@ public class ProductionOrderLineItem {
     @JoinColumn(name = "product_variant_id")
     private com.aleksandarparipovic.marel_app.product_variant.ProductVariant productVariant;
 
+    /**
+     * Which IDENTITY of the product this line orders (V88): NULL = the main
+     * product itself; set = that substitute's name/code/catalogue number go on
+     * the documents. The composite FK proves it belongs to this line's product.
+     * Everything downstream (razrada, progress, work) keys on the product and
+     * ignores this — that is the whole point of substitutes.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_substitute_id")
+    private com.aleksandarparipovic.marel_app.product_substitute.ProductSubstitute productSubstitute;
+
     @Column(name = "quantity", nullable = false)
     private Integer quantity;
 

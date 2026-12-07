@@ -515,9 +515,10 @@ public class SecurityConfig {
                          */
                         .requestMatchers(HttpMethod.GET,
                                 "/api/product-variants/**",
+                                "/api/product-substitutes/**",
                                 "/api/operation-groups/**")
                             .authenticated()
-                        .requestMatchers("/api/product-variants/**")
+                        .requestMatchers("/api/product-variants/**", "/api/product-substitutes/**")
                             .access(permission(AppPermission.PRODUCT_MANAGE))
                         .requestMatchers("/api/operation-groups/**")
                             .access(permission(AppPermission.OPERATION_MANAGE))

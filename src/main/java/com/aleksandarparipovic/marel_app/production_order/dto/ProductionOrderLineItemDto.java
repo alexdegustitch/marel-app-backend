@@ -16,6 +16,11 @@ public record ProductionOrderLineItemDto(
          * that carries no values.
          */
         String productVariantAttributes,
+        /** V88: the ordered identity — all four null on a line ordered as the main product. */
+        Long productSubstituteId,
+        String productSubstituteName,
+        String productSubstituteCode,
+        String productSubstituteCatalogNumber,
         String productDescription,
         Integer lineOrder,
         String note,

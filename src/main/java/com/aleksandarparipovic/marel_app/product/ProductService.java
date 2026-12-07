@@ -66,6 +66,7 @@ public class ProductService {
     private final OrderProgressService orderProgressService;
     private final OpenRequestBlockers openRequestBlockers;
     private final DisplayNameService displayNameService;
+    private final com.aleksandarparipovic.marel_app.product_substitute.ProductSubstituteRepository productSubstituteRepository;
 
     @Transactional
     @CacheEvict(value = "product-options", allEntries = true)
@@ -81,10 +82,17 @@ public class ProductService {
                 && productRepository.existsByProductCodeIgnoreCaseAndArchivedAtIsNull(productCode)) {
             throw new IllegalArgumentException("Proizvod sa ovom šifrom već postoji.");
         }
+        if (productCode != null && !productCode.isBlank()
+                && productSubstituteRepository.codeTakenByAnother(productCode, null)) {
+            throw new IllegalArgumentException("Zamenski proizvod sa ovom šifrom već postoji — kod mora biti jedinstven.");
+        }
 
         String catalogNumber = blankToNull(request.getCatalogNumber());
         if (catalogNumber != null && productRepository.catalogNumberTakenByAnother(catalogNumber, null)) {
             throw new IllegalArgumentException("Proizvod sa tim kataloškim brojem već postoji.");
+        }
+        if (catalogNumber != null && productSubstituteRepository.catalogNumberTakenByAnother(catalogNumber, null)) {
+            throw new IllegalArgumentException("Zamenski proizvod sa tim kataloškim brojem već postoji — kataloški broj mora biti jedinstven.");
         }
 
         Product product = Product.builder()
@@ -130,6 +138,10 @@ public class ProductService {
                     && productRepository.productCodeTakenByAnother(productCode, productId)) {
                 throw new IllegalArgumentException("Proizvod sa tim kodom već postoji.");
             }
+            if (productCode != null
+                    && productSubstituteRepository.codeTakenByAnother(productCode, null)) {
+                throw new IllegalArgumentException("Zamenski proizvod sa tim kodom već postoji — kod mora biti jedinstven.");
+            }
             product.setProductCode(productCode);
         }
         if (request.getDescription() != null) {
@@ -149,6 +161,10 @@ public class ProductService {
             if (catalogNumber != null
                     && productRepository.catalogNumberTakenByAnother(catalogNumber, productId)) {
                 throw new IllegalArgumentException("Proizvod sa tim kataloškim brojem već postoji.");
+            }
+            if (catalogNumber != null
+                    && productSubstituteRepository.catalogNumberTakenByAnother(catalogNumber, null)) {
+                throw new IllegalArgumentException("Zamenski proizvod sa tim kataloškim brojem već postoji — kataloški broj mora biti jedinstven.");
             }
             product.setCatalogNumber(catalogNumber);
         }
@@ -183,9 +199,24 @@ public class ProductService {
     }
 
     public List<ProductOptionDto> getAllProducts(){
+        // One read for every live substitute, so the picker can find a product
+        // by any of its identities (V88) without an N+1 walk.
+        Map<Long, List<String>> substituteCodes = productSubstituteRepository.findAllLiveActive()
+                .stream()
+                .collect(Collectors.groupingBy(
+                        s -> s.getProduct().getId(),
+                        Collectors.flatMapping(
+                                s -> java.util.stream.Stream.of(s.getCode(), s.getCatalogNumber(), s.getName())
+                                        .filter(java.util.Objects::nonNull),
+                                Collectors.toList())));
         return productRepository.findByArchivedAtIsNullOrderByProductNameAsc()
                 .stream()
-                .map(productMapper::toDtoOption)
+                .map(p -> {
+                    ProductOptionDto option = productMapper.toDtoOption(p);
+                    List<String> codes = substituteCodes.get(p.getId());
+                    return codes == null ? option
+                            : new ProductOptionDto(option.id(), option.name(), option.isVirtual(), codes);
+                })
                 .toList();
     }
 
