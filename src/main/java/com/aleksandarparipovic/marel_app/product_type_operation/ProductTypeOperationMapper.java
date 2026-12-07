@@ -21,6 +21,22 @@ public class ProductTypeOperationMapper {
                 .normRequired(o.getNormRequired())
                 .sortOrder(o.getSortOrder())
                 .active(o.getIsActive())
+                .bindingAttributes(o.getBindingAttributes().stream()
+                        .map(b -> new ProductTypeOperationDto.BindingAttributeRef(
+                                b.getAttribute().getId(), b.getAttribute().getName()))
+                        .sorted(java.util.Comparator.comparing(
+                                ProductTypeOperationDto.BindingAttributeRef::attributeName,
+                                java.text.Collator.getInstance(java.util.Locale.of("sr"))))
+                        .toList())
+                .groupName(o.getGroupName())
+                .groupDefault(o.getGroupDefault())
+                .conditional(o.getConditional())
+                .dependsOn(o.getDependsOn().stream()
+                        .map(d -> new ProductTypeOperationDto.DependencyRef(
+                                d.getOperation().getId(), d.getOperation().getOpName()))
+                        .sorted(java.util.Comparator.comparing(
+                                ProductTypeOperationDto.DependencyRef::templateOperationId))
+                        .toList())
                 .build();
     }
 }

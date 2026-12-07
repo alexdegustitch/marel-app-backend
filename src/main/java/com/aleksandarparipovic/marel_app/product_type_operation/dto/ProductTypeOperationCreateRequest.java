@@ -31,4 +31,17 @@ public class ProductTypeOperationCreateRequest {
     private Boolean normRequired;
 
     private Integer sortOrder;
+
+    /** V90 — atributi koji određuju operaciju (bez vrednosti); prazno/odsutno = nijedan. */
+    private java.util.List<Long> bindingAttributeIds;
+
+    /** V90 — template grupa zamenjivih mašina, po nazivu; blank/odsutno = bez grupe. */
+    @Size(max = 255, message = "Naziv grupe je predugačak.")
+    private String groupName;
+
+    /** V90 — da kopija ovog člana postane default žive grupe. Podrazumevano false. */
+    private Boolean groupDefault;
+
+    /** V90 — okidači (id-jevi template operacija istog tipa); prazno = obična operacija. */
+    private java.util.List<Long> triggerIds;
 }
