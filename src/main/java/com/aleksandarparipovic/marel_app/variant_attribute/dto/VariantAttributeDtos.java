@@ -79,4 +79,27 @@ public final class VariantAttributeDtos {
         private String value;
         private Integer sortOrder;
     }
+
+    /**
+     * What stands in the way of DELETING an attribute (not archiving it), said
+     * before the dialog asks anything.
+     *
+     * @param deletable true when {@code blockers} is empty
+     * @param blockers  one sentence per reason, in Serbian, ready to print
+     * @param options   how many values would go with it — nothing stands in the
+     *                  way of that, but the dialog says it out loud
+     */
+    public record VariantAttributeDeletePreview(
+            boolean deletable,
+            List<String> blockers,
+            long options
+    ) {
+    }
+
+    /** Same question for one value of an attribute. */
+    public record VariantAttributeOptionDeletePreview(
+            boolean deletable,
+            List<String> blockers
+    ) {
+    }
 }
