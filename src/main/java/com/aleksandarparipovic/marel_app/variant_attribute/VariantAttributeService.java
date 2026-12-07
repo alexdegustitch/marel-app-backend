@@ -122,8 +122,10 @@ public class VariantAttributeService {
     /**
      * Why this attribute cannot be deleted, counted rather than guessed.
      *
-     * <p>The only two things that can reference an attribute's values are an
-     * operation's binding and a product variant. Kartoni and orders never name
+     * <p>Three things can reference an attribute: an operation's binding, a
+     * product variant (both through its values), and — since V90 — a product
+     * type's operation template, which names the attribute itself (no value).
+     * Kartoni and orders never name
      * an attribute themselves — they reach it only THROUGH one of those two
      * (a karton line through a bound operation, an order line through a
      * variant) — so their counts are reported as the consequence of the first
@@ -160,6 +162,17 @@ public class VariantAttributeService {
             if (workLogs > 0) {
                 blockers.add("Te operacije su unete u smene kartona (%d %s).".formatted(workLogs, unosa(workLogs)));
             }
+        }
+
+        // V90 — šablon tipa je treći korisnik: red u binding tabeli šablona
+        // znači da bi brisanje atributa promenilo šta se nudi pri kopiranju.
+        long templateOperations = count("""
+                SELECT count(DISTINCT product_type_operation_id)
+                FROM product_type_operation_binding_attributes
+                WHERE variant_attribute_id = :id
+                """, id);
+        if (templateOperations > 0) {
+            blockers.add("Atribut određuje operacije u šablonu tipa (%d).".formatted(templateOperations));
         }
 
         long variants = count("""

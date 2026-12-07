@@ -75,6 +75,49 @@ public class ProductTypeOperation {
     @Builder.Default
     private Integer sortOrder = 0;
 
+    /**
+     * V90 — template grupa zamenjivih mašina: operacije ISTOG TIPA sa istim
+     * nazivom ovde su jedan posao na različitim mašinama. Pri kopiranju povučeni
+     * članovi se materijalizuju kao JEDNA živa {@code operation_groups} grupa po
+     * nazivu. NULL = obična pojedinačna operacija.
+     */
+    @Column(name = "group_name", length = 255)
+    private String groupName;
+
+    /**
+     * Član koga kopija postavlja za default žive grupe — KAD je povučen; inače
+     * default postaje prvi povučeni (vlasnikova odluka 3). Najviše jedan po
+     * (tip, grupa) — ux_pto_one_group_default.
+     */
+    @Column(name = "is_group_default", nullable = false)
+    @Builder.Default
+    private Boolean groupDefault = false;
+
+    /**
+     * V90 — ogledalo operations.is_conditional (V89) na nivou šablona:
+     * true ⇔ {@link #dependsOn} nije prazna. Servis drži flag, nigde ručno.
+     */
+    @Column(name = "is_conditional", nullable = false)
+    @Builder.Default
+    private Boolean conditional = false;
+
+    /**
+     * Binding BEZ vrednosti: atributi koji određuju operaciju. Konkretna
+     * vrednost (opcija) se bira tek pri kopiranju na konkretan proizvod.
+     */
+    @OneToMany(mappedBy = "operation", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private java.util.List<ProductTypeOperationBindingAttribute> bindingAttributes = new java.util.ArrayList<>();
+
+    /**
+     * Okidači ove USLOVNE template operacije: redovi u kojima je ona
+     * {@code required_operation_id}. Zamena cele liste je jedini način pisanja,
+     * pa orphanRemoval čisti skinute okidače (V89 obrazac).
+     */
+    @OneToMany(mappedBy = "requiredOperation", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private java.util.List<ProductTypeOperationDependency> dependsOn = new java.util.ArrayList<>();
+
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;

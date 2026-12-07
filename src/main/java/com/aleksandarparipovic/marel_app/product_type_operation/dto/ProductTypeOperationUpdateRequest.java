@@ -31,4 +31,17 @@ public class ProductTypeOperationUpdateRequest {
     private Integer sortOrder;
 
     private Boolean active;
+
+    /** V90 — null = ne diraj; prazna lista = skini sve atribute. */
+    private java.util.List<Long> bindingAttributeIds;
+
+    /** V90 — null = ne diraj; blank ("") = izvadi iz grupe. */
+    @Size(max = 255, message = "Naziv grupe je predugačak.")
+    private String groupName;
+
+    /** V90 — null = ne diraj; true prebacuje default na ovog člana. */
+    private Boolean groupDefault;
+
+    /** V90 — null = ne diraj; prazna lista = vrati u običnu operaciju. */
+    private java.util.List<Long> triggerIds;
 }
