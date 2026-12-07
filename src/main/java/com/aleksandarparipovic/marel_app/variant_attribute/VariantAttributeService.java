@@ -4,11 +4,14 @@ import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.product_type.ProductType;
 import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.variant_attribute.dto.VariantAttributeDtos.*;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -21,14 +24,26 @@ import java.util.stream.Collectors;
  * off the forms. The rule the whole design leans on (SPEC odluka 15): an
  * archived option is not offered for NEW variants or bindings, the existing
  * ones stay valid.
+ *
+ * <p><b>Deleting, only when nothing uses it.</b> An attribute added by mistake
+ * (wrong type, typo, a test) that no operation binding and no product variant
+ * ever picked would otherwise stay as litter on the type forever. Deleting it
+ * is allowed exactly then — see {@link #deletePreview}. The database agrees:
+ * {@code operation_variant_options} and {@code product_variant_values}
+ * reference its options without a cascade, so a used attribute cannot be
+ * deleted even if the guard were skipped. Its options are
+ * {@code ON DELETE CASCADE} and go with it; the audit triggers on both tables
+ * keep the deleted rows and the actor.
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class VariantAttributeService {
 
     private final VariantAttributeRepository attributes;
     private final VariantAttributeOptionRepository options;
     private final ProductTypeRepository types;
+    private final EntityManager entityManager;
 
     // ── attributes ───────────────────────────────────────────────────────────
 
@@ -102,6 +117,123 @@ public class VariantAttributeService {
         attributes.save(attribute);
     }
 
+    // ── deleting an unused attribute ─────────────────────────────────────────
+
+    /**
+     * Why this attribute cannot be deleted, counted rather than guessed.
+     *
+     * <p>The only two things that can reference an attribute's values are an
+     * operation's binding and a product variant. Kartoni and orders never name
+     * an attribute themselves — they reach it only THROUGH one of those two
+     * (a karton line through a bound operation, an order line through a
+     * variant) — so their counts are reported as the consequence of the first
+     * two, never on their own.
+     */
+    @Transactional(readOnly = true)
+    public VariantAttributeDeletePreview deletePreview(Long id) {
+        loadAttribute(id);
+        List<String> blockers = new ArrayList<>();
+
+        long operations = count("""
+                SELECT count(DISTINCT operation_id) FROM operation_variant_options
+                WHERE variant_attribute_id = :id
+                """, id);
+        if (operations > 0) {
+            @SuppressWarnings("unchecked")
+            List<String> names = entityManager.createNativeQuery("""
+                    SELECT DISTINCT o.op_name FROM operation_variant_options ovo
+                    JOIN operations o ON o.id = ovo.operation_id
+                    WHERE ovo.variant_attribute_id = :id
+                    ORDER BY o.op_name
+                    LIMIT 3
+                    """)
+                    .setParameter("id", id)
+                    .getResultList();
+            String sample = String.join(", ", names) + (operations > names.size() ? ", …" : "");
+            blockers.add("Na vrednosti atributa vezane su operacije (%d): %s.".formatted(operations, sample));
+
+            long workLogs = count("""
+                    SELECT count(*) FROM work_logs
+                    WHERE operation_id IN (SELECT operation_id FROM operation_variant_options
+                                           WHERE variant_attribute_id = :id)
+                    """, id);
+            if (workLogs > 0) {
+                blockers.add("Te operacije su unete u smene kartona (%d %s).".formatted(workLogs, unosa(workLogs)));
+            }
+        }
+
+        long variants = count("""
+                SELECT count(DISTINCT product_variant_id) FROM product_variant_values
+                WHERE variant_attribute_id = :id
+                """, id);
+        if (variants > 0) {
+            blockers.add("Atribut koriste varijante proizvoda (%d).".formatted(variants));
+
+            String usedVariants = "(SELECT product_variant_id FROM product_variant_values WHERE variant_attribute_id = :id)";
+            long orderLines = count("SELECT count(*) FROM production_order_line_items WHERE product_variant_id IN "
+                    + usedVariants, id)
+                    + count("SELECT count(*) FROM sample_order_line_items WHERE product_variant_id IN "
+                    + usedVariants, id);
+            if (orderLines > 0) {
+                blockers.add("Te varijante su na nalozima (%d %s).".formatted(orderLines, stavki(orderLines)));
+            }
+            long times = count("SELECT count(*) FROM product_manufacturing_times WHERE product_variant_id IN "
+                    + usedVariants, id);
+            if (times > 0) {
+                blockers.add("Te varijante imaju vreme izrade (%d).".formatted(times));
+            }
+        }
+
+        long optionCount = count("SELECT count(*) FROM variant_attribute_options WHERE variant_attribute_id = :id", id);
+        return new VariantAttributeDeletePreview(blockers.isEmpty(), blockers, optionCount);
+    }
+
+    /**
+     * Delete an attribute nothing ever used, with its values.
+     *
+     * <p>The guard is re-run here rather than trusted from the dialog: a
+     * binding or a variant could have been made in between.
+     */
+    @Transactional
+    public void delete(Long id) {
+        VariantAttribute attribute = loadAttribute(id);
+        VariantAttributeDeletePreview preview = deletePreview(id);
+        if (!preview.deletable()) {
+            throw new ConflictException(
+                    "Atribut se ne može obrisati jer je korišćen: "
+                            + String.join(" ", preview.blockers())
+                            + " Arhivirajte ga — postojeće varijante i operacije ostaju važeće.");
+        }
+        String name = attribute.getName();
+        // Options are ON DELETE CASCADE in the schema, but they are deleted
+        // through JPA first: an option already managed in this persistence
+        // context would otherwise still point at the removed attribute and
+        // fail the flush.
+        options.deleteAll(options.findByAttribute_IdOrderBySortOrderAscValueAsc(id));
+        options.flush();
+        attributes.delete(attribute);
+        attributes.flush();
+        log.info("Variant attribute {} (\"{}\") deleted", id, name);
+    }
+
+    private long count(String sql, Long id) {
+        return ((Number) entityManager.createNativeQuery(sql)
+                .setParameter("id", id)
+                .getSingleResult()).longValue();
+    }
+
+    private static String unosa(long n) {
+        return n % 10 == 1 && n % 100 != 11 ? "unos" : "unosa";
+    }
+
+    private static String stavki(long n) {
+        long mod10 = n % 10;
+        long mod100 = n % 100;
+        if (mod10 == 1 && mod100 != 11) return "stavka";
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "stavke";
+        return "stavki";
+    }
+
     // ── options ──────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
@@ -159,8 +291,89 @@ public class VariantAttributeService {
     @Transactional
     public void restoreOption(Long id) {
         VariantAttributeOption option = loadOption(id);
+        // A live twin with the same value would trip uq_vao_attr_value_ci;
+        // said here in words instead of as a constraint violation.
+        if (option.isArchived() && options.valueTakenInAttributeByAnother(
+                option.getAttribute().getId(), option.getValue(), id)) {
+            throw new ConflictException("Aktivna vrednost „" + option.getValue()
+                    + "\" već postoji na ovom atributu — arhiviranu nije moguće vratiti.");
+        }
         option.restore();
         options.save(option);
+    }
+
+    /**
+     * Why this one value cannot be deleted. Same two references as for the
+     * whole attribute (an operation binding, a product variant); kartoni and
+     * orders reach a value only through them.
+     */
+    @Transactional(readOnly = true)
+    public VariantAttributeOptionDeletePreview optionDeletePreview(Long id) {
+        loadOption(id);
+        List<String> blockers = new ArrayList<>();
+
+        long operations = count("""
+                SELECT count(DISTINCT operation_id) FROM operation_variant_options
+                WHERE variant_attribute_option_id = :id
+                """, id);
+        if (operations > 0) {
+            @SuppressWarnings("unchecked")
+            List<String> names = entityManager.createNativeQuery("""
+                    SELECT DISTINCT o.op_name FROM operation_variant_options ovo
+                    JOIN operations o ON o.id = ovo.operation_id
+                    WHERE ovo.variant_attribute_option_id = :id
+                    ORDER BY o.op_name
+                    LIMIT 3
+                    """)
+                    .setParameter("id", id)
+                    .getResultList();
+            String sample = String.join(", ", names) + (operations > names.size() ? ", …" : "");
+            blockers.add("Na vrednost su vezane operacije (%d): %s.".formatted(operations, sample));
+
+            long workLogs = count("""
+                    SELECT count(*) FROM work_logs
+                    WHERE operation_id IN (SELECT operation_id FROM operation_variant_options
+                                           WHERE variant_attribute_option_id = :id)
+                    """, id);
+            if (workLogs > 0) {
+                blockers.add("Te operacije su unete u smene kartona (%d %s).".formatted(workLogs, unosa(workLogs)));
+            }
+        }
+
+        long variants = count("""
+                SELECT count(DISTINCT product_variant_id) FROM product_variant_values
+                WHERE variant_attribute_option_id = :id
+                """, id);
+        if (variants > 0) {
+            blockers.add("Vrednost koriste varijante proizvoda (%d).".formatted(variants));
+
+            String usedVariants = "(SELECT product_variant_id FROM product_variant_values WHERE variant_attribute_option_id = :id)";
+            long orderLines = count("SELECT count(*) FROM production_order_line_items WHERE product_variant_id IN "
+                    + usedVariants, id)
+                    + count("SELECT count(*) FROM sample_order_line_items WHERE product_variant_id IN "
+                    + usedVariants, id);
+            if (orderLines > 0) {
+                blockers.add("Te varijante su na nalozima (%d %s).".formatted(orderLines, stavki(orderLines)));
+            }
+        }
+        return new VariantAttributeOptionDeletePreview(blockers.isEmpty(), blockers);
+    }
+
+    /** Delete a value nothing ever used — the typo, not the retired value (that one is archived). */
+    @Transactional
+    public void deleteOption(Long id) {
+        VariantAttributeOption option = loadOption(id);
+        VariantAttributeOptionDeletePreview preview = optionDeletePreview(id);
+        if (!preview.deletable()) {
+            throw new ConflictException(
+                    "Vrednost se ne može obrisati jer je korišćena: "
+                            + String.join(" ", preview.blockers())
+                            + " Arhivirajte je — postojeće varijante i operacije ostaju važeće.");
+        }
+        String value = option.getValue();
+        options.delete(option);
+        options.flush();
+        log.info("Variant attribute option {} (\"{}\") deleted", id, value);
     }
 
     // ── plumbing ─────────────────────────────────────────────────────────────

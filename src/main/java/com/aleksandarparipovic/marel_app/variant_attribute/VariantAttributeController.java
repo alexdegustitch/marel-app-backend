@@ -51,6 +51,22 @@ public class VariantAttributeController {
         return ResponseEntity.noContent().build();
     }
 
+    /** What stands in the way of deleting it outright — the screen explains instead of refusing after the click. */
+    @GetMapping("/api/variant-attributes/{id}/delete-blockers")
+    public ResponseEntity<VariantAttributeDeletePreview> deleteBlockers(@PathVariable Long id) {
+        return ResponseEntity.ok(service.deletePreview(id));
+    }
+
+    /**
+     * Delete, not archive — only an attribute no operation and no variant ever
+     * used. A separate path because plain DELETE has always meant "archive".
+     */
+    @DeleteMapping("/api/variant-attributes/{id}/permanent")
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        service.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/api/variant-attributes/{id}/restore")
     public ResponseEntity<Void> restore(@PathVariable Long id) {
         service.restore(id);
@@ -83,6 +99,18 @@ public class VariantAttributeController {
     @DeleteMapping("/api/variant-attribute-options/{id}")
     public ResponseEntity<Void> archiveOption(@PathVariable Long id) {
         service.archiveOption(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/api/variant-attribute-options/{id}/delete-blockers")
+    public ResponseEntity<VariantAttributeOptionDeletePreview> optionDeleteBlockers(@PathVariable Long id) {
+        return ResponseEntity.ok(service.optionDeletePreview(id));
+    }
+
+    /** Delete, not archive — only a value no operation and no variant ever used. */
+    @DeleteMapping("/api/variant-attribute-options/{id}/permanent")
+    public ResponseEntity<Void> deleteOption(@PathVariable Long id) {
+        service.deleteOption(id);
         return ResponseEntity.noContent().build();
     }
 
