@@ -74,11 +74,12 @@ public class BonusCategoryService {
         requireValidDates(cat);
         BonusCategory saved = repository.save(cat);
         // The amount is a dated fact from day one (V69): the first spell opens
-        // with the category and is what the payroll months read.
+        // with the category's first month, so that month's payroll (read on its
+        // first day) finds it too.
         amountPeriodRepository.save(BonusCategoryAmountPeriod.builder()
                 .bonusCategory(saved)
                 .amount(saved.getBonusAmount())
-                .validFrom(saved.getValidFrom())
+                .validFrom(saved.getValidFrom().withDayOfMonth(1))
                 .createdBy(currentUserService.getCurrentUserId())
                 .build());
         return saved;
@@ -99,9 +100,10 @@ public class BonusCategoryService {
      * restoring own that flag, not the edit form).
      *
      * <p>A CHANGED AMOUNT is versioned (V69), never edited in place: the open
-     * spell closes the day before {@code amountEffectiveFrom} (empty = today)
-     * and a new one opens — the same transition the shift periods make. The
-     * same date as the open spell's start is a CORRECTION of that spell.
+     * spell closes the day before the first payroll month
+     * {@code amountEffectiveFrom} reaches (empty = today, so the current month
+     * on the 1st and the next month otherwise) and a new one opens. The same
+     * first month as the open spell's is a CORRECTION of that spell.
      * {@code bonus_categories.bonus_amount} then mirrors whatever spell is in
      * force TODAY, so lists keep reading one column.
      */
@@ -122,9 +124,18 @@ public class BonusCategoryService {
         return repository.save(existing);
     }
 
-    /** Opens/corrects the amount spell and refreshes the category's mirror column. */
+    /**
+     * Opens/corrects the amount spell and refreshes the category's mirror column.
+     *
+     * <p>The payroll reads the spell covering the FIRST DAY of the month, so a
+     * change only ever starts paying from a month start. A date inside a month
+     * is therefore moved to the next month start — the first payroll it would
+     * have reached anyway — and two dates that reach the same first month are
+     * the same change: the second is a correction, not a second spell.
+     */
     private void versionAmount(BonusCategory category, BigDecimal newAmount, LocalDate effectiveFrom) {
         LocalDate today = LocalDate.now(ZoneId.of("Europe/Belgrade"));
+        LocalDate from = firstPaidMonthStart(effectiveFrom != null ? effectiveFrom : today);
         BonusCategoryAmountPeriod open = amountPeriodRepository.findOpenFor(category.getId()).orElse(null);
 
         if (open == null) {
@@ -132,16 +143,16 @@ public class BonusCategoryService {
             amountPeriodRepository.saveAndFlush(BonusCategoryAmountPeriod.builder()
                     .bonusCategory(category)
                     .amount(newAmount)
-                    .validFrom(effectiveFrom != null ? effectiveFrom : today)
+                    .validFrom(from)
                     .createdBy(currentUserService.getCurrentUserId())
                     .build());
         } else if (open.getAmount().compareTo(newAmount) != 0) {
-            LocalDate from = effectiveFrom != null ? effectiveFrom : today;
-            if (from.equals(open.getValidFrom())) {
-                // The same start date is a CORRECTION — no second spell opens.
+            LocalDate openFirstMonth = firstPaidMonthStart(open.getValidFrom());
+            if (from.equals(openFirstMonth)) {
+                // The same first payroll month is a CORRECTION — no second spell opens.
                 open.setAmount(newAmount);
                 amountPeriodRepository.saveAndFlush(open);
-            } else if (from.isAfter(open.getValidFrom())) {
+            } else if (from.isAfter(openFirstMonth)) {
                 open.setValidTo(from.minusDays(1));
                 amountPeriodRepository.saveAndFlush(open);
                 amountPeriodRepository.saveAndFlush(BonusCategoryAmountPeriod.builder()
@@ -152,8 +163,9 @@ public class BonusCategoryService {
                         .build());
             } else {
                 throw new IllegalArgumentException(
-                        "Novi iznos mora da važi od datuma posle početka trenutnog iznosa ("
-                                + open.getValidFrom() + ").");
+                        "Novi iznos može da važi najranije od obračuna za "
+                                + monthLabel(openFirstMonth)
+                                + " — od tog meseca važi trenutni iznos.");
             }
         }
 
@@ -181,6 +193,19 @@ public class BonusCategoryService {
         c.setArchivedAt(null);
         c.setActive(true);
         repository.save(c);
+    }
+
+    /** The first month start on or after {@code date}: the first payroll month a change on that date reaches. */
+    static LocalDate firstPaidMonthStart(LocalDate date) {
+        return date.getDayOfMonth() == 1 ? date : date.plusMonths(1).withDayOfMonth(1);
+    }
+
+    private static final String[] MONTHS_SR = {
+            "januar", "februar", "mart", "april", "maj", "jun",
+            "jul", "avgust", "septembar", "oktobar", "novembar", "decembar"};
+
+    private static String monthLabel(LocalDate monthStart) {
+        return MONTHS_SR[monthStart.getMonthValue() - 1] + " " + monthStart.getYear() + ".";
     }
 
     private static void requireValidDates(BonusCategory cat) {
