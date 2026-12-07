@@ -55,6 +55,16 @@ public class ProductTypeOperationController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * Trajno brisanje. Uvek dozvoljeno — proizvodi nose nezavisne kopije, pa
+     * nijedan proizvod, nalog ni smena ne zavise od template reda.
+     */
+    @DeleteMapping("/api/product-type-operations/{id}/permanent")
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        service.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/api/product-type-operations/{id}/restore")
     public ResponseEntity<Void> restore(@PathVariable Long id) {
         service.restore(id);

@@ -228,6 +228,47 @@ class TypeTemplateCarriesAttributesGroupsAndDependenciesIT extends AbstractInteg
         assertThat(preseljena.getGroupName()).isEqualTo("Presa");
     }
 
+    @Test
+    @DisplayName("delete is always allowed: a deleted trigger reverts its conditional, a deleted default hands the radio over")
+    void deleteCleansTheTemplate() {
+        fixtures();
+        ProductTypeOperationCreateRequest okidacReq = named("Štancovanje obično");
+        okidacReq.setBindingAttributeIds(List.of(boja.getId()));
+        ProductTypeOperationDto okidac = service.create(type.getId(), okidacReq);
+        ProductTypeOperationCreateRequest uslovnaReq = named("Sečenje lima");
+        uslovnaReq.setTriggerIds(List.of(okidac.getId()));
+        ProductTypeOperationDto uslovna = service.create(type.getId(), uslovnaReq);
+
+        // The only trigger goes — the conditional becomes an ordinary operation.
+        service.delete(okidac.getId());
+        assertThat(service.listForType(type.getId()))
+                .extracting(ProductTypeOperationDto::getId)
+                .doesNotContain(okidac.getId());
+        assertThat(dtoOf(uslovna.getId()).getConditional()).isFalse();
+        assertThat(dtoOf(uslovna.getId()).getDependsOn()).isEmpty();
+
+        // A conditional itself deletes cleanly (its own trigger rows cascade).
+        ProductTypeOperationDto drugiOkidac = service.create(type.getId(), named("Štancovanje HICO"));
+        ProductTypeOperationUpdateRequest postaniUslovna = new ProductTypeOperationUpdateRequest();
+        postaniUslovna.setTriggerIds(List.of(drugiOkidac.getId()));
+        service.update(uslovna.getId(), postaniUslovna);
+        service.delete(uslovna.getId());
+        assertThat(service.listForType(type.getId()))
+                .extracting(ProductTypeOperationDto::getId)
+                .containsExactly(drugiOkidac.getId());
+
+        // The group default goes — the remaining member takes the radio.
+        ProductTypeOperationCreateRequest a = named("Presa A");
+        a.setGroupName("Presa");
+        ProductTypeOperationDto prvi = service.create(type.getId(), a);
+        ProductTypeOperationCreateRequest b = named("Presa B");
+        b.setGroupName("Presa");
+        ProductTypeOperationDto drugi = service.create(type.getId(), b);
+        assertThat(prvi.getGroupDefault()).isTrue();
+        service.delete(prvi.getId());
+        assertThat(dtoOf(drugi.getId()).getGroupDefault()).isTrue();
+    }
+
     private ProductTypeOperationDto dtoOf(Long id) {
         return service.listForType(type.getId()).stream()
                 .filter(dto -> dto.getId().equals(id))

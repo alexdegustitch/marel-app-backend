@@ -27,9 +27,10 @@ import java.util.Objects;
  * <p><b>Names are unique per type</b>, case-insensitively — the same rule the
  * product level enforces, so a copy cannot collide with itself.
  *
- * <p><b>Deactivated, not deleted.</b> Retiring a template operation takes it off
- * the copy picker while leaving the product operations that were once copied from
- * it entirely untouched (there is no link back — the copy is a snapshot).
+ * <p><b>Archive or delete.</b> Retiring a template operation takes it off the
+ * copy picker; deleting removes it for good. Either way the product operations
+ * once copied from it stay entirely untouched (there is no link back — the copy
+ * is a snapshot), so a delete is never blocked by use.
  */
 @Service
 @RequiredArgsConstructor
@@ -343,6 +344,41 @@ public class ProductTypeOperationService {
         ProductTypeOperation operation = load(id);
         operation.setIsActive(true);
         repository.save(operation);
+    }
+
+    /**
+     * Trajno brisanje template operacije — dozvoljeno UVEK: proizvod koji ju je
+     * preuzeo nosi nezavisnu kopiju (nijedan red van šablona ne pokazuje na
+     * product_type_operations), pa brisanje dira samo sam šablon:
+     * <ul>
+     *   <li>uslovne kojima je ovo bio okidač gube taj par; kojoj ne ostane
+     *       nijedan okidač, vraća se u običnu (flag ⇔ lista nije prazna);</li>
+     *   <li>ako je bila default grupe, radio prelazi na prvog preostalog člana;</li>
+     *   <li>njeni binding-atributi i sopstveni okidači odlaze kaskadom.</li>
+     * </ul>
+     */
+    @Transactional
+    public void delete(Long id) {
+        ProductTypeOperation operation = load(id);
+        Long typeId = operation.getProductType().getId();
+
+        for (ProductTypeOperationDependency row : dependencyRepository.findByOperation_Id(id)) {
+            ProductTypeOperation conditional = row.getRequiredOperation();
+            conditional.getDependsOn().removeIf(r -> r.getOperation().getId().equals(id));
+            conditional.setConditional(!conditional.getDependsOn().isEmpty());
+            repository.saveAndFlush(conditional);
+        }
+
+        if (operation.getGroupName() != null && Boolean.TRUE.equals(operation.getGroupDefault())) {
+            // Prvo skini default sa brisane (parcijalni unique), pa promoviši.
+            String groupName = operation.getGroupName();
+            operation.setGroupDefault(false);
+            repository.saveAndFlush(operation);
+            promoteDefault(typeId, groupName, id);
+        }
+
+        repository.delete(operation);
+        repository.flush();
     }
 
     private ProductTypeOperation load(Long id) {
