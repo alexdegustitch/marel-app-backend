@@ -269,6 +269,7 @@ public class VariantAttributeService {
         VariantAttributeOption option = VariantAttributeOption.builder()
                 .attribute(attribute)
                 .value(value)
+                .code(normalizedCode(request.getCode()))
                 .sortOrder(request.getSortOrder() != null ? request.getSortOrder() : 0)
                 .build();
         return toDto(options.save(option));
@@ -286,6 +287,10 @@ public class VariantAttributeService {
                 throw new ConflictException("Opcija sa tom vrednošću već postoji na ovom atributu.");
             }
             option.setValue(value);
+        }
+        // V91 — null = leave the code as is; an empty string takes it off.
+        if (request.getCode() != null) {
+            option.setCode(normalizedCode(request.getCode()));
         }
         if (request.getSortOrder() != null) {
             option.setSortOrder(request.getSortOrder());
@@ -419,11 +424,19 @@ public class VariantAttributeService {
                 .build();
     }
 
+    /** V91 — trimmed; an empty code is no code at all. */
+    private static String normalizedCode(String code) {
+        if (code == null) return null;
+        String trimmed = code.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private VariantAttributeOptionDto toDto(VariantAttributeOption option) {
         return VariantAttributeOptionDto.builder()
                 .id(option.getId())
                 .variantAttributeId(option.getAttribute().getId())
                 .value(option.getValue())
+                .code(option.getCode())
                 .sortOrder(option.getSortOrder())
                 .active(option.getIsActive())
                 .archived(option.isArchived())

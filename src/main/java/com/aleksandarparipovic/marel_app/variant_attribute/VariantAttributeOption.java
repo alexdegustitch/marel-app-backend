@@ -33,6 +33,15 @@ public class VariantAttributeOption {
     @Column(name = "value", nullable = false, length = 100)
     private String value;
 
+    /**
+     * V91 — short code for inserting into operation names copied from a type's
+     * template ("PA moment navrtka" → "PA"). A naming shorthand, never an
+     * identifier: NULL means the full value stands in, and no uniqueness is
+     * enforced on purpose.
+     */
+    @Column(name = "code", length = 30)
+    private String code;
+
     @Column(name = "sort_order", nullable = false)
     @Builder.Default
     private Integer sortOrder = 0;

@@ -37,6 +37,8 @@ public final class VariantAttributeDtos {
         private Long id;
         private Long variantAttributeId;
         private String value;
+        /** V91 — kratka oznaka za nazive operacija; null = koristi se puna vrednost. */
+        private String code;
         private Integer sortOrder;
         private Boolean active;
         private boolean archived;
@@ -69,6 +71,9 @@ public final class VariantAttributeDtos {
         @NotBlank(message = "Vrednost opcije je obavezna.")
         @Size(max = 100, message = "Vrednost opcije je predugačka.")
         private String value;
+        /** V91 — opciono; prazno/null = bez koda. */
+        @Size(max = 30, message = "Kod vrednosti je predugačak.")
+        private String code;
         private Integer sortOrder;
     }
 
@@ -77,6 +82,9 @@ public final class VariantAttributeDtos {
     public static class VariantAttributeOptionUpdateRequest {
         @Size(max = 100, message = "Vrednost opcije je predugačka.")
         private String value;
+        /** V91 — null = ne diraj; prazan string = skini kod. */
+        @Size(max = 30, message = "Kod vrednosti je predugačak.")
+        private String code;
         private Integer sortOrder;
     }
 
