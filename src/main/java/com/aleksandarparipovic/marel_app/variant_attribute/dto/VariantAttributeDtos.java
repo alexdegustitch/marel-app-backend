@@ -42,6 +42,8 @@ public final class VariantAttributeDtos {
         private Integer sortOrder;
         private Boolean active;
         private boolean archived;
+        /** V92 — set only on an update: how many operation names were rebuilt from their templates. */
+        private Integer renamedOperations;
     }
 
     @Getter

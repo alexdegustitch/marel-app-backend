@@ -66,4 +66,13 @@ public class OperationCreateRequest {
 
     /** V77 — step within the product; equal numbers run in parallel. */
     private Integer sortOrder;
+
+    /**
+     * V92 — the type template's placeholder name the cart filled
+     * ("Montaža {Navrtka}"), sent only while the name was not edited by hand.
+     * Kept only if, filled with this operation's binding, it gives exactly
+     * {@link #operationName}; otherwise ignored and the name is plain text.
+     */
+    @jakarta.validation.constraints.Size(max = 255, message = "Šablon naziva je predugačak.")
+    private String operationNameTemplate;
 }

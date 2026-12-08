@@ -59,6 +59,7 @@ public class OperationService {
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
     private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository operationDependencyRepository;
+    private final OperationNameSync operationNameSync;
 
     private WorkCodeCategory resolveWorkCodeCategory(Long id) {
         if (id == null) {
@@ -277,7 +278,7 @@ public class OperationService {
         Operation operation = operationRepository.findById(id)
                 .orElseThrow(()-> new IllegalArgumentException("Operacija nije pronađena."));
 
-        operation.setOpName(request.getOperationName());
+        renameByHand(operation, request.getOperationName());
         if (operation.isStandalone()) {
             // A standalone operation keeps its invariants through every edit:
             // no norm of any kind, and never without a category.
@@ -486,6 +487,17 @@ public class OperationService {
         Operation operation = operationRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena."));
 
+        renameByHand(operation, name);
+    }
+
+    /**
+     * V92 — a name typed by a person. When it differs from the current one the
+     * template is dropped: a hand-written name is never rebuilt over.
+     */
+    private static void renameByHand(Operation operation, String name) {
+        if (!java.util.Objects.equals(operation.getOpName(), name)) {
+            operation.setOpNameTemplate(null);
+        }
         operation.setOpName(name);
     }
 
@@ -686,6 +698,14 @@ public class OperationService {
             }
             applyBinding(operation, bindingOptionIds);
         }
+        // V92 — the template is kept only when it really produced this name.
+        String template = request.getOperationNameTemplate();
+        if (operation.getProduct() != null && OperationNameTemplate.hasPlaceholders(template)) {
+            String rendered = OperationNameTemplate.render(template.trim(), OperationNameTemplate.labelsOf(operation));
+            if (rendered != null && rendered.equals(OperationNameTemplate.normalize(operation.getOpName()))) {
+                operation.setOpNameTemplate(template.trim());
+            }
+        }
         operation = operationRepository.save(operation);
 
         // An operation created WITH a norm starts its history there, rather than
@@ -722,6 +742,8 @@ public class OperationService {
             }
             operationRepository.save(target);
         }
+        // V92 — a template-named operation follows its new values.
+        operationNameSync.afterBindingChanged(targets);
     }
 
     /**
@@ -829,13 +851,25 @@ public class OperationService {
                                 + "“ može nositi najviše jednu vrednost u bindingu.");
             }
         }
-        operation.getVariantBindings().clear();
+        // Written as a DELTA, not clear-then-add: Hibernate flushes INSERTs before
+        // orphan DELETEs, so re-adding a row for an attribute already bound would
+        // hit uq_ovo_operation_attr. A changed value updates the existing row.
+        Map<Long, OperationVariantOption> existing = new java.util.HashMap<>();
+        for (OperationVariantOption binding : operation.getVariantBindings()) {
+            existing.put(binding.getAttribute().getId(), binding);
+        }
+        operation.getVariantBindings().removeIf(b -> !byAttribute.containsKey(b.getAttribute().getId()));
         for (VariantAttributeOption option : byAttribute.values()) {
-            operation.getVariantBindings().add(OperationVariantOption.builder()
-                    .operation(operation)
-                    .attribute(option.getAttribute())
-                    .option(option)
-                    .build());
+            OperationVariantOption current = existing.get(option.getAttribute().getId());
+            if (current != null) {
+                current.setOption(option);
+            } else {
+                operation.getVariantBindings().add(OperationVariantOption.builder()
+                        .operation(operation)
+                        .attribute(option.getAttribute())
+                        .option(option)
+                        .build());
+            }
         }
     }
 
@@ -918,6 +952,8 @@ public class OperationService {
                             .option(binding.getOption())
                             .build());
                 }
+                // V92 — the template means something only next to the binding.
+                copy.setOpNameTemplate(source.getOpNameTemplate());
             }
             copy = operationRepository.save(copy);
 

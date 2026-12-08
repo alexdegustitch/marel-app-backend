@@ -44,6 +44,8 @@ public class VariantAttributeService {
     private final VariantAttributeOptionRepository options;
     private final ProductTypeRepository types;
     private final EntityManager entityManager;
+    private final com.aleksandarparipovic.marel_app.operation.OperationNameSync operationNameSync;
+    private final com.aleksandarparipovic.marel_app.product_type_operation.ProductTypeOperationRepository typeTemplates;
 
     // ── attributes ───────────────────────────────────────────────────────────
 
@@ -91,7 +93,11 @@ public class VariantAttributeService {
             if (attributes.nameTakenInTypeByAnother(attribute.getProductType().getId(), name, id)) {
                 throw new ConflictException("Varijantni atribut sa tim nazivom već postoji na ovom tipu.");
             }
+            String oldName = attribute.getName();
             attribute.setName(name);
+            if (!oldName.equals(name)) {
+                renamePlaceholders(attribute, oldName, name);
+            }
         }
         if (request.getRequired() != null) {
             attribute.setRequired(request.getRequired());
@@ -275,9 +281,34 @@ public class VariantAttributeService {
         return toDto(options.save(option));
     }
 
+    /**
+     * V92 — placeholders name the attribute ("{Navrtka}"), so a rename carries
+     * them along: in the type's template operations and in the templates of
+     * operations already on products. No operation name changes — the value,
+     * not the attribute's name, fills a placeholder.
+     */
+    private void renamePlaceholders(VariantAttribute attribute, String oldName, String newName) {
+        for (var template : typeTemplates.findByProductType_IdOrderBySortOrderAscOpNameAsc(
+                attribute.getProductType().getId())) {
+            String renamed = com.aleksandarparipovic.marel_app.operation.OperationNameTemplate
+                    .renamePlaceholder(template.getOpName(), oldName, newName);
+            if (!renamed.equals(template.getOpName())) {
+                template.setOpName(renamed);
+            }
+        }
+        operationNameSync.afterAttributeRenamed(attribute.getId(), oldName, newName);
+    }
+
+    /**
+     * Value text, code and order. V92: when the text a name shows changes (the
+     * code, or the value of a value without a code), every operation whose name
+     * is built from a template bound to this value gets the new name — or, if a
+     * new name would collide on its product, the whole change is refused.
+     */
     @Transactional
     public VariantAttributeOptionDto updateOption(Long id, VariantAttributeOptionUpdateRequest request) {
         VariantAttributeOption option = loadOption(id);
+        String labelBefore = com.aleksandarparipovic.marel_app.operation.OperationNameTemplate.labelOf(option);
         if (request.getValue() != null) {
             String value = request.getValue().trim();
             if (value.isEmpty()) {
@@ -295,7 +326,12 @@ public class VariantAttributeService {
         if (request.getSortOrder() != null) {
             option.setSortOrder(request.getSortOrder());
         }
-        return toDto(options.save(option));
+        VariantAttributeOption saved = options.save(option);
+        int renamed = 0;
+        if (!labelBefore.equals(com.aleksandarparipovic.marel_app.operation.OperationNameTemplate.labelOf(saved))) {
+            renamed = operationNameSync.afterOptionChanged(saved.getId());
+        }
+        return toDto(saved, renamed);
     }
 
     /** Off the forms; every variant and binding that picked it stays valid. */
@@ -432,6 +468,10 @@ public class VariantAttributeService {
     }
 
     private VariantAttributeOptionDto toDto(VariantAttributeOption option) {
+        return toDto(option, null);
+    }
+
+    private VariantAttributeOptionDto toDto(VariantAttributeOption option, Integer renamedOperations) {
         return VariantAttributeOptionDto.builder()
                 .id(option.getId())
                 .variantAttributeId(option.getAttribute().getId())
@@ -440,6 +480,7 @@ public class VariantAttributeService {
                 .sortOrder(option.getSortOrder())
                 .active(option.getIsActive())
                 .archived(option.isArchived())
+                .renamedOperations(renamedOperations)
                 .build();
     }
 }

@@ -51,6 +51,15 @@ public class Operation {
     @Column(name = "op_name", nullable = false)
     private String opName;
 
+    /**
+     * V92 — the type template's name with placeholders ("Montaža {Navrtka}"),
+     * from which {@link #opName} is rebuilt whenever a bound value's code or
+     * text, or the binding itself, changes. NULL = a plain, hand-written name
+     * that nothing rewrites. See {@link OperationNameTemplate}.
+     */
+    @Column(name = "op_name_template")
+    private String opNameTemplate;
+
     @Column(name = "description")
     private String description;
 

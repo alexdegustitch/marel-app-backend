@@ -54,6 +54,24 @@ where o.id = :id
     /** Every member of a group, archived ones included — the group panel shows both. */
     List<Operation> findByOperationGroup_Id(Long operationGroupId);
 
+    /** V92 — every operation (archived too) whose name is rebuilt from a template bound to this value. */
+    @Query("""
+            select distinct o from Operation o join o.variantBindings b
+            where b.option.id = :optionId and o.opNameTemplate is not null
+            """)
+    List<Operation> findTemplatedBoundToOption(@Param("optionId") Long optionId);
+
+    /** V92 — every operation (archived too) bound to this attribute that carries a name template. */
+    @Query("""
+            select distinct o from Operation o join o.variantBindings b
+            where b.attribute.id = :attributeId and o.opNameTemplate is not null
+            """)
+    List<Operation> findTemplatedBoundToAttribute(@Param("attributeId") Long attributeId);
+
+    /** V92 — lower-cased names of ALL the product's operations, archived included (the unique index is full). */
+    @Query("select o.id, lower(o.opName) from Operation o where o.product.id = :productId")
+    List<Object[]> findIdAndLowerNameByProductId(@Param("productId") Long productId);
+
     /**
      * Operations that were archived BECAUSE their product was archived — the
      * ones a product restore is allowed to bring back. Operations archived on
