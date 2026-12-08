@@ -75,10 +75,13 @@ public class ProductAttributeValueService {
     /**
      * Replace a product's spec values with the ones in the request.
      *
+     * <p>No attribute is mandatory (owner's rule, 2026-12-08): a blank value is
+     * simply a cleared one, drawn as "—" on the sheet. {@code is_required} stays
+     * on the schema but gates nothing here any more.
+     *
      * @throws ConflictException     if the product has no type, if an attribute
      *                               does not belong to that type or is inactive,
-     *                               if the same attribute appears twice, or if a
-     *                               required attribute is left without a value
+     *                               or if the same attribute appears twice
      * @throws IllegalArgumentException if a NUMBER attribute gets a non-numeric value
      */
     @Transactional
@@ -120,14 +123,6 @@ public class ProductAttributeValueService {
 
             attributesById.put(attributeId, attribute);
             desired.put(attributeId, value);
-        }
-
-        // Required attributes must end up with a value.
-        for (ProductTypeAttribute attr :
-                attributeRepository.findByProductType_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(type.getId())) {
-            if (Boolean.TRUE.equals(attr.getRequired()) && blankToNull(desired.get(attr.getId())) == null) {
-                throw new ConflictException("Obavezan atribut nema vrednost: " + attr.getName());
-            }
         }
 
         applyReplace(product, desired, attributesById);

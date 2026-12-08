@@ -136,6 +136,19 @@ class ProductAttributeValueServiceTest {
     }
 
     @Test
+    @DisplayName("A required attribute left blank is accepted — no attribute is mandatory (owner, 2026-12-08)")
+    void acceptsBlankRequiredAttribute() {
+        attrA.setRequired(true);
+        ProductAttributeValuesSaveRequest request = requestOf(attrA.getId(), "   ");
+
+        List<ProductAttributeValueDto> form = service.saveForProduct(100L, request);
+
+        assertThat(stored).isEmpty();
+        assertThat(form).singleElement()
+                .satisfies(row -> assertThat(row.getValue()).isNull());
+    }
+
+    @Test
     @DisplayName("A product with no type can hold no values")
     void rejectsWhenProductHasNoType() {
         product.setProductType(null);

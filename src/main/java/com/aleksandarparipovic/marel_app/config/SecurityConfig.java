@@ -518,7 +518,8 @@ public class SecurityConfig {
                                 "/api/product-substitutes/**",
                                 "/api/operation-groups/**")
                             .authenticated()
-                        .requestMatchers("/api/product-variants/**", "/api/product-substitutes/**")
+                        .requestMatchers("/api/product-variants/**", "/api/product-substitutes/**",
+                                "/api/product-custom-attributes/**")
                             .access(permission(AppPermission.PRODUCT_MANAGE))
                         .requestMatchers("/api/operation-groups/**")
                             .access(permission(AppPermission.OPERATION_MANAGE))
