@@ -75,29 +75,25 @@ public class OperationService {
     @Transactional(readOnly = true)
     public List<OperationBasicInfoDto> getAllOperationsForProduct(Long id, LocalDate date, Long attributeOptionId){
         /*
-         * V77, the karton's view: with no filter, every operation except the
-         * dead-bound ones (a value no live variant carries); with one
-         * attribute value, the unbound plus those bound exactly to it. Same
-         * sentence as the DTO list below, kept in step with it.
+         * The karton's view: with no filter, EVERY operation of the product,
+         * bound or not; with one attribute value, the unbound plus those bound
+         * exactly to it.
+         *
+         * Vlasnik 2026-12-09: work is recorded for any value, also one no live
+         * variant carries yet. Variants are made by orders (find-or-create on
+         * the line), so hiding "dead-bound" operations here (SPEC 5.1) meant a
+         * value that was never on an order could not be logged at all — not
+         * even through the filter, whose choices come from this list. The DTO
+         * list below keeps the SPEC 5.1 rule for the other screens.
          */
-        Set<Long> liveOptionIds = attributeOptionId != null ? null
-                : productVariantRepository.findByProduct_IdAndArchivedAtIsNullOrderByIdAsc(id)
-                        .stream()
-                        .flatMap(v -> v.getValues().stream())
-                        .map(v -> v.getOption().getId())
-                        .collect(java.util.stream.Collectors.toSet());
-
         return operationRepository.findActiveOrArchivedAfterDate(id, date.atStartOfDay().atOffset(ZoneOffset.UTC))
                 .stream()
                 .filter(operation -> {
                     List<OperationVariantOption> bindings = operation.getVariantBindings();
-                    if (bindings.isEmpty()) {
+                    if (bindings.isEmpty() || attributeOptionId == null) {
                         return true;
                     }
-                    if (attributeOptionId != null) {
-                        return bindings.stream().anyMatch(b -> b.getOption().getId().equals(attributeOptionId));
-                    }
-                    return bindings.stream().allMatch(b -> liveOptionIds.contains(b.getOption().getId()));
+                    return bindings.stream().anyMatch(b -> b.getOption().getId().equals(attributeOptionId));
                 })
                 .map(operationMapper::toBasicDto)
                 .toList();
