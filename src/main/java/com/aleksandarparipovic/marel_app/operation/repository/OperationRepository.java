@@ -68,9 +68,29 @@ where o.id = :id
             """)
     List<Operation> findTemplatedBoundToAttribute(@Param("attributeId") Long attributeId);
 
-    /** V92 — lower-cased names of ALL the product's operations, archived included (the unique index is full). */
-    @Query("select o.id, lower(o.opName) from Operation o where o.product.id = :productId")
-    List<Object[]> findIdAndLowerNameByProductId(@Param("productId") Long productId);
+    /**
+     * V92/V93 — id, lower-cased name and binding signature of ALL the product's
+     * operations, archived included (the unique index is full).
+     */
+    @Query("select o.id, lower(o.opName), o.bindingSignature from Operation o where o.product.id = :productId")
+    List<Object[]> findIdNameAndSignatureByProductId(@Param("productId") Long productId);
+
+    /**
+     * V93 — does ANOTHER operation of the product (archived too) carry this
+     * name for exactly this set of values? Pass {@code excludeId = -1} for a
+     * new operation.
+     */
+    @Query("""
+            select count(o) > 0 from Operation o
+            where o.product.id = :productId
+              and lower(o.opName) = lower(:name)
+              and o.bindingSignature = :signature
+              and o.id <> :excludeId
+            """)
+    boolean existsSameNameAndValues(@Param("productId") Long productId,
+                                    @Param("name") String name,
+                                    @Param("signature") String signature,
+                                    @Param("excludeId") Long excludeId);
 
     /**
      * Operations that were archived BECAUSE their product was archived — the

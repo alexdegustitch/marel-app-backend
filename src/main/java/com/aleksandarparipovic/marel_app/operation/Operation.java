@@ -13,9 +13,10 @@ import java.util.Objects;
 @Table(
         name = "operations",
         uniqueConstraints = {
+                // V93 — the real index is (product_id, lower(op_name), binding_signature).
                 @UniqueConstraint(
-                        name = "uq_operations_product_op_name_ci",
-                        columnNames = {"product_id", "op_name"}
+                        name = "uq_operations_product_op_name_binding_ci",
+                        columnNames = {"product_id", "op_name", "binding_signature"}
                 )
         }
 )
@@ -59,6 +60,16 @@ public class Operation {
      */
     @Column(name = "op_name_template")
     private String opNameTemplate;
+
+    /**
+     * V93 — the bound value ids, sorted and joined ("5,12"; "" = every variant):
+     * a derived copy of {@link #variantBindings}, kept only so the unique index
+     * can say "same name AND same values". Written by
+     * {@link #refreshBindingSignature()} wherever the binding is written.
+     */
+    @Builder.Default
+    @Column(name = "binding_signature", nullable = false)
+    private String bindingSignature = "";
 
     @Column(name = "description")
     private String description;
@@ -149,10 +160,30 @@ public class Operation {
     @PrePersist
     void onCreate() {
         this.createdAt = OffsetDateTime.now();
+        if (this.bindingSignature == null) {
+            this.bindingSignature = "";
+        }
     }
 
     public boolean isArchived() {
         return archivedAt != null;
+    }
+
+    /** V93 — recomputes {@link #bindingSignature} from the current binding rows. */
+    public void refreshBindingSignature() {
+        this.bindingSignature = signatureOf(variantBindings.stream()
+                .map(b -> b.getOption().getId())
+                .toList());
+    }
+
+    /** The signature of a set of value ids: sorted, distinct, comma-joined; "" for none. */
+    public static String signatureOf(java.util.Collection<Long> optionIds) {
+        return optionIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","));
     }
 
     public boolean isValidNormRange() {

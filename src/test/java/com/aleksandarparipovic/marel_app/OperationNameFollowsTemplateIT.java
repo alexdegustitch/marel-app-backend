@@ -198,8 +198,11 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
     @DisplayName("a rename that would collide on the product is refused and nothing changes")
     void collisionRefused() {
         Operation operation = create("Montaža PA običan šraf", TEMPLATE, pa.getId(), obican.getId());
+        // V93 — a clash is the same name for the SAME values, so the other
+        // operation carries the same binding under the would-be name.
         Operation other = fixture.operation(product, category, 10);
         operationService.renameOperation(other.getId(), "Montaža PAC običan šraf");
+        operationService.setBinding(other.getId(), List.of(pa.getId(), obican.getId()));
         entityManager.flush();
 
         VariantAttributeOptionUpdateRequest request = new VariantAttributeOptionUpdateRequest();

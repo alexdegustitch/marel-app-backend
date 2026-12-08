@@ -23,8 +23,8 @@ import java.util.Set;
  * and the binding itself.
  *
  * <p>All-or-nothing: if any rebuilt name would collide with another operation
- * of the same product ({@code uq_operations_product_op_name_ci} covers archived
- * rows too), nothing is renamed and the caller's whole change is refused with
+ * of the same product for the same set of values
+ * ({@code uq_operations_product_op_name_binding_ci} covers archived rows too), nothing is renamed and the caller's whole change is refused with
  * the collisions named — so the šifarnik never ends half-renamed.
  */
 @Service
@@ -102,22 +102,23 @@ public class OperationNameSync {
         for (Map.Entry<Long, List<Operation>> entry : byProduct.entrySet()) {
             Set<Long> renamedIds = new HashSet<>();
             entry.getValue().forEach(o -> renamedIds.add(o.getId()));
+            // V93 — a clash is the same name for the SAME set of values.
             Set<String> taken = new HashSet<>();
-            for (Object[] row : operationRepository.findIdAndLowerNameByProductId(entry.getKey())) {
+            for (Object[] row : operationRepository.findIdNameAndSignatureByProductId(entry.getKey())) {
                 if (!renamedIds.contains((Long) row[0])) {
-                    taken.add((String) row[1]);
+                    taken.add(row[1] + "|" + row[2]);
                 }
             }
             for (Operation operation : entry.getValue()) {
                 String newName = renames.get(operation);
-                if (!taken.add(newName.toLowerCase(Locale.ROOT))) {
+                if (!taken.add(newName.toLowerCase(Locale.ROOT) + "|" + operation.getBindingSignature())) {
                     collisions.add("„" + newName + "“ (proizvod " + operation.getProduct().getProductName() + ")");
                 }
             }
         }
         if (!collisions.isEmpty()) {
             throw new ConflictException(
-                    "Promena bi dala naziv operacije koji na proizvodu već postoji: "
+                    "Promena bi dala naziv operacije koji na proizvodu već postoji za iste vrednosti atributa: "
                             + String.join(", ", collisions)
                             + ". Preimenujte ili obrišite postojeću operaciju, pa pokušajte ponovo.");
         }

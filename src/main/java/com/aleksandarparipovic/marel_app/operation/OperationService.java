@@ -494,11 +494,36 @@ public class OperationService {
      * V92 — a name typed by a person. When it differs from the current one the
      * template is dropped: a hand-written name is never rebuilt over.
      */
-    private static void renameByHand(Operation operation, String name) {
+    private void renameByHand(Operation operation, String name) {
         if (!java.util.Objects.equals(operation.getOpName(), name)) {
+            // Checked BEFORE the entity changes: the check's query auto-flushes,
+            // and a flushed clash would surface as the index error instead.
+            requireUniqueNameForValues(operation.getProduct(), name,
+                    operation.getBindingSignature(), operation.getId());
             operation.setOpNameTemplate(null);
         }
         operation.setOpName(name);
+    }
+
+    /**
+     * V93 — the same name may repeat on a product for ANOTHER set of attribute
+     * values ("Livenje" for Z duga and for Z), never for the same one. Checked
+     * here so the refusal says what clashes; the unique index is the backstop.
+     */
+    private void requireUniqueNameForValues(Product product, String name, String signature, Long operationId) {
+        if (product == null || name == null) {
+            return;
+        }
+        String sig = signature == null ? "" : signature;
+        if (operationRepository.existsSameNameAndValues(
+                product.getId(), name.trim(), sig, operationId == null ? -1L : operationId)) {
+            String values = sig.isEmpty()
+                    ? "bez vrednosti atributa (za sve varijante)"
+                    : "za iste vrednosti atributa";
+            throw new com.aleksandarparipovic.marel_app.common.ConflictException(
+                    "Na proizvodu već postoji operacija „" + name.trim() + "“ " + values
+                            + ". Promenite naziv ili vrednosti atributa.");
+        }
     }
 
     /**
@@ -698,6 +723,9 @@ public class OperationService {
             }
             applyBinding(operation, bindingOptionIds);
         }
+        // V93 — the operation is not managed yet, so nothing of it flushes here.
+        requireUniqueNameForValues(operation.getProduct(), operation.getOpName(),
+                operation.getBindingSignature(), null);
         // V92 — the template is kept only when it really produced this name.
         String template = request.getOperationNameTemplate();
         if (operation.getProduct() != null && OperationNameTemplate.hasPlaceholders(template)) {
@@ -734,9 +762,18 @@ public class OperationService {
         List<Operation> targets = operation.getOperationGroup() == null
                 ? List.of(operation)
                 : operationRepository.findByOperationGroup_Id(operation.getOperationGroup().getId());
+        // V93 — checked before anything changes (the query auto-flushes).
+        String newSignature = Operation.signatureOf(
+                variantAttributeOptionIds == null ? List.of() : variantAttributeOptionIds);
+        for (Operation target : targets) {
+            if (!newSignature.equals(target.getBindingSignature())) {
+                requireUniqueNameForValues(target.getProduct(), target.getOpName(), newSignature, target.getId());
+            }
+        }
         for (Operation target : targets) {
             if (variantAttributeOptionIds == null || variantAttributeOptionIds.isEmpty()) {
                 target.getVariantBindings().clear();
+                target.refreshBindingSignature();
             } else {
                 applyBinding(target, variantAttributeOptionIds);
             }
@@ -871,6 +908,7 @@ public class OperationService {
                         .build());
             }
         }
+        operation.refreshBindingSignature();
     }
 
     /**
@@ -883,8 +921,9 @@ public class OperationService {
      * operation that happens to start where the source is today.
      *
      * <p>Duplicates are skipped, not refused: a name the target already
-     * carries live (compared case-insensitively, matching
-     * {@code uq_operations_product_op_name_ci}), an id repeated in the batch,
+     * carries for the same set of values (compared case-insensitively, matching
+     * {@code uq_operations_product_op_name_binding_ci}, archived rows too), an
+     * id repeated in the batch,
      * or a source already belonging to the target. The result names both
      * halves so the modal can say what happened.
      */
@@ -893,11 +932,8 @@ public class OperationService {
         Product target = productRepository.findByIdAndArchivedAtIsNull(request.getTargetProductId())
                 .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
-        Set<String> takenNames = operationRepository
-                .findByProductIdAndArchivedAtIsNull(target.getId())
-                .stream()
-                .map(o -> o.getOpName().toLowerCase(java.util.Locale.ROOT))
-                .collect(java.util.stream.Collectors.toCollection(HashSet::new));
+        // V93 — "taken" is a name for a set of values, archived rows included.
+        Set<String> takenNames = takenNameKeys(target.getId());
 
         List<String> copied = new java.util.ArrayList<>();
         List<String> skipped = new java.util.ArrayList<>();
@@ -917,7 +953,12 @@ public class OperationService {
                 skipped.add(source.getOpName());
                 continue;
             }
-            if (!takenNames.add(source.getOpName().toLowerCase(java.util.Locale.ROOT))) {
+            Long sourceTypeId = source.getProduct().getProductType() == null
+                    ? null : source.getProduct().getProductType().getId();
+            Long targetTypeId = target.getProductType() == null
+                    ? null : target.getProductType().getId();
+            boolean sameType = sourceTypeId != null && sourceTypeId.equals(targetTypeId);
+            if (!takenNames.add(nameKey(source.getOpName(), sameType ? source.getBindingSignature() : ""))) {
                 skipped.add(source.getOpName());
                 continue;
             }
@@ -940,11 +981,7 @@ public class OperationService {
              * different type drops it. Group membership is never copied — the
              * group is the source product's own set of machines.
              */
-            Long sourceTypeId = source.getProduct().getProductType() == null
-                    ? null : source.getProduct().getProductType().getId();
-            Long targetTypeId = target.getProductType() == null
-                    ? null : target.getProductType().getId();
-            if (sourceTypeId != null && sourceTypeId.equals(targetTypeId)) {
+            if (sameType) {
                 for (OperationVariantOption binding : source.getVariantBindings()) {
                     copy.getVariantBindings().add(OperationVariantOption.builder()
                             .operation(copy)
@@ -954,6 +991,7 @@ public class OperationService {
                 }
                 // V92 — the template means something only next to the binding.
                 copy.setOpNameTemplate(source.getOpNameTemplate());
+                copy.refreshBindingSignature();
             }
             copy = operationRepository.save(copy);
 
@@ -990,11 +1028,7 @@ public class OperationService {
         Product target = productRepository.findByIdAndArchivedAtIsNull(request.getTargetProductId())
                 .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
 
-        Set<String> takenNames = operationRepository
-                .findByProductIdAndArchivedAtIsNull(target.getId())
-                .stream()
-                .map(o -> o.getOpName().toLowerCase(java.util.Locale.ROOT))
-                .collect(java.util.stream.Collectors.toCollection(HashSet::new));
+        Set<String> takenNames = takenNameKeys(target.getId());
 
         List<String> copied = new java.util.ArrayList<>();
         List<String> skipped = new java.util.ArrayList<>();
@@ -1011,7 +1045,8 @@ public class OperationService {
                 skipped.add(template.getOpName());
                 continue;
             }
-            if (!takenNames.add(template.getOpName().toLowerCase(java.util.Locale.ROOT))) {
+            // The copy carries no binding, so it is taken by the unbound name.
+            if (!takenNames.add(nameKey(template.getOpName(), ""))) {
                 skipped.add(template.getOpName());
                 continue;
             }
@@ -1037,6 +1072,20 @@ public class OperationService {
         }
 
         return new CopyOperationsResult(copied, skipped);
+    }
+
+    /** V93 — every (name, values) pair the product already carries, archived rows too. */
+    private Set<String> takenNameKeys(Long productId) {
+        Set<String> keys = new HashSet<>();
+        for (Object[] row : operationRepository.findIdNameAndSignatureByProductId(productId)) {
+            keys.add(row[1] + "|" + row[2]);
+        }
+        return keys;
+    }
+
+    /** Must match the DB's lower(): Java ROOT lower-casing agrees for Latin text. */
+    private static String nameKey(String name, String signature) {
+        return name.toLowerCase(java.util.Locale.ROOT) + "|" + (signature == null ? "" : signature);
     }
 
     private static boolean hasNormValue(Integer minNorm, Integer maxNorm) {
