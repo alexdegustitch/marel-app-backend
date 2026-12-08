@@ -29,6 +29,7 @@ public class ProductSubstituteService {
 
     private final ProductSubstituteRepository substitutes;
     private final ProductRepository products;
+    private final com.aleksandarparipovic.marel_app.product.ProductIdentifierGuard identifierGuard;
 
     @Transactional(readOnly = true)
     public List<ProductSubstituteDto> listForProduct(Long productId, boolean onlyActive) {
@@ -148,9 +149,10 @@ public class ProductSubstituteService {
         if (substitutes.codeTakenByAnother(code, excludeSubstituteId)) {
             throw new ConflictException("Zamenski proizvod sa kodom „" + code + "“ već postoji.");
         }
-        if (products.productCodeTakenByAnother(code, null)) {
-            throw new ConflictException("Proizvod sa kodom „" + code + "“ već postoji — kod mora biti jedinstven.");
-        }
+        // Any product, archived included — no index spans the two tables.
+        identifierGuard.productCodeConflict(code, null).ifPresent(message -> {
+            throw new ConflictException(message);
+        });
     }
 
     private void requireCatalogNumberFree(String catalogNumber, Long excludeSubstituteId) {
@@ -161,10 +163,9 @@ public class ProductSubstituteService {
             throw new ConflictException(
                     "Zamenski proizvod sa kataloškim brojem „" + catalogNumber + "“ već postoji.");
         }
-        if (products.catalogNumberTakenByAnother(catalogNumber, null)) {
-            throw new ConflictException("Proizvod sa kataloškim brojem „" + catalogNumber
-                    + "“ već postoji — kataloški broj mora biti jedinstven.");
-        }
+        identifierGuard.catalogNumberConflict(catalogNumber, null).ifPresent(message -> {
+            throw new ConflictException(message);
+        });
     }
 
     private static void requireIdentifier(String code, String catalogNumber) {

@@ -137,7 +137,7 @@ class ProductSubstituteIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> substituteService.create(other.getId(),
                 createRequest("Treći", other.getProductCode(), null)))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("Proizvod sa kodom");
+                .hasMessageContaining("već ima proizvod");
 
         // a PRODUCT taking a substitute's code
         ProductUpdateRequest productPatch = new ProductUpdateRequest();

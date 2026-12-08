@@ -73,22 +73,30 @@ public interface ProductRepository
 
     boolean existsByProductNameIgnoreCaseAndArchivedAtIsNull(String productName);
 
-    boolean existsByProductCodeIgnoreCaseAndArchivedAtIsNull(String productCode);
-
-    /*
-     * "Does another live product already carry this catalogue number" — excludes
-     * an id so an update that leaves the number alone does not find itself. The
-     * database has the last word (uq_products_catalog_number_ci is a partial
-     * unique index); this exists so the refusal reads as a sentence.
+    /**
+     * Every OTHER product — live or archived — carrying this catalogue number,
+     * live ones first. The unique index uq_products_catalog_number_ci covers
+     * archived rows too, so an archived holder blocks the number as surely as a
+     * live one; this lets the refusal name it.
      */
     @Query("""
-            select count(p) > 0 from Product p
-            where p.archivedAt is null
-              and lower(p.catalogNumber) = lower(:catalogNumber)
+            select p from Product p
+            where lower(p.catalogNumber) = lower(:catalogNumber)
               and (:excludeId is null or p.id <> :excludeId)
+            order by p.archivedAt asc nulls first, p.id asc
             """)
-    boolean catalogNumberTakenByAnother(@Param("catalogNumber") String catalogNumber,
-                                        @Param("excludeId") Long excludeId);
+    List<Product> findCatalogNumberHolders(@Param("catalogNumber") String catalogNumber,
+                                           @Param("excludeId") Long excludeId);
+
+    /** Same, for the product code (uq_products_product_code_ci, archived rows included). */
+    @Query("""
+            select p from Product p
+            where lower(p.productCode) = lower(:productCode)
+              and (:excludeId is null or p.id <> :excludeId)
+            order by p.archivedAt asc nulls first, p.id asc
+            """)
+    List<Product> findProductCodeHolders(@Param("productCode") String productCode,
+                                         @Param("excludeId") Long excludeId);
 
     /** "Does another live product already carry this name" — for renames. */
     @Query("""
@@ -98,16 +106,6 @@ public interface ProductRepository
               and (:excludeId is null or p.id <> :excludeId)
             """)
     boolean productNameTakenByAnother(@Param("productName") String productName,
-                                      @Param("excludeId") Long excludeId);
-
-    /** "Does another live product already carry this code" — for code edits. */
-    @Query("""
-            select count(p) > 0 from Product p
-            where p.archivedAt is null
-              and lower(p.productCode) = lower(:productCode)
-              and (:excludeId is null or p.id <> :excludeId)
-            """)
-    boolean productCodeTakenByAnother(@Param("productCode") String productCode,
                                       @Param("excludeId") Long excludeId);
 
     /**

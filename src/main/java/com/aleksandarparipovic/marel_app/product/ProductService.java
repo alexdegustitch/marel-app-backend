@@ -66,6 +66,7 @@ public class ProductService {
     private final OrderProgressService orderProgressService;
     private final OpenRequestBlockers openRequestBlockers;
     private final DisplayNameService displayNameService;
+    private final ProductIdentifierGuard identifierGuard;
     private final com.aleksandarparipovic.marel_app.product_substitute.ProductSubstituteRepository productSubstituteRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
@@ -80,19 +81,19 @@ public class ProductService {
         }
 
         String productCode = request.getProductCode() == null ? null : request.getProductCode().trim();
-        if (productCode != null && !productCode.isBlank()
-                && productRepository.existsByProductCodeIgnoreCaseAndArchivedAtIsNull(productCode)) {
-            throw new IllegalArgumentException("Proizvod sa ovom šifrom već postoji.");
-        }
+        // Live AND archived holders: the unique index covers both.
+        identifierGuard.productCodeConflict(productCode, null).ifPresent(message -> {
+            throw new IllegalArgumentException(message);
+        });
         if (productCode != null && !productCode.isBlank()
                 && productSubstituteRepository.codeTakenByAnother(productCode, null)) {
             throw new IllegalArgumentException("Zamenski proizvod sa ovom šifrom već postoji — kod mora biti jedinstven.");
         }
 
         String catalogNumber = blankToNull(request.getCatalogNumber());
-        if (catalogNumber != null && productRepository.catalogNumberTakenByAnother(catalogNumber, null)) {
-            throw new IllegalArgumentException("Proizvod sa tim kataloškim brojem već postoji.");
-        }
+        identifierGuard.catalogNumberConflict(catalogNumber, null).ifPresent(message -> {
+            throw new IllegalArgumentException(message);
+        });
         if (catalogNumber != null && productSubstituteRepository.catalogNumberTakenByAnother(catalogNumber, null)) {
             throw new IllegalArgumentException("Zamenski proizvod sa tim kataloškim brojem već postoji — kataloški broj mora biti jedinstven.");
         }
@@ -136,10 +137,9 @@ public class ProductService {
         }
         if (request.getProductCode() != null) {
             String productCode = blankToNull(request.getProductCode());
-            if (productCode != null
-                    && productRepository.productCodeTakenByAnother(productCode, productId)) {
-                throw new IllegalArgumentException("Proizvod sa tim kodom već postoji.");
-            }
+            identifierGuard.productCodeConflict(productCode, productId).ifPresent(message -> {
+                throw new IllegalArgumentException(message);
+            });
             if (productCode != null
                     && productSubstituteRepository.codeTakenByAnother(productCode, null)) {
                 throw new IllegalArgumentException("Zamenski proizvod sa tim kodom već postoji — kod mora biti jedinstven.");
@@ -160,10 +160,9 @@ public class ProductService {
         }
         if (request.getCatalogNumber() != null) {
             String catalogNumber = blankToNull(request.getCatalogNumber());
-            if (catalogNumber != null
-                    && productRepository.catalogNumberTakenByAnother(catalogNumber, productId)) {
-                throw new IllegalArgumentException("Proizvod sa tim kataloškim brojem već postoji.");
-            }
+            identifierGuard.catalogNumberConflict(catalogNumber, productId).ifPresent(message -> {
+                throw new IllegalArgumentException(message);
+            });
             if (catalogNumber != null
                     && productSubstituteRepository.catalogNumberTakenByAnother(catalogNumber, null)) {
                 throw new IllegalArgumentException("Zamenski proizvod sa tim kataloškim brojem već postoji — kataloški broj mora biti jedinstven.");
