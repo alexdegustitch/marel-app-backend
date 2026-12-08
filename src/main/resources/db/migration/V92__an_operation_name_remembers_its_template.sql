@@ -20,19 +20,25 @@
 --   A manual rename clears the template, so a hand-written name is never
 --   overwritten.
 --
--- BACKFILL (exact matches only)
+-- BACKFILL (existing operations)
 --   For each product operation that has a binding, every template operation
---   of its product's type whose name contains placeholders is filled with the
---   operation's bound values (code, or the full value when there is no code),
---   the same way the add-operations drawer fills it. The template is recorded
---   ONLY when the filled text equals the operation's current name exactly and
---   exactly one distinct template does so. Anything else (renamed by hand, not
---   from a template, ambiguous) stays NULL — i.e. behaves exactly as today.
---   No op_name is changed by this migration.
+--   of its product's type whose name contains placeholders is compared with
+--   the operation's name: the literal text must match exactly, and each
+--   placeholder must hold a label the bound value has (or HAD — earlier codes
+--   and values are read from audit_logs, so an operation named before a code
+--   changed, "Montaža PA …" after PA became "PA a", is still recognised).
+--   Only when exactly one template matches:
+--     · op_name_template is recorded, and
+--     · op_name is rebuilt with the CURRENT labels (PA → "PA a"), unless that
+--       name is already taken on the product (then the operation is left as
+--       it is, with a NOTICE).
+--   Anything else (renamed by hand, not from a template, ambiguous) stays
+--   NULL — i.e. behaves exactly as before this migration.
 --
 -- AUDIT
 --   operations is in audit_tables (V1) and has operations_history; the new
---   column and the backfill updates are recorded by the existing triggers.
+--   column and the backfill updates (template and any rebuilt name) are
+--   recorded by the existing triggers.
 ALTER TABLE operations
     ADD COLUMN op_name_template varchar(255);
 
@@ -45,54 +51,119 @@ COMMENT ON COLUMN operations.op_name_template IS
 
 DO $$
 DECLARE
-    op        record;
-    tpl       record;
-    b         record;
-    rendered  text;
-    found_tpl text;
-    matches   int;
+    op         record;
+    tpl        record;
+    parts      text[];
+    phs        text[];
+    i          int;
+    pattern    text;
+    rendered   text;
+    ok         boolean;
+    opt_id     bigint;
+    cur_label  text;
+    alts       text;
+    norm_name  text;
+    found_tpl  text;
+    found_name text;
+    matches    int;
 BEGIN
     FOR op IN
-        SELECT o.id, o.op_name, p.product_type_id
+        SELECT o.id, o.op_name, o.product_id, p.product_type_id
           FROM operations o
           JOIN products p ON p.id = o.product_id
          WHERE p.product_type_id IS NOT NULL
            AND EXISTS (SELECT 1 FROM operation_variant_options ovo WHERE ovo.operation_id = o.id)
     LOOP
         found_tpl := NULL;
+        found_name := NULL;
         matches := 0;
+        norm_name := btrim(regexp_replace(op.op_name, '\s+', ' ', 'g'));
+
         FOR tpl IN
             SELECT DISTINCT pto.op_name
               FROM product_type_operations pto
              WHERE pto.product_type_id = op.product_type_id
                AND pto.op_name ~ '\{[^{}]+\}'
         LOOP
-            rendered := tpl.op_name;
-            FOR b IN
-                SELECT va.name,
-                       COALESCE(NULLIF(btrim(vao.code), ''), vao.value) AS label
+            parts := regexp_split_to_array(tpl.op_name, '\{[^{}]+\}');
+            SELECT array_agg(r.m[1] ORDER BY r.ord) INTO phs
+              FROM regexp_matches(tpl.op_name, '\{([^{}]+)\}', 'g') WITH ORDINALITY AS r(m, ord);
+            pattern := '';
+            rendered := '';
+            ok := true;
+
+            FOR i IN 1 .. array_length(parts, 1) LOOP
+                pattern := pattern || regexp_replace(
+                        regexp_replace(parts[i], '\s+', ' ', 'g'),
+                        '([.^$*+?()\[\]{}|\\])', '\\\1', 'g');
+                rendered := rendered || parts[i];
+                CONTINUE WHEN i > coalesce(array_length(phs, 1), 0);
+
+                SELECT vao.id, COALESCE(NULLIF(btrim(vao.code), ''), vao.value)
+                  INTO opt_id, cur_label
                   FROM operation_variant_options ovo
                   JOIN variant_attributes va         ON va.id = ovo.variant_attribute_id
                   JOIN variant_attribute_options vao ON vao.id = ovo.variant_attribute_option_id
                  WHERE ovo.operation_id = op.id
-            LOOP
-                rendered := regexp_replace(
-                        rendered,
-                        '\{\s*' || regexp_replace(b.name, '([.^$*+?()\[\]{}|\\])', '\\\1', 'g') || '\s*\}',
-                        replace(b.label, '\', '\\'),
-                        'gi');
+                   AND lower(btrim(va.name)) = lower(btrim(phs[i]));
+                IF NOT FOUND THEN
+                    ok := false;
+                    EXIT;
+                END IF;
+
+                -- Every label this value carries or carried: current code/value
+                -- and each code/value the audit trail saw it with.
+                SELECT string_agg(DISTINCT regexp_replace(btrim(l), '([.^$*+?()\[\]{}|\\])', '\\\1', 'g'), '|')
+                  INTO alts
+                  FROM (
+                        SELECT cur_label AS l
+                        UNION SELECT value FROM variant_attribute_options WHERE id = opt_id
+                        UNION SELECT CASE jsonb_typeof(a.changes -> f)
+                                         WHEN 'string' THEN a.changes ->> f
+                                         WHEN 'object' THEN a.changes -> f ->> 'old' END
+                                FROM audit_logs a
+                                JOIN audit_tables t ON t.id = a.table_id
+                                CROSS JOIN unnest(ARRAY['code', 'value']) AS f
+                               WHERE t.table_name = 'variant_attribute_options'
+                                 AND a.record_id = opt_id
+                        UNION SELECT a.changes -> f ->> 'new'
+                                FROM audit_logs a
+                                JOIN audit_tables t ON t.id = a.table_id
+                                CROSS JOIN unnest(ARRAY['code', 'value']) AS f
+                               WHERE t.table_name = 'variant_attribute_options'
+                                 AND a.record_id = opt_id
+                                 AND jsonb_typeof(a.changes -> f) = 'object'
+                       ) s
+                 WHERE l IS NOT NULL AND btrim(l) <> '';
+
+                pattern := pattern || '(' || alts || ')';
+                rendered := rendered || cur_label;
             END LOOP;
-            IF rendered !~ '\{[^{}]+\}'
-               AND btrim(regexp_replace(rendered, '\s{2,}', ' ', 'g')) = op.op_name THEN
+
+            IF ok AND norm_name ~ ('^\s*' || pattern || '\s*$') THEN
                 IF found_tpl IS NULL OR found_tpl <> tpl.op_name THEN
                     matches := matches + 1;
                     found_tpl := tpl.op_name;
+                    found_name := btrim(regexp_replace(rendered, '\s{2,}', ' ', 'g'));
                 END IF;
             END IF;
         END LOOP;
 
-        IF matches = 1 THEN
-            UPDATE operations SET op_name_template = found_tpl WHERE id = op.id;
+        CONTINUE WHEN matches <> 1;
+
+        IF found_name <> op.op_name AND EXISTS (
+                SELECT 1 FROM operations other
+                 WHERE other.product_id = op.product_id
+                   AND other.id <> op.id
+                   AND lower(other.op_name) = lower(found_name)) THEN
+            RAISE NOTICE 'V92: operacija % ostaje „%" — naziv „%" već postoji na proizvodu',
+                op.id, op.op_name, found_name;
+            CONTINUE;
         END IF;
+
+        UPDATE operations
+           SET op_name_template = found_tpl,
+               op_name = found_name
+         WHERE id = op.id;
     END LOOP;
 END $$;

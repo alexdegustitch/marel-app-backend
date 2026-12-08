@@ -234,15 +234,21 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("the V92 backfill keeps a template only for an exact, unambiguous match")
+    @DisplayName("the V92 backfill recognises names made before a code change and rebuilds them; never collides")
     void backfill() throws Exception {
         templateRepository.saveAndFlush(ProductTypeOperation.builder()
                 .productType(type).opName(TEMPLATE).workCodeCategory(category).normRequired(false).build());
+        templateRepository.saveAndFlush(ProductTypeOperation.builder()
+                .productType(type).opName("Brizganje {Navrtka}").workCodeCategory(category).normRequired(false).build());
         Operation matching = create("Montaža PA običan šraf", null, pa.getId(), obican.getId());
         Operation edited = create("Montaža PA običan šraf (stara)", null, al.getId(), obican.getId());
+        Operation blocked = create("Brizganje PA", null, pa.getId());
+        create("Brizganje PAC", null);
         assertThat(matching.getOpNameTemplate()).isNull();
-        entityManager.flush();
-        entityManager.clear();
+        // The code changes BEFORE the migration: the names still say PA, the
+        // audit trail remembers that PA was this value's code.
+        setCode(pa, "PAC");
+        assertThat(nameOf(matching)).isEqualTo("Montaža PA običan šraf");
 
         String migration = new String(getClass().getResourceAsStream(
                 "/db/migration/V92__an_operation_name_remembers_its_template.sql").readAllBytes(),
@@ -251,7 +257,18 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
 
         assertThat(jdbc.queryForObject("select op_name_template from operations where id = ?",
                 String.class, matching.getId())).isEqualTo(TEMPLATE);
+        assertThat(jdbc.queryForObject("select op_name from operations where id = ?",
+                String.class, matching.getId())).isEqualTo("Montaža PAC običan šraf");
+
         assertThat(jdbc.queryForObject("select op_name_template from operations where id = ?",
                 String.class, edited.getId())).isNull();
+        assertThat(jdbc.queryForObject("select op_name from operations where id = ?",
+                String.class, edited.getId())).isEqualTo("Montaža PA običan šraf (stara)");
+
+        // "Brizganje PAC" already exists on the product: left exactly as it was.
+        assertThat(jdbc.queryForObject("select op_name_template from operations where id = ?",
+                String.class, blocked.getId())).isNull();
+        assertThat(jdbc.queryForObject("select op_name from operations where id = ?",
+                String.class, blocked.getId())).isEqualTo("Brizganje PA");
     }
 }
