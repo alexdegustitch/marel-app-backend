@@ -99,7 +99,8 @@ public class OperationMapper {
                         b.getAttribute().getId(),
                         b.getAttribute().getName(),
                         b.getOption().getId(),
-                        b.getOption().getValue()))
+                        b.getOption().getValue(),
+                        b.getOption().getCode()))
                 .sorted(java.util.Comparator.comparing(
                         OperationBindingDto::attributeName,
                         java.text.Collator.getInstance(new java.util.Locale("sr"))))

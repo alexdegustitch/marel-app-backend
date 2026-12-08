@@ -60,6 +60,8 @@ public class OperationService {
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
     private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository operationDependencyRepository;
     private final OperationNameSync operationNameSync;
+    /** Codes shown beside the name, e.g. Livenje (GEO) — dropped when a binding changes. */
+    private final OperationValueCodes operationValueCodes;
 
     private WorkCodeCategory resolveWorkCodeCategory(Long id) {
         if (id == null) {
@@ -774,6 +776,7 @@ public class OperationService {
             if (variantAttributeOptionIds == null || variantAttributeOptionIds.isEmpty()) {
                 target.getVariantBindings().clear();
                 target.refreshBindingSignature();
+                operationValueCodes.invalidate();
             } else {
                 applyBinding(target, variantAttributeOptionIds);
             }
@@ -922,6 +925,7 @@ public class OperationService {
             }
         }
         operation.refreshBindingSignature();
+        operationValueCodes.invalidate();
     }
 
     /**
@@ -1005,6 +1009,7 @@ public class OperationService {
                 // V92 — the template means something only next to the binding.
                 copy.setOpNameTemplate(source.getOpNameTemplate());
                 copy.refreshBindingSignature();
+                operationValueCodes.invalidate();
             }
             copy = operationRepository.save(copy);
 

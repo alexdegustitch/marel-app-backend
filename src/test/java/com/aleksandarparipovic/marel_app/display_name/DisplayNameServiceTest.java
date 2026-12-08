@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.display_name;
 
 import com.aleksandarparipovic.marel_app.auth.CurrentUserService;
+import com.aleksandarparipovic.marel_app.operation.OperationValueCodes;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.ProductMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -32,11 +33,15 @@ class DisplayNameServiceTest {
     private DisplayNameOverrideRepository repository;
     private DisplayNameService service;
     private ProductMapper productMapper;
+    private OperationValueCodes valueCodes;
 
     @BeforeEach
     void setUp() {
         repository = mock(DisplayNameOverrideRepository.class);
-        service = new DisplayNameService(repository, mock(CurrentUserService.class));
+        valueCodes = mock(OperationValueCodes.class);
+        // Unbound operations: the name passes through untouched.
+        when(valueCodes.decorate(any(), any())).thenAnswer(inv -> inv.getArgument(1));
+        service = new DisplayNameService(repository, mock(CurrentUserService.class), valueCodes);
         productMapper = new ProductMapper(service);
     }
 
@@ -153,5 +158,20 @@ class DisplayNameServiceTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> service.upsertOwn(DisplayNameEntityType.PRODUCT, 5L, "   "))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("the value codes ride on top of a role's override, for every viewer")
+    void codesRideOnTopOfTheOverride() {
+        signInAs("commercial");
+        when(repository.findAllByRoleName("commercial"))
+                .thenReturn(List.of(override(DisplayNameEntityType.OPERATION, 5L, "commercial", "Casting")));
+        when(valueCodes.decorate(5L, "Casting")).thenReturn("Casting (GEO)");
+        when(valueCodes.decorate(5L, "Livenje")).thenReturn("Livenje (GEO)");
+
+        assertThat(service.operationName(5L, "Livenje")).isEqualTo("Casting (GEO)");
+
+        SecurityContextHolder.clearContext();
+        assertThat(service.operationName(5L, "Livenje")).isEqualTo("Livenje (GEO)");
     }
 }

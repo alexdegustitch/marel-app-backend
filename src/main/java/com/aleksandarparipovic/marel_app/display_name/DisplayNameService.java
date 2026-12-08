@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.display_name;
 
 import com.aleksandarparipovic.marel_app.auth.CurrentUserService;
+import com.aleksandarparipovic.marel_app.operation.OperationValueCodes;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,7 @@ public class DisplayNameService {
 
     private final DisplayNameOverrideRepository repository;
     private final CurrentUserService currentUserService;
+    private final OperationValueCodes operationValueCodes;
 
     /** role_name → (entity → the name that role sees). Invalidated per role on write. */
     private final ConcurrentHashMap<String, Map<EntityKey, String>> cache = new ConcurrentHashMap<>();
@@ -62,9 +64,15 @@ public class DisplayNameService {
         return overrideForViewer(DisplayNameEntityType.PRODUCT, productId).orElse(shownToday);
     }
 
-    /** The operation counterpart of {@link #productName(Long, String)}. */
+    /**
+     * The operation counterpart of {@link #productName(Long, String)} — plus the
+     * codes of the attribute values the operation is bound to, for EVERY viewer
+     * and on top of a role's override: „Livenje PAL (GEO)". A code the name
+     * already carries is not repeated (see {@link OperationValueCodes}).
+     */
     public String operationName(Long operationId, String shownToday) {
-        return overrideForViewer(DisplayNameEntityType.OPERATION, operationId).orElse(shownToday);
+        String name = overrideForViewer(DisplayNameEntityType.OPERATION, operationId).orElse(shownToday);
+        return operationValueCodes.decorate(operationId, name);
     }
 
     /**

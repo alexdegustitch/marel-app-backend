@@ -45,6 +45,8 @@ public class VariantAttributeService {
     private final ProductTypeRepository types;
     private final EntityManager entityManager;
     private final com.aleksandarparipovic.marel_app.operation.OperationNameSync operationNameSync;
+    /** Codes shown beside operation names: a renamed attribute or a changed code/value drops them. */
+    private final com.aleksandarparipovic.marel_app.operation.OperationValueCodes operationValueCodes;
     private final com.aleksandarparipovic.marel_app.product_type_operation.ProductTypeOperationRepository typeTemplates;
 
     // ── attributes ───────────────────────────────────────────────────────────
@@ -106,6 +108,8 @@ public class VariantAttributeService {
             attribute.setSortOrder(request.getSortOrder());
         }
         VariantAttribute saved = attributes.save(attribute);
+        // The attribute name orders the codes beside operation names.
+        operationValueCodes.invalidate();
         return toDto(saved, options.findByAttribute_IdOrderBySortOrderAscValueAsc(id));
     }
 
@@ -327,6 +331,7 @@ public class VariantAttributeService {
             option.setSortOrder(request.getSortOrder());
         }
         VariantAttributeOption saved = options.save(option);
+        operationValueCodes.invalidate();
         int renamed = 0;
         if (!labelBefore.equals(com.aleksandarparipovic.marel_app.operation.OperationNameTemplate.labelOf(saved))) {
             renamed = operationNameSync.afterOptionChanged(saved.getId());
@@ -427,6 +432,7 @@ public class VariantAttributeService {
         String value = option.getValue();
         options.delete(option);
         options.flush();
+        operationValueCodes.invalidate();
         log.info("Variant attribute option {} (\"{}\") deleted", id, value);
     }
 

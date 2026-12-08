@@ -10,6 +10,8 @@ public record OperationBindingDto(
         Long attributeId,
         String attributeName,
         Long optionId,
-        String optionValue
+        String optionValue,
+        /** V91 short code of the value (null when it has none) - shown beside the operation name. */
+        String optionCode
 ) {
 }
