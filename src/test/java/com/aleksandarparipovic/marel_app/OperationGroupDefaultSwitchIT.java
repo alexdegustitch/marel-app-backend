@@ -152,7 +152,7 @@ class OperationGroupDefaultSwitchIT extends AbstractIntegrationTest {
         operationService.changeSortOrder(second.getId(), 2);
         operationService.changeSortOrder(first.getId(), 1);
 
-        var listed = productService.getProductOperations(product.getId(), null, null, null);
+        var listed = productService.getProductOperations(product.getId(), null, null, null, null);
         assertThat(listed).extracting(OperationDto::getId)
                 .containsExactly(first.getId(), second.getId(), unplaced.getId());
         assertThat(listed).extracting(OperationDto::getSortOrder).containsExactly(1, 2, null);

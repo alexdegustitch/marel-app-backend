@@ -67,6 +67,7 @@ public class ProductService {
     private final OpenRequestBlockers openRequestBlockers;
     private final DisplayNameService displayNameService;
     private final com.aleksandarparipovic.marel_app.product_substitute.ProductSubstituteRepository productSubstituteRepository;
+    private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
 
     @Transactional
     @CacheEvict(value = "product-options", allEntries = true)
@@ -263,10 +264,17 @@ public class ProductService {
             "sortOrder", "sortOrder"
     );
 
-    /** The product's live operations — searched and sorted server-side, norms included. */
+    /**
+     * The product's live operations — searched and sorted server-side, norms
+     * included. With a {@code variantId}, only the operations that variant uses:
+     * the unbound ones plus those whose every binding value the variant carries
+     * (the same sentence as {@code OperationService.getAllOperationsForProductDto}).
+     * Without one, every live operation, dead-bound included — the table is the
+     * product's full registry.
+     */
     @Transactional(readOnly = true)
     public List<OperationDto> getProductOperations(
-            Long productId, String query, String sortBy, String direction) {
+            Long productId, String query, String sortBy, String direction, Long variantId) {
         requireProduct(productId);
         Sort sort = (sortBy == null || sortBy.isBlank())
                 // The execution order is the page's default: step ascending
@@ -276,11 +284,34 @@ public class ProductService {
                         .and(JpaSort.unsafe(Sort.Direction.ASC, "opName"))
                         .and(JpaSort.unsafe(Sort.Direction.ASC, "id"))
                 : orderSort(OPERATION_SORTS, sortBy, direction, "opName", "id");
+        java.util.Set<Long> variantOptionIds = variantOptionIds(productId, variantId);
         return operationRepository.searchByProduct(
                         productId, toPattern(query), displayNameService.viewerRoleOrEmpty(), sort)
                 .stream()
+                .filter(operation -> variantOptionIds == null
+                        || operation.getVariantBindings().isEmpty()
+                        || operation.getVariantBindings().stream()
+                                .allMatch(b -> variantOptionIds.contains(b.getOption().getId())))
                 .map(operationMapper::toDto)
                 .toList();
+    }
+
+    /**
+     * The option values the given variant carries, or null when no variant was
+     * asked for. A variant of another product answers 400, not an empty page.
+     */
+    private java.util.Set<Long> variantOptionIds(Long productId, Long variantId) {
+        if (variantId == null) {
+            return null;
+        }
+        var variant = productVariantRepository.findWithValuesById(variantId)
+                .orElseThrow(() -> new EntityNotFoundException("Varijanta nije pronađena: " + variantId));
+        if (!variant.getProduct().getId().equals(productId)) {
+            throw new IllegalArgumentException("Varijanta ne pripada ovom proizvodu.");
+        }
+        return variant.getValues().stream()
+                .map(v -> v.getOption().getId())
+                .collect(Collectors.toSet());
     }
 
     /**
@@ -307,25 +338,35 @@ public class ProductService {
             "catalogNo", "li.catalogNo"
     );
 
-    /** Production orders this product appears on — searched and sorted server-side. */
+    /**
+     * Production orders this product appears on — searched and sorted
+     * server-side; {@code variantId} narrows to the lines ordering that variant.
+     */
     @Transactional(readOnly = true)
     public List<ProductProductionOrderRow> getProductProductionOrders(
-            Long productId, String query, String sortBy, String direction) {
+            Long productId, String query, String sortBy, String direction, Long variantId) {
         requireProduct(productId);
+        variantOptionIds(productId, variantId); // ownership check: a foreign variant answers 400
         return productionOrderLineItemRepository.findOrderRowsByProductId(
                 productId,
                 toPattern(query),
+                variantId,
                 orderSort(PRODUCTION_ORDER_SORTS, sortBy, direction, "po.orderDate", "po.id"));
     }
 
-    /** Sample orders this product appears on — searched and sorted server-side. */
+    /**
+     * Sample orders this product appears on — searched and sorted server-side;
+     * {@code variantId} narrows to the lines ordering that variant.
+     */
     @Transactional(readOnly = true)
     public List<ProductSampleOrderRow> getProductSampleOrders(
-            Long productId, String query, String sortBy, String direction) {
+            Long productId, String query, String sortBy, String direction, Long variantId) {
         requireProduct(productId);
+        variantOptionIds(productId, variantId); // ownership check: a foreign variant answers 400
         return sampleOrderLineItemRepository.findOrderRowsByProductId(
                 productId,
                 toPattern(query),
+                variantId,
                 orderSort(SAMPLE_ORDER_SORTS, sortBy, direction, "so.creationDate", "so.id"));
     }
 
@@ -373,7 +414,7 @@ public class ProductService {
         List<String> blockers = new ArrayList<>(openRequestBlockers.forProduct(productId));
 
         List<ProductProductionOrderRow> undelivered = productionOrderLineItemRepository
-                .findOrderRowsByProductId(productId, null,
+                .findOrderRowsByProductId(productId, null, null,
                         JpaSort.unsafe(Sort.Direction.DESC, "po.orderDate"))
                 .stream()
                 // Delivered and cancelled are both terminal: neither owes anything.

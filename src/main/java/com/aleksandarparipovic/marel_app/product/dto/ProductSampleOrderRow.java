@@ -17,6 +17,8 @@ public record ProductSampleOrderRow(
         String catalogNo,
         String lineNote,
         /** The customer the samples are for; null when they are for none. */
-        String customerName
+        String customerName,
+        /** The variant this line orders; null on lines from before the product had variants. */
+        Long productVariantId
 ) {
 }

@@ -44,20 +44,24 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
      * removed line must not resurrect the order on the product's page.
      * Ordering comes from the caller (the product page sorts server-side);
      * {@code pattern} is a ready-made lower-cased LIKE pattern over the
-     * order's code and name, or null for "all".
+     * order's code and name, or null for "all"; {@code variantId} narrows to
+     * the lines ordering that variant, or null for every line. The variant
+     * join stays LEFT — lines from before the product had variants carry none.
      */
     @Query("""
             select new com.aleksandarparipovic.marel_app.product.dto.ProductProductionOrderRow(
                 po.id, po.code, po.name, po.status, po.orderDate, po.deliveryDeadline, li.quantity, li.note,
-                cust.name)
+                cust.name, pv.id)
             from ProductionOrderLineItem li
             join li.productionOrder po
             left join po.customer cust
+            left join li.productVariant pv
             where li.product.id = :productId
               and li.isActive = true
               and li.archivedAt is null
               and po.isActive = true
               and po.archivedAt is null
+              and (:variantId is null or pv.id = :variantId)
               and (:pattern is null
                    or lower(po.code) like :pattern
                    or lower(po.name) like :pattern
@@ -66,6 +70,7 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
             """)
     List<ProductProductionOrderRow> findOrderRowsByProductId(@Param("productId") Long productId,
                                                              @Param("pattern") String pattern,
+                                                             @Param("variantId") Long variantId,
                                                              Sort sort);
 
     /**
@@ -76,10 +81,11 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
     @Query(value = """
             select new com.aleksandarparipovic.marel_app.product.dto.ProductProductionOrderRow(
                 po.id, po.code, po.name, po.status, po.orderDate, po.deliveryDeadline, li.quantity, li.note,
-                cust.name)
+                cust.name, pv.id)
             from ProductionOrderLineItem li
             join li.productionOrder po
             left join po.customer cust
+            left join li.productVariant pv
             where li.product.id = :productId
               and li.isActive = true
               and li.archivedAt is null

@@ -52,10 +52,11 @@ public class ProductController {
             @PathVariable Long productId,
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String sortBy,
-            @RequestParam(required = false) String direction
+            @RequestParam(required = false) String direction,
+            @RequestParam(required = false) Long variantId
     ) {
         return ResponseEntity.ok(
-                productService.getProductOperations(productId, query, sortBy, direction));
+                productService.getProductOperations(productId, query, sortBy, direction, variantId));
     }
 
     @GetMapping("/{productId}/production-orders")
@@ -63,10 +64,11 @@ public class ProductController {
             @PathVariable Long productId,
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String sortBy,
-            @RequestParam(required = false) String direction
+            @RequestParam(required = false) String direction,
+            @RequestParam(required = false) Long variantId
     ) {
         return ResponseEntity.ok(
-                productService.getProductProductionOrders(productId, query, sortBy, direction));
+                productService.getProductProductionOrders(productId, query, sortBy, direction, variantId));
     }
 
     @GetMapping("/{productId}/sample-orders")
@@ -74,10 +76,11 @@ public class ProductController {
             @PathVariable Long productId,
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String sortBy,
-            @RequestParam(required = false) String direction
+            @RequestParam(required = false) String direction,
+            @RequestParam(required = false) Long variantId
     ) {
         return ResponseEntity.ok(
-                productService.getProductSampleOrders(productId, query, sortBy, direction));
+                productService.getProductSampleOrders(productId, query, sortBy, direction, variantId));
     }
 
     /** Why the product cannot be archived right now; an empty list means it can. */

@@ -20,6 +20,8 @@ public record ProductProductionOrderRow(
         Integer quantity,
         String lineNote,
         /** The customer the order is for; null when it is for none. */
-        String customerName
+        String customerName,
+        /** The variant this line orders; null on lines from before the product had variants. */
+        Long productVariantId
 ) {
 }

@@ -38,20 +38,25 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
      * Every live sample order the product appears on. Same both-sides
      * filtering as the production-order query. Ordering comes from the caller
      * (the product page sorts server-side); {@code pattern} is a ready-made
-     * lower-cased LIKE pattern over order name, or null for "all".
+     * lower-cased LIKE pattern over order name, or null for "all";
+     * {@code variantId} narrows to the lines ordering that variant, or null
+     * for every line. The variant join stays LEFT — lines from before the
+     * product had variants carry none.
      */
     @Query("""
             select new com.aleksandarparipovic.marel_app.product.dto.ProductSampleOrderRow(
                 so.id, so.name, so.status, so.creationDate, so.deadlineDate, li.quantity, li.catalogNo, li.note,
-                cust.name)
+                cust.name, pv.id)
             from SampleOrderLineItem li
             join li.sampleOrder so
             left join so.customer cust
+            left join li.productVariant pv
             where li.product.id = :productId
               and li.isActive = true
               and li.archivedAt is null
               and so.isActive = true
               and so.archivedAt is null
+              and (:variantId is null or pv.id = :variantId)
               and (:pattern is null
                    or lower(so.name) like :pattern
                    or lower(li.catalogNo) like :pattern
@@ -59,6 +64,7 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
             """)
     List<ProductSampleOrderRow> findOrderRowsByProductId(@Param("productId") Long productId,
                                                          @Param("pattern") String pattern,
+                                                         @Param("variantId") Long variantId,
                                                          Sort sort);
 
     /**
@@ -69,10 +75,11 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
     @Query(value = """
             select new com.aleksandarparipovic.marel_app.product.dto.ProductSampleOrderRow(
                 so.id, so.name, so.status, so.creationDate, so.deadlineDate, li.quantity, li.catalogNo, li.note,
-                cust.name)
+                cust.name, pv.id)
             from SampleOrderLineItem li
             join li.sampleOrder so
             left join so.customer cust
+            left join li.productVariant pv
             where li.product.id = :productId
               and li.isActive = true
               and li.archivedAt is null
