@@ -369,7 +369,7 @@ public class OperationDetailService {
             return List.of();
         }
         return productionOrderLineItemRepository
-                .findOrderRowsByProductId(operation.getProduct().getId(), null, null,
+                .findOrderRowsByProductId(operation.getProduct().getId(), null,
                         JpaSort.unsafe(Sort.Direction.DESC, "po.orderDate")
                                 .and(JpaSort.unsafe(Sort.Direction.DESC, "po.id")))
                 .stream()
@@ -492,7 +492,7 @@ public class OperationDetailService {
             return List.of();
         }
         return sampleOrderLineItemRepository.findOrderRowsByProductId(
-                operation.getProduct().getId(), null, null,
+                operation.getProduct().getId(), null,
                 JpaSort.unsafe(Sort.Direction.DESC, "so.creationDate")
                         .and(JpaSort.unsafe(Sort.Direction.DESC, "so.id")));
     }

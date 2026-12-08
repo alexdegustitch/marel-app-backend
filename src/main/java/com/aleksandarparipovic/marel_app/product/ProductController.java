@@ -53,10 +53,10 @@ public class ProductController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String direction,
-            @RequestParam(required = false) Long variantId
+            @RequestParam(required = false) List<Long> optionIds
     ) {
         return ResponseEntity.ok(
-                productService.getProductOperations(productId, query, sortBy, direction, variantId));
+                productService.getProductOperations(productId, query, sortBy, direction, optionIds));
     }
 
     @GetMapping("/{productId}/production-orders")
@@ -65,10 +65,10 @@ public class ProductController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String direction,
-            @RequestParam(required = false) Long variantId
+            @RequestParam(required = false) List<Long> optionIds
     ) {
         return ResponseEntity.ok(
-                productService.getProductProductionOrders(productId, query, sortBy, direction, variantId));
+                productService.getProductProductionOrders(productId, query, sortBy, direction, optionIds));
     }
 
     @GetMapping("/{productId}/sample-orders")
@@ -77,10 +77,10 @@ public class ProductController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String direction,
-            @RequestParam(required = false) Long variantId
+            @RequestParam(required = false) List<Long> optionIds
     ) {
         return ResponseEntity.ok(
-                productService.getProductSampleOrders(productId, query, sortBy, direction, variantId));
+                productService.getProductSampleOrders(productId, query, sortBy, direction, optionIds));
     }
 
     /** Why the product cannot be archived right now; an empty list means it can. */

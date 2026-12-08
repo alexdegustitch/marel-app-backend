@@ -19,6 +19,7 @@ import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
 import com.aleksandarparipovic.marel_app.production_order.repository.ProductionOrderRepository;
 import com.aleksandarparipovic.marel_app.production_order_line_item.ProductionOrderLineItem;
 import com.aleksandarparipovic.marel_app.production_order_line_item.repository.ProductionOrderLineItemRepository;
+import com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository;
 import com.aleksandarparipovic.marel_app.sample_order.SampleOrder;
 import com.aleksandarparipovic.marel_app.sample_order.repository.SampleOrderRepository;
 import com.aleksandarparipovic.marel_app.sample_order_line_item.SampleOrderLineItem;
@@ -42,11 +43,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The product page filtered by ONE chosen variant: the operations table keeps
- * the unbound operations plus those whose every binding value the variant
- * carries, and the two order tables keep only the lines ordering that variant.
- * Unfiltered, the page stays the product's full registry — and each order row
- * now names its line's variant so the table can say which one it orders.
+ * The product page narrowed by CHOSEN ATTRIBUTE VALUES (not a concrete
+ * variant — the owner's correction, 2026-12-08): operations keep everything
+ * COMPATIBLE with the choice (a binding on an attribute left open does not
+ * exclude), while the order tables keep the lines whose variant carries EVERY
+ * chosen value. Unfiltered, the page stays the product's full registry.
  */
 @Transactional
 class ProductPageVariantFilterIT extends AbstractIntegrationTest {
@@ -66,10 +67,12 @@ class ProductPageVariantFilterIT extends AbstractIntegrationTest {
     @Autowired private ProductionOrderLineItemRepository lineItemRepository;
     @Autowired private SampleOrderRepository sampleOrderRepository;
     @Autowired private SampleOrderLineItemRepository sampleLineRepository;
-    @Autowired private com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository variantRepository;
+    @Autowired private ProductVariantRepository variantRepository;
 
     private VariantAttributeOption pa;
     private VariantAttributeOption prohrom;
+    private VariantAttributeOption geomet;
+    private VariantAttributeOption obican;
 
     private Product typedProduct() {
         ProductFamily family = familyRepository.saveAndFlush(
@@ -80,11 +83,17 @@ class ProductPageVariantFilterIT extends AbstractIntegrationTest {
                 .code("ITPF" + COUNTER.incrementAndGet())
                 .build());
         VariantAttribute navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").build());
+                .productType(type).name("Navrtka").required(true).build());
+        VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
+                .productType(type).name("Šraf").required(false).build());
         pa = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("PA").build());
         prohrom = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Prohrom").build());
+        geomet = optionRepository.saveAndFlush(VariantAttributeOption.builder()
+                .attribute(sraf).value("Geomet").build());
+        obican = optionRepository.saveAndFlush(VariantAttributeOption.builder()
+                .attribute(sraf).value("Običan").build());
 
         Product product = fixture.product("IT-Proizvod-pagefilter-" + System.nanoTime());
         product.setProductType(type);
@@ -146,82 +155,95 @@ class ProductPageVariantFilterIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("the operations table filtered by a variant keeps the unbound plus the matching-bound")
-    void operationsFollowTheVariant() {
+    @DisplayName("operations keep what is COMPATIBLE: a binding on an open attribute stays in")
+    void operationsFollowChosenValues() {
         PayrollScenarioFixture.Scenario scenario = fixture.scenario().build();
         Product product = typedProduct();
         Operation livenje = fixture.operation(product, scenario.workCategory(), 40);
-        Operation montazaPa = fixture.operation(product, scenario.workCategory(), 50);
-        Operation montazaProhrom = fixture.operation(product, scenario.workCategory(), 60);
-        operationService.setBinding(montazaPa.getId(), List.of(pa.getId()));
-        operationService.setBinding(montazaProhrom.getId(), List.of(prohrom.getId()));
-        Long vPa = variantOf(product, pa.getId());
+        Operation opPa = fixture.operation(product, scenario.workCategory(), 50);
+        Operation opProhrom = fixture.operation(product, scenario.workCategory(), 60);
+        Operation opPaGeomet = fixture.operation(product, scenario.workCategory(), 70);
+        operationService.setBinding(opPa.getId(), List.of(pa.getId()));
+        operationService.setBinding(opProhrom.getId(), List.of(prohrom.getId()));
+        operationService.setBinding(opPaGeomet.getId(), List.of(pa.getId(), geomet.getId()));
 
         List<OperationDto> all = productService.getProductOperations(
                 product.getId(), null, null, null, null);
-        assertThat(all).extracting(OperationDto::getId)
-                .containsExactlyInAnyOrder(livenje.getId(), montazaPa.getId(), montazaProhrom.getId());
+        assertThat(all).hasSize(4);
 
-        List<OperationDto> filtered = productService.getProductOperations(
-                product.getId(), null, null, null, vPa);
-        assertThat(filtered).extracting(OperationDto::getId)
-                .containsExactlyInAnyOrder(livenje.getId(), montazaPa.getId());
+        // Only Navrtka chosen: the Šraf stays open, so the PA+Geomet operation stays in.
+        List<OperationDto> paOnly = productService.getProductOperations(
+                product.getId(), null, null, null, List.of(pa.getId()));
+        assertThat(paOnly).extracting(OperationDto::getId)
+                .containsExactlyInAnyOrder(livenje.getId(), opPa.getId(), opPaGeomet.getId());
+
+        // Šraf chosen too — a contradicting binding now drops out.
+        List<OperationDto> paObican = productService.getProductOperations(
+                product.getId(), null, null, null, List.of(pa.getId(), obican.getId()));
+        assertThat(paObican).extracting(OperationDto::getId)
+                .containsExactlyInAnyOrder(livenje.getId(), opPa.getId());
     }
 
     @Test
-    @DisplayName("a variant of another product is refused, not answered with an empty page")
-    void foreignVariantIsRefused() {
+    @DisplayName("two values of one attribute, or another type's value, answer 400")
+    void choiceIsValidated() {
         Product product = typedProduct();
-        Long vPa = variantOf(product, pa.getId());
-        Product other = fixture.product("IT-Drugi-proizvod-" + System.nanoTime());
+        // typedProduct() overwrites the option fields — pin THIS type's ids first.
+        Long paId = pa.getId();
+        Long prohromId = prohrom.getId();
+        Product other = typedProduct(); // a second type, foreign to the first product's
 
         assertThatThrownBy(() -> productService.getProductOperations(
-                other.getId(), null, null, null, vPa))
-                .isInstanceOf(IllegalArgumentException.class);
+                product.getId(), null, null, null, List.of(paId, prohromId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("jedna vrednost");
+
         assertThatThrownBy(() -> productService.getProductProductionOrders(
-                other.getId(), null, null, null, vPa))
-                .isInstanceOf(IllegalArgumentException.class);
+                other.getId(), null, null, null, List.of(paId)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ne pripada");
     }
 
     @Test
-    @DisplayName("the order tables name each line's variant, and filter down to one")
-    void orderRowsCarryAndFilterByVariant() {
+    @DisplayName("order tables keep the lines whose variant carries EVERY chosen value")
+    void orderRowsFollowChosenValues() {
         Product product = typedProduct();
-        Long vPa = variantOf(product, pa.getId());
+        Long vPaGeomet = variantOf(product, pa.getId(), geomet.getId());
         Long vProhrom = variantOf(product, prohrom.getId());
 
-        ProductionOrder paOrder = productionOrder(product, vPa);
+        ProductionOrder paOrder = productionOrder(product, vPaGeomet);
         ProductionOrder prohromOrder = productionOrder(product, vProhrom);
         ProductionOrder legacyOrder = productionOrder(product, null);
-        SampleOrder paSamples = sampleOrder(product, vPa);
+        SampleOrder paSamples = sampleOrder(product, vPaGeomet);
         SampleOrder legacySamples = sampleOrder(product, null);
 
         List<ProductProductionOrderRow> allRows = productService.getProductProductionOrders(
                 product.getId(), null, null, null, null);
         assertThat(allRows).extracting(ProductProductionOrderRow::orderId)
                 .containsExactlyInAnyOrder(paOrder.getId(), prohromOrder.getId(), legacyOrder.getId());
-        assertThat(allRows).filteredOn(row -> row.orderId().equals(paOrder.getId()))
-                .singleElement()
-                .satisfies(row -> assertThat(row.productVariantId()).isEqualTo(vPa));
         assertThat(allRows).filteredOn(row -> row.orderId().equals(legacyOrder.getId()))
                 .singleElement()
                 .satisfies(row -> assertThat(row.productVariantId()).isNull());
 
+        // Navrtka=PA alone already narrows to the PA·Geomet variant's lines.
         List<ProductProductionOrderRow> paRows = productService.getProductProductionOrders(
-                product.getId(), null, null, null, vPa);
+                product.getId(), null, null, null, List.of(pa.getId()));
         assertThat(paRows).extracting(ProductProductionOrderRow::orderId)
                 .containsExactly(paOrder.getId());
+        assertThat(paRows.get(0).productVariantId()).isEqualTo(vPaGeomet);
 
-        List<ProductSampleOrderRow> allSamples = productService.getProductSampleOrders(
-                product.getId(), null, null, null, null);
-        assertThat(allSamples).extracting(ProductSampleOrderRow::orderId)
-                .containsExactlyInAnyOrder(paSamples.getId(), legacySamples.getId());
+        // A combination no variant carries: an empty page, not an error.
+        assertThat(productService.getProductProductionOrders(
+                product.getId(), null, null, null, List.of(pa.getId(), obican.getId())))
+                .isEmpty();
 
         List<ProductSampleOrderRow> paSampleRows = productService.getProductSampleOrders(
-                product.getId(), null, null, null, vPa);
+                product.getId(), null, null, null, List.of(pa.getId(), geomet.getId()));
         assertThat(paSampleRows).extracting(ProductSampleOrderRow::orderId)
                 .containsExactly(paSamples.getId());
-        assertThat(paSampleRows).singleElement()
-                .satisfies(row -> assertThat(row.productVariantId()).isEqualTo(vPa));
+        assertThat(productService.getProductSampleOrders(
+                product.getId(), null, null, null, null))
+                .extracting(ProductSampleOrderRow::orderId)
+                .containsExactlyInAnyOrder(paSamples.getId(), legacySamples.getId());
     }
 }
