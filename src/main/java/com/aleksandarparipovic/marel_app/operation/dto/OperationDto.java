@@ -19,6 +19,8 @@ public class OperationDto {
      * rename the operation for everybody.
      */
     private String standardName;
+    /** V92 — šablon naziva sa placeholderima, ili null kad je naziv ručni. */
+    private String operationNameTemplate;
 
     /** The operation's own description — read by the add-operations drawer so a
      * copy carries the source's definition, not only its name. */

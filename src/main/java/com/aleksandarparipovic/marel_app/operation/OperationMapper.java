@@ -31,6 +31,8 @@ public class OperationMapper {
         // The shown name is the viewer's; the edit forms write standardName back.
         dto.setOperationName(effectiveOpName(o));
         dto.setStandardName(o.getOpName());
+        // V92 — a copy in the add-operations cart keeps following the template.
+        dto.setOperationNameTemplate(o.getOpNameTemplate());
         dto.setDescription(o.getDescription());
         dto.setMinNorm(o.getMinNorm());
         dto.setMaxNorm(o.getMaxNorm());
