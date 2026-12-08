@@ -150,7 +150,14 @@ public class OperationDeletionService {
         long normVersions = count(
                 "SELECT count(*) FROM operation_norm_versions WHERE operation_id = :id", id);
 
-        return new OperationDeletePreview(blockers.isEmpty(), blockers, normVersions);
+        // Automatic-entry rules (V84) are SETTINGS of this operation, not work:
+        // the work they wrote is in work_logs and blocks above. A mistaken
+        // basic operation that somebody also ticked as automatic must still be
+        // deletable, so the rules go with it (the audit log keeps each row).
+        long autoRules = count(
+                "SELECT count(*) FROM employee_auto_operations WHERE operation_id = :id", id);
+
+        return new OperationDeletePreview(blockers.isEmpty(), blockers, normVersions, autoRules);
     }
 
     // ── Deleting ─────────────────────────────────────────────────────────────
@@ -183,6 +190,10 @@ public class OperationDeletionService {
         // RESTRICT, and the history of a row that no longer exists. The audit
         // log keeps the deletion itself, with the old row and the actor.
         entityManager.createNativeQuery("DELETE FROM operations_history WHERE operation_id = :id")
+                .setParameter("id", id)
+                .executeUpdate();
+        // Its automatic-entry rules — settings, not work (see preview).
+        entityManager.createNativeQuery("DELETE FROM employee_auto_operations WHERE operation_id = :id")
                 .setParameter("id", id)
                 .executeUpdate();
         // Every role's display names for it go with it; no FK does this (the id

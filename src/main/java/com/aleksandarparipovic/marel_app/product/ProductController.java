@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.product;
 import com.aleksandarparipovic.marel_app.common.ArchiveConfirmationRequest;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationDto;
 import com.aleksandarparipovic.marel_app.product.dto.ProductBaseRow;
+import com.aleksandarparipovic.marel_app.product.dto.ProductDeletePreview;
 import com.aleksandarparipovic.marel_app.product.dto.ProductProductionOrderRow;
 import com.aleksandarparipovic.marel_app.product.dto.ProductSampleOrderRow;
 import com.aleksandarparipovic.marel_app.product.dto.ProductCreateRequest;
@@ -27,6 +28,7 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final ProductDeletionService productDeletionService;
 
     @PostMapping
     public ResponseEntity<ProductBaseRow> createProduct(@Valid @RequestBody ProductCreateRequest request) {
@@ -97,6 +99,22 @@ public class ProductController {
             Authentication authentication
     ) {
         productService.archiveProduct(productId, request.getPassword(), authentication);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Where the product (or one of its operations) is used — the dialog prints
+     * these before asking anything. Empty blockers means it may be deleted.
+     */
+    @GetMapping("/{productId}/delete-blockers")
+    public ResponseEntity<ProductDeletePreview> getDeleteBlockers(@PathVariable Long productId) {
+        return ResponseEntity.ok(productDeletionService.preview(productId));
+    }
+
+    /** Delete a product nothing ever used, with its operations. Refused (409) otherwise. */
+    @DeleteMapping("/{productId}")
+    public ResponseEntity<Void> deleteProduct(@PathVariable Long productId) {
+        productDeletionService.delete(productId);
         return ResponseEntity.noContent().build();
     }
 

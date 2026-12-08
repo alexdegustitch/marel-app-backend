@@ -27,11 +27,15 @@ public final class OperationDeletionDtos {
      * @param normVersions how many recorded norms would go with it — nothing
      *                     stands in the way of that, but the dialog says it out
      *                     loud so nobody learns it afterwards
+     * @param autoRules    automatic-entry rules (V84) that go with it — settings
+     *                     of the operation, not work; the work they wrote is in
+     *                     work_logs and blocks
      */
     public record OperationDeletePreview(
             boolean deletable,
             List<String> blockers,
-            long normVersions
+            long normVersions,
+            long autoRules
     ) {
     }
 
