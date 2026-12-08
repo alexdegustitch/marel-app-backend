@@ -831,6 +831,19 @@ public class OperationService {
                 throw new IllegalArgumentException(
                         "Okidač „" + trigger.getOpName() + "“ je i sâm uslovna operacija — lanci zavisnosti nisu dozvoljeni.");
             }
+            // Vlasnik 2026-12-08: okidač je AKTIVAN i važi za sve varijante ili
+            // za TAČNO isti skup vrednosti kao uslovna — ime nije dovoljno
+            // („Livenje Z" ide samo uz „Štancovanje Z" ili uz Štancovanje za sve).
+            if (trigger.isArchived() || !trigger.isActive()) {
+                throw new IllegalArgumentException(
+                        "Okidač „" + trigger.getOpName() + "“ je arhiviran — uslov može da zavisi samo od aktivne operacije.");
+            }
+            if (!trigger.getBindingSignature().isEmpty()
+                    && !trigger.getBindingSignature().equals(operation.getBindingSignature())) {
+                throw new IllegalArgumentException(
+                        "Okidač „" + trigger.getOpName() + "“ važi za druge vrednosti atributa — okidač sme biti "
+                                + "samo operacija bez vrednosti atributa ili sa istim vrednostima kao uslovna operacija.");
+            }
             operation.getDependsOn().add(OperationDependency.builder()
                     .operation(trigger)
                     .requiredOperation(operation)
