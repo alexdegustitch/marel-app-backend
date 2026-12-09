@@ -75,6 +75,50 @@ public class ProductVariantService {
         return toDto(saved, false);
     }
 
+    /**
+     * The order-entry path (owner's decision, 2026-12-08): with the Varijante
+     * panel gone, nobody "manages" variants — the caller picks VALUES on the
+     * order line, and the row materialises here the first time an order needs
+     * that combination. A live variant with the same signature is reused
+     * (label and freeze state untouched); otherwise one is created, named by
+     * its values. Same invariants as {@link #create}.
+     */
+    @Transactional
+    public ProductVariantDto findOrCreate(Long productId, List<Long> optionIds) {
+        Product product = requireProduct(productId);
+        ProductVariant variant = findOrCreateEntity(product, optionIds);
+        return toDto(variant, variants.isReferenced(variant.getId()));
+    }
+
+    /**
+     * The same find-or-create for a caller that stores the variant itself —
+     * a manufacturing-time request or record naming the values it is about
+     * (V96). Runs in the caller's transaction.
+     */
+    @Transactional
+    public ProductVariant findOrCreateEntity(Product product, List<Long> optionIds) {
+        List<VariantAttributeOption> picked = resolveAndValidateOptions(product, optionIds);
+        String signature = signatureOf(picked);
+
+        var existing = variants.findByProduct_IdAndSignatureAndArchivedAtIsNull(product.getId(), signature);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        ProductVariant variant = ProductVariant.builder()
+                .product(product)
+                .signature(signature)
+                .build();
+        for (VariantAttributeOption option : picked) {
+            variant.getValues().add(ProductVariantValue.builder()
+                    .variant(variant)
+                    .attribute(option.getAttribute())
+                    .option(option)
+                    .build());
+        }
+        return variants.save(variant);
+    }
+
     @Transactional
     public ProductVariantDto update(Long id, ProductVariantUpdateRequest request) {
         ProductVariant variant = load(id);

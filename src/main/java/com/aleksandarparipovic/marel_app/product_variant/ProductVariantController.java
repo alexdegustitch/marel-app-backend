@@ -45,6 +45,19 @@ public class ProductVariantController {
         return ResponseEntity.ok(service.create(productId, request));
     }
 
+    /**
+     * Find-or-create by VALUES — the order forms' path. Idempotent: the same
+     * combination always answers with the same variant. Gated separately in
+     * {@code SecurityConfig}: whoever may write orders may resolve a variant.
+     */
+    @PostMapping("/api/products/{productId}/variants/resolve")
+    public ResponseEntity<ProductVariantDto> resolve(
+            @PathVariable Long productId,
+            @Valid @RequestBody ProductVariantCreateRequest request
+    ) {
+        return ResponseEntity.ok(service.findOrCreate(productId, request.getOptionIds()));
+    }
+
     @PatchMapping("/api/product-variants/{id}")
     public ResponseEntity<ProductVariantDto> update(
             @PathVariable Long id,

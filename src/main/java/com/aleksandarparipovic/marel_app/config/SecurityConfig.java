@@ -505,6 +505,18 @@ public class SecurityConfig {
                                 "/api/products/search-all",
                                 "/api/operations/search-all")
                             .authenticated()
+                        /*
+                         * Varijanta nastaje i IZ NALOGA (find-or-create pri
+                         * unosu stavke, 08.12.2026): pravo ima svako ko sme da
+                         * piše naloge, ne samo PRODUCT_MANAGE — inače
+                         * komercijala ne bi mogla da unese prvu porudžbinu
+                         * nove kombinacije.
+                         */
+                        .requestMatchers(HttpMethod.POST, "/api/products/*/variants/resolve")
+                            .access(anyPermission(
+                                    AppPermission.PRODUCT_MANAGE,
+                                    AppPermission.PRODUCTION_ORDER_MANAGE,
+                                    AppPermission.SAMPLE_ORDER_MANAGE))
                         .requestMatchers("/api/products/**").access(permission(AppPermission.PRODUCT_MANAGE))
                         .requestMatchers("/api/operations/**").access(permission(AppPermission.OPERATION_MANAGE))
 
@@ -565,6 +577,23 @@ public class SecurityConfig {
      * <p>Fails closed on every path: no authentication, no authorities, or a role
      * this application has no mapping for all answer "no".
      */
+    /** Granted when the caller's role holds ANY of the listed permissions. */
+    private static AuthorizationManager<RequestAuthorizationContext> anyPermission(AppPermission... required) {
+        return (authentication, context) -> {
+            Authentication auth = authentication.get();
+            if (auth == null || !auth.isAuthenticated()) {
+                return new AuthorizationDecision(false);
+            }
+            boolean granted = auth.getAuthorities().stream()
+                    .map(GrantedAuthority::getAuthority)
+                    .filter(a -> a.startsWith("ROLE_"))
+                    .map(a -> a.substring("ROLE_".length()).toLowerCase(Locale.ROOT))
+                    .anyMatch(role -> java.util.Arrays.stream(required)
+                            .anyMatch(p -> RolePermissions.roleHas(role, p)));
+            return new AuthorizationDecision(granted);
+        };
+    }
+
     private static AuthorizationManager<RequestAuthorizationContext> permission(AppPermission required) {
         return (authentication, context) -> {
             Authentication auth = authentication.get();

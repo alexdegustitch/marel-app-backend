@@ -27,6 +27,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     boolean existsByProduct_IdAndSignatureAndArchivedAtIsNull(Long productId, String signature);
 
+    @EntityGraph(attributePaths = {"values", "values.attribute", "values.option"})
+    Optional<ProductVariant> findByProduct_IdAndSignatureAndArchivedAtIsNull(Long productId, String signature);
+
     boolean existsByProduct_IdAndArchivedAtIsNull(Long productId);
 
     /**
