@@ -20,19 +20,24 @@ public interface ProductSubstituteRepository extends JpaRepository<ProductSubsti
     List<ProductSubstitute> findAllLiveActive();
 
     /*
-     * "Does another live substitute already carry this code" — excludes an id so
-     * an update that leaves the code alone does not find itself. The database
-     * has the last word (uq_product_substitutes_code_ci); this exists so the
-     * refusal reads as a sentence. The cross-table half — that no live PRODUCT
-     * carries it either — is the services' job, in both directions.
+     * "Does another live substitute OF THIS PRODUCT already carry this code"
+     * (V98: the code is unique within a product, not across the system).
+     * Excludes an id so an update that leaves the code alone does not find
+     * itself. The database has the last word
+     * (uq_product_substitutes_product_code_ci); this exists so the refusal
+     * reads as a sentence. That the product's OWN code differs is the
+     * services' job — no index spans the two tables.
      */
     @Query("""
             select count(s) > 0 from ProductSubstitute s
             where s.archivedAt is null
+              and s.product.id = :productId
               and lower(s.code) = lower(:code)
               and (:excludeId is null or s.id <> :excludeId)
             """)
-    boolean codeTakenByAnother(@Param("code") String code, @Param("excludeId") Long excludeId);
+    boolean codeTakenInProduct(@Param("productId") Long productId,
+                               @Param("code") String code,
+                               @Param("excludeId") Long excludeId);
 
     @Query("""
             select count(s) > 0 from ProductSubstitute s

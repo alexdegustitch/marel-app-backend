@@ -38,7 +38,7 @@ public final class ProductSubstituteDtos {
         @NotBlank(message = "Naziv zamenskog proizvoda je obavezan.")
         @Size(max = 255, message = "Naziv zamenskog proizvoda je predugačak.")
         private String name;
-        /** At least one of code / catalogNumber must be given; the service holds that. */
+        /** Code and catalogue number are both required (V98); the service holds that. */
         @Size(max = 100, message = "Kod je predugačak.")
         private String code;
         @Size(max = 50, message = "Kataloški broj je predugačak.")
@@ -53,8 +53,8 @@ public final class ProductSubstituteDtos {
 
     /**
      * Null means "leave it"; a blank string clears an optional field — except
-     * the name, which may not end up blank, and the identifiers, which may not
-     * BOTH end up empty.
+     * the name, which may not end up blank, and the identifiers: code and
+     * catalogue number must both be present after the edit (V98).
      */
     @Getter
     @Setter

@@ -16,9 +16,10 @@ import java.util.Optional;
  * nobody else may take it. Checking only live products used to let the request
  * through to the index, which answered with a generic "conflicts with an
  * existing record" — true, but it did not say that the holder is archived, nor
- * which product it is. Substitute codes live in another table, so no index
- * spans both; for them this check is the only guard against taking an
- * archived product's number.
+ * which product it is. Substitute catalogue numbers live in another table, so
+ * no index spans both; for them this check is the only guard against taking
+ * an archived product's number. (Substitute CODES are unique only within
+ * their own product since V98 and do not go through here.)
  */
 @Component
 @RequiredArgsConstructor

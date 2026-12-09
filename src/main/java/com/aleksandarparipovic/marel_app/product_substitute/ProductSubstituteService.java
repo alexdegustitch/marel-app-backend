@@ -14,10 +14,13 @@ import java.util.List;
 
 /**
  * Substitute products (V88): the other codes a product answers to. The rules
- * the database cannot hold are held here: a substitute carries at least one
- * identifier (code or catalogue number), and a code or catalogue number names
- * exactly one live thing GLOBALLY — products and substitutes together, in both
- * directions (ProductService holds the mirror half).
+ * the database cannot hold are held here: a new or edited substitute carries
+ * BOTH a code and a catalogue number (V98; older rows may still hold only
+ * one), the catalogue number names exactly one live thing GLOBALLY — products
+ * and substitutes together, in both directions (ProductService holds the
+ * mirror half) — and the code is unique only WITHIN its product: against the
+ * product's other live substitutes and against the product's own code. Other
+ * products may use the same code.
  *
  * <p>No hard delete: lines that ordered under a code keep pointing at it, so a
  * substitute is archived, never erased. Archiving is allowed even while in use
@@ -48,9 +51,9 @@ public class ProductSubstituteService {
         String name = request.getName().trim();
         String code = blankToNull(request.getCode());
         String catalogNumber = blankToNull(request.getCatalogNumber());
-        requireIdentifier(code, catalogNumber);
+        requireIdentifiers(code, catalogNumber);
         requireOrderedWindow(request.getValidFrom(), request.getValidTo());
-        requireCodeFree(code, null);
+        requireCodeFree(product, code, null);
         requireCatalogNumberFree(catalogNumber, null);
 
         ProductSubstitute substitute = ProductSubstitute.builder()
@@ -82,7 +85,7 @@ public class ProductSubstituteService {
         if (request.getCode() != null) {
             String code = blankToNull(request.getCode());
             if (code != null) {
-                requireCodeFree(code, id);
+                requireCodeFree(substitute.getProduct(), code, id);
             }
             substitute.setCode(code);
         }
@@ -93,7 +96,7 @@ public class ProductSubstituteService {
             }
             substitute.setCatalogNumber(catalogNumber);
         }
-        requireIdentifier(substitute.getCode(), substitute.getCatalogNumber());
+        requireIdentifiers(substitute.getCode(), substitute.getCatalogNumber());
 
         if (request.getActive() != null) {
             substitute.setIsActive(request.getActive());
@@ -134,25 +137,27 @@ public class ProductSubstituteService {
             throw new ConflictException("Proizvod je arhiviran — prvo vratite proizvod.");
         }
         // The code may have moved on while this row was archived.
-        requireCodeFree(substitute.getCode(), id);
+        requireCodeFree(substitute.getProduct(), substitute.getCode(), id);
         requireCatalogNumberFree(substitute.getCatalogNumber(), id);
         substitute.restore();
         substitutes.save(substitute);
     }
 
-    // ── the global-uniqueness sentences ──────────────────────────────────────
+    // ── the uniqueness sentences ─────────────────────────────────────────────
 
-    private void requireCodeFree(String code, Long excludeSubstituteId) {
+    /** The code is unique WITHIN the product: its other live substitutes and its own code. */
+    private void requireCodeFree(Product product, String code, Long excludeSubstituteId) {
         if (code == null) {
             return;
         }
-        if (substitutes.codeTakenByAnother(code, excludeSubstituteId)) {
-            throw new ConflictException("Zamenski proizvod sa kodom „" + code + "“ već postoji.");
+        if (product.getProductCode() != null && product.getProductCode().trim().equalsIgnoreCase(code)) {
+            throw new ConflictException(
+                    "Kod „" + code + "“ je kod samog proizvoda — zamenski mora imati drugi kod.");
         }
-        // Any product, archived included — no index spans the two tables.
-        identifierGuard.productCodeConflict(code, null).ifPresent(message -> {
-            throw new ConflictException(message);
-        });
+        if (substitutes.codeTakenInProduct(product.getId(), code, excludeSubstituteId)) {
+            throw new ConflictException(
+                    "Ovaj proizvod već ima zamenski proizvod sa kodom „" + code + "“ — kod mora biti jedinstven u okviru proizvoda.");
+        }
     }
 
     private void requireCatalogNumberFree(String catalogNumber, Long excludeSubstituteId) {
@@ -168,9 +173,12 @@ public class ProductSubstituteService {
         });
     }
 
-    private static void requireIdentifier(String code, String catalogNumber) {
-        if (code == null && catalogNumber == null) {
-            throw new IllegalArgumentException("Zamenski proizvod mora imati kod ili kataloški broj.");
+    private static void requireIdentifiers(String code, String catalogNumber) {
+        if (code == null) {
+            throw new IllegalArgumentException("Kod zamenskog proizvoda je obavezan.");
+        }
+        if (catalogNumber == null) {
+            throw new IllegalArgumentException("Kataloški broj zamenskog proizvoda je obavezan.");
         }
     }
 

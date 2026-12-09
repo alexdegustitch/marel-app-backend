@@ -89,21 +89,30 @@ class ProductSubstituteIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("a substitute without code and catalogue number is refused — also when an edit empties them")
-    void identifierIsRequired() {
+    @DisplayName("code and catalogue number are both required — also when an edit empties one (V98)")
+    void identifiersAreRequired() {
         Product product = aProduct();
-        assertThatThrownBy(() -> substituteService.create(product.getId(),
-                createRequest("Bez ičega", null, null)))
+        ProductSubstituteCreateRequest noCode = new ProductSubstituteCreateRequest();
+        noCode.setName("Bez koda");
+        noCode.setCatalogNumber("KAT-" + COUNTER.incrementAndGet());
+        assertThatThrownBy(() -> substituteService.create(product.getId(), noCode))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("kod ili kataloški broj");
+                .hasMessageContaining("Kod zamenskog proizvoda je obavezan");
+
+        ProductSubstituteCreateRequest noCatalog = new ProductSubstituteCreateRequest();
+        noCatalog.setName("Bez kataloškog broja");
+        noCatalog.setCode(code("BK"));
+        assertThatThrownBy(() -> substituteService.create(product.getId(), noCatalog))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Kataloški broj zamenskog proizvoda je obavezan");
 
         ProductSubstituteDto created = substituteService.create(product.getId(),
-                createRequest("Samo kod", code("SK"), null));
+                createRequest("Oba", code("SK"), null));
         ProductSubstituteUpdateRequest emptying = new ProductSubstituteUpdateRequest();
-        emptying.setCode("   ");
+        emptying.setCatalogNumber("   ");
         assertThatThrownBy(() -> substituteService.update(created.getId(), emptying))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("kod ili kataloški broj");
+                .hasMessageContaining("Kataloški broj zamenskog proizvoda je obavezan");
     }
 
     @Test
@@ -118,38 +127,55 @@ class ProductSubstituteIT extends AbstractIntegrationTest {
                 .hasMessageContaining("važi do");
     }
 
-    // ── Global uniqueness, in both directions ───────────────────────────────
+    // ── Uniqueness: the code within the product, the catalogue number globally ──
 
     @Test
-    @DisplayName("a code names exactly one live thing: substitute vs substitute, and vs products both ways")
-    void codeIsGloballyUnique() {
+    @DisplayName("a code is unique within its product only (V98): other products may repeat it")
+    void codeIsUniqueWithinProduct() {
         Product product = aProduct();
         Product other = aProduct();
         String taken = code("DUP");
         substituteService.create(product.getId(), createRequest("Prvi", taken, null));
 
-        // substitute vs substitute, case-insensitively, on ANY product
-        assertThatThrownBy(() -> substituteService.create(other.getId(),
+        // the same product, case-insensitively — refused
+        assertThatThrownBy(() -> substituteService.create(product.getId(),
                 createRequest("Drugi", taken.toLowerCase(), null)))
-                .isInstanceOf(ConflictException.class);
-
-        // substitute taking a PRODUCT's code
-        assertThatThrownBy(() -> substituteService.create(other.getId(),
-                createRequest("Treći", other.getProductCode(), null)))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("već ima proizvod");
+                .hasMessageContaining("u okviru proizvoda");
 
-        // a PRODUCT taking a substitute's code
-        ProductUpdateRequest productPatch = new ProductUpdateRequest();
-        productPatch.setProductCode(taken);
-        assertThatThrownBy(() -> productService.updateProduct(other.getId(), productPatch))
+        // another product may carry a substitute with the same code
+        assertThat(substituteService.create(other.getId(), createRequest("Kod drugog", taken, null)).getCode())
+                .isEqualTo(taken);
+
+        // the product's OWN code — refused
+        assertThatThrownBy(() -> substituteService.create(product.getId(),
+                createRequest("Treći", product.getProductCode(), null)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("kod samog proizvoda");
+
+        // ANOTHER product's code — allowed
+        assertThat(substituteService.create(product.getId(),
+                createRequest("Četvrti", other.getProductCode(), null)).getCode())
+                .isEqualTo(other.getProductCode());
+
+        // a product taking its OWN substitute's code — refused
+        ProductUpdateRequest ownPatch = new ProductUpdateRequest();
+        ownPatch.setProductCode(taken);
+        assertThatThrownBy(() -> productService.updateProduct(product.getId(), ownPatch))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Zamenski proizvod");
+                .hasMessageContaining("Zamenski proizvod ovog proizvoda");
 
-        // an archived holder frees the code
+        // a product taking ANOTHER product's substitute code — allowed
+        Product third = aProduct();
+        ProductUpdateRequest foreignPatch = new ProductUpdateRequest();
+        foreignPatch.setProductCode(taken);
+        productService.updateProduct(third.getId(), foreignPatch);
+        assertThat(productRepository.findById(third.getId()).orElseThrow().getProductCode()).isEqualTo(taken);
+
+        // an archived holder frees the code within the product ...
         ProductSubstituteDto first = substituteService.listForProduct(product.getId(), false).get(0);
         substituteService.archive(first.getId());
-        assertThat(substituteService.create(other.getId(), createRequest("Posle arhive", taken, null)).getCode())
+        assertThat(substituteService.create(product.getId(), createRequest("Posle arhive", taken, null)).getCode())
                 .isEqualTo(taken);
         // ... and the archived one can no longer come back under it
         assertThatThrownBy(() -> substituteService.restore(first.getId()))
@@ -160,10 +186,12 @@ class ProductSubstituteIT extends AbstractIntegrationTest {
     @DisplayName("the catalogue number holds the same contract")
     void catalogNumberIsGloballyUnique() {
         Product product = aProduct();
+        Product other = aProduct();
         String taken = "KAT-" + COUNTER.incrementAndGet();
         substituteService.create(product.getId(), createRequest("Prvi", null, taken));
 
-        assertThatThrownBy(() -> substituteService.create(product.getId(),
+        // across products too — the catalogue number is the system-wide identity
+        assertThatThrownBy(() -> substituteService.create(other.getId(),
                 createRequest("Drugi", null, taken)))
                 .isInstanceOf(ConflictException.class);
 
@@ -317,11 +345,12 @@ class ProductSubstituteIT extends AbstractIntegrationTest {
         return order;
     }
 
+    /** Both identifiers are required (V98): a null one is filled with a unique value. */
     private static ProductSubstituteCreateRequest createRequest(String name, String code, String catalogNumber) {
         ProductSubstituteCreateRequest request = new ProductSubstituteCreateRequest();
         request.setName(name);
-        request.setCode(code);
-        request.setCatalogNumber(catalogNumber);
+        request.setCode(code != null ? code : code("SUBK"));
+        request.setCatalogNumber(catalogNumber != null ? catalogNumber : "KAT-" + COUNTER.incrementAndGet() + "-" + System.nanoTime());
         return request;
     }
 

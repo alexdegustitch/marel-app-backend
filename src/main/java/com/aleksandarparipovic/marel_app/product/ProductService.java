@@ -85,10 +85,8 @@ public class ProductService {
         identifierGuard.productCodeConflict(productCode, null).ifPresent(message -> {
             throw new IllegalArgumentException(message);
         });
-        if (productCode != null && !productCode.isBlank()
-                && productSubstituteRepository.codeTakenByAnother(productCode, null)) {
-            throw new IllegalArgumentException("Zamenski proizvod sa ovom šifrom već postoji — kod mora biti jedinstven.");
-        }
+        // V98: a substitute code is unique only within its own product, so a
+        // NEW product (no substitutes yet) can never collide with one.
 
         String catalogNumber = blankToNull(request.getCatalogNumber());
         identifierGuard.catalogNumberConflict(catalogNumber, null).ifPresent(message -> {
@@ -140,9 +138,10 @@ public class ProductService {
             identifierGuard.productCodeConflict(productCode, productId).ifPresent(message -> {
                 throw new IllegalArgumentException(message);
             });
+            // V98: only this product's own substitutes matter — other products may share a code.
             if (productCode != null
-                    && productSubstituteRepository.codeTakenByAnother(productCode, null)) {
-                throw new IllegalArgumentException("Zamenski proizvod sa tim kodom već postoji — kod mora biti jedinstven.");
+                    && productSubstituteRepository.codeTakenInProduct(productId, productCode, null)) {
+                throw new IllegalArgumentException("Zamenski proizvod ovog proizvoda već ima taj kod — kod proizvoda mora se razlikovati od kodova njegovih zamenskih.");
             }
             product.setProductCode(productCode);
         }

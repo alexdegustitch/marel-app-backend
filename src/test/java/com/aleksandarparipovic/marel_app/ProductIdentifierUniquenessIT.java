@@ -111,22 +111,22 @@ class ProductIdentifierUniquenessIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("a substitute code cannot take an archived product's catalogue number or code")
-    void substituteRefusesArchivedProductIdentifiers() {
+    @DisplayName("a substitute cannot take an archived product's catalogue number; its code may repeat another product's (V98)")
+    void substituteRefusesArchivedProductCatalogNumber() {
         String number = unique("KAT");
         String code = unique("KOD");
         Long archivedId = create("Arhivirana obujmica " + n(), code, number).productId();
         archive(archivedId);
         Long ownerId = create("Glavna obujmica " + n(), unique("KOD"), null).productId();
 
-        assertThatThrownBy(() -> substituteService.create(ownerId, substitute(null, number)))
+        assertThatThrownBy(() -> substituteService.create(ownerId, substitute(unique("SK"), number)))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("arhivirani proizvod")
                 .hasMessageContaining("Arhivirana obujmica");
 
-        assertThatThrownBy(() -> substituteService.create(ownerId, substitute(code, null)))
-                .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("arhivirani proizvod");
+        // The code is unique only within the substitute's own product.
+        assertThat(substituteService.create(ownerId, substitute(code, unique("KAT"))).getCode())
+                .isEqualTo(code);
     }
 
     @Test
