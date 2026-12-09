@@ -514,6 +514,28 @@ class ProductionOrderScopeRequestIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("a saved draft can be saved again and handed over (the same operations written twice)")
+    void savedDraftCanBeHandedOver() {
+        User requester = newUser("requester");
+        User processor = newUser("processor");
+        ProductionOrder order = anOrder(List.of(aProduct("Sečenje", "Bušenje")));
+        Long requestId = createForOrder(requester.getId(), order).id();
+
+        service.assign(requestId, processor.getId(), null);
+        asSupervisor();
+
+        service.saveDraft(requestId, processor.getId(),
+                answerFor(service.getDetail(requestId, processor.getId())));
+        service.saveDraft(requestId, processor.getId(),
+                answerFor(service.getDetail(requestId, processor.getId())));
+        var submitted = service.submit(requestId, processor.getId(),
+                answerFor(service.getDetail(requestId, processor.getId())));
+
+        assertThat(submitted.request().resultState()).isEqualTo(ProductionOrderScopeResultState.SUBMITTED);
+        assertThat(submitted.items().get(0).operations()).hasSize(2);
+    }
+
+    @Test
     @DisplayName("submitting completes the request and closes the answer to further writes")
     void submittingClosesTheAnswer() {
         User requester = newUser("requester");

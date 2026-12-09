@@ -312,5 +312,15 @@ class ScopeRequestVariantFilterIT extends AbstractIntegrationTest {
         assertThat(saved.items().get(0).operations())
                 .filteredOn(row -> !row.operationId().equals(pakovanje.getId()))
                 .noneMatch(ProductionOrderScopeOperationResponse::needed);
+
+        // "Predaj" from the queue: save a draft, then hand over exactly what it reads back.
+        service.saveDraft(requestId, processor.getId(), answer(itemId,
+                decided(pakovanje.getId(), true), decided(obicna.getId(), true),
+                decided(secenje.getId(), true)));
+        var readBack = service.getDetail(requestId, processor.getId()).items().get(0).operations();
+        var submitted = service.submit(requestId, processor.getId(), answer(itemId,
+                readBack.stream().map(row -> decided(row.operationId(), row.needed()))
+                        .toArray(ProductionOrderScopeResultRequest.Operation[]::new)));
+        assertThat(submitted.items().get(0).operations()).allMatch(ProductionOrderScopeOperationResponse::needed);
     }
 }

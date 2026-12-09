@@ -8,7 +8,9 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One production-order line a scope request covers.
@@ -71,12 +73,43 @@ public class ProductionOrderScopeRequestItem {
     @Builder.Default
     private List<ProductionOrderScopeRequestOperation> operations = new ArrayList<>();
 
-    /** Throws away the previous answer for this line so a new one can be written. */
+    /**
+     * Replaces the previous answer for this line with a new one.
+     *
+     * <p>Written as a DELTA, not clear-and-add: Hibernate flushes the INSERTs
+     * before the orphan DELETEs, so re-saving an operation the line already
+     * holds (draft, then "Predaj") would insert a second row for it and break
+     * {@code uq_po_scope_request_operations_item_operation}. A row for an
+     * operation already here is updated in place; the rest are removed or added.
+     */
     public void replaceOperations(List<ProductionOrderScopeRequestOperation> replacements) {
-        this.operations.clear();
-        for (ProductionOrderScopeRequestOperation operation : replacements) {
-            operation.setItem(this);
-            this.operations.add(operation);
+        Map<Long, ProductionOrderScopeRequestOperation> existing = new HashMap<>();
+        for (ProductionOrderScopeRequestOperation row : this.operations) {
+            existing.putIfAbsent(row.getOperation().getId(), row);
+        }
+
+        List<ProductionOrderScopeRequestOperation> next = new ArrayList<>();
+        for (ProductionOrderScopeRequestOperation replacement : replacements) {
+            ProductionOrderScopeRequestOperation kept = existing.remove(replacement.getOperation().getId());
+            if (kept == null) {
+                replacement.setItem(this);
+                next.add(replacement);
+                continue;
+            }
+            kept.setOperationName(replacement.getOperationName());
+            kept.setNeeded(replacement.getNeeded());
+            kept.setUnitsPerProductSnapshot(replacement.getUnitsPerProductSnapshot());
+            kept.setUnitsPerProductValue(replacement.getUnitsPerProductValue());
+            kept.setLineOrder(replacement.getLineOrder());
+            next.add(kept);
+        }
+
+        // Same collection instance: orphanRemoval tracks it, a new list would not be.
+        this.operations.retainAll(next);
+        for (ProductionOrderScopeRequestOperation row : next) {
+            if (!this.operations.contains(row)) {
+                this.operations.add(row);
+            }
         }
     }
 }
