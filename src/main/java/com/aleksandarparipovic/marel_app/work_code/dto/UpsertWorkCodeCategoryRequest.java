@@ -49,10 +49,12 @@ public record UpsertWorkCodeCategoryRequest(
         /**
          * Cosmetic appearance for the karton timeline — not a versioned value.
          * {@code color} is a CSS hex or null; {@code pattern} is NONE | CHECKER
-         * | STRIPES (null is treated as NONE).
+         * | STRIPES (null is treated as NONE); {@code patternColor} is a CSS
+         * hex for the pattern's texture, or null for the default overlay.
          */
         String color,
         String pattern,
+        String patternColor,
         List<SchemeRuleInput> schemeRules,
         Double weekendPairMultiplier,
         Double nightPairMultiplier

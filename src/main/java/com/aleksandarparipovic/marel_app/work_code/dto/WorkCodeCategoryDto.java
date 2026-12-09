@@ -64,6 +64,8 @@ public record WorkCodeCategoryDto(
          */
         String color,
         /** How the timeline bar is filled: NONE | CHECKER | STRIPES. */
-        String pattern
+        String pattern,
+        /** Colour of the pattern's texture, or null for the default overlay. */
+        String patternColor
 ) {
 }

@@ -46,6 +46,7 @@ public record WorkCodeCategoryAdminDto(
         Boolean isFullDay,
         String color,
         String pattern,
+        String patternColor,
         Integer displayOrder,
         boolean hasWeekendBonusPair,
         boolean hasNightShiftBonusPair,
