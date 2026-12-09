@@ -53,12 +53,14 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     /**
      * Whether anything references the variant — the freeze line (SPEC odluka 13).
-     * Order lines and manufacturing times are the only tables V78 pointed at it.
+     * Order lines and manufacturing times (V78), and since V96 a
+     * manufacturing-time request that names it.
      */
     @Query(value = """
         SELECT EXISTS (SELECT 1 FROM production_order_line_items WHERE product_variant_id = :id)
             OR EXISTS (SELECT 1 FROM sample_order_line_items     WHERE product_variant_id = :id)
             OR EXISTS (SELECT 1 FROM product_manufacturing_times WHERE product_variant_id = :id)
+            OR EXISTS (SELECT 1 FROM manufacturing_time_requests WHERE product_variant_id = :id)
         """, nativeQuery = true)
     boolean isReferenced(@Param("id") Long id);
 }

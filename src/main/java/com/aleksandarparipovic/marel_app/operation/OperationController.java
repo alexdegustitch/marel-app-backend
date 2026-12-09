@@ -95,9 +95,14 @@ public class OperationController {
             @PathVariable Long id,
             @PathVariable LocalDate date,
             @RequestParam(required = false) Long variantId,
-            @RequestParam(required = false) Long attributeOptionId
+            @RequestParam(required = false) Long attributeOptionId,
+            // Vreme izrade (2026-12-09): chosen attribute values (compatibility
+            // filter) and "every live operation" when nothing is chosen.
+            @RequestParam(required = false) List<Long> optionIds,
+            @RequestParam(defaultValue = "false") boolean all
     ){
-        return ResponseEntity.ok(operationService.getAllOperationsForProductDto(id, date, variantId, attributeOptionId));
+        return ResponseEntity.ok(operationService.getAllOperationsForProductDto(
+                id, date, variantId, attributeOptionId, optionIds, all));
     }
 
     /**

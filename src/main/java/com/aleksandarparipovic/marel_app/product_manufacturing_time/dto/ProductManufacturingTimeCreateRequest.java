@@ -24,6 +24,14 @@ public class ProductManufacturingTimeCreateRequest {
      */
     private Long productVariantId;
 
+    /**
+     * Instead of an id (2026-12-09): the attribute values the calculator was
+     * narrowed by — every required attribute. The service finds or makes the
+     * variant by signature, so a combination nobody ordered yet can still get
+     * its time. Wins over {@link #productVariantId} when both are sent.
+     */
+    private java.util.List<Long> variantOptionIds;
+
     @NotBlank
     private String title;
 

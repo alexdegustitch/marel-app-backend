@@ -102,6 +102,22 @@ public class OperationService {
     @Transactional(readOnly = true)
     public List<OperationDto> getAllOperationsForProductDto(Long id, LocalDate date,
                                                             Long variantId, Long attributeOptionId) {
+        return getAllOperationsForProductDto(id, date, variantId, attributeOptionId, null, false);
+    }
+
+    /**
+     * The manufacturing-time calculator's reading (vlasnik 2026-12-09):
+     * {@code everyOperation} drops the SPEC 5.1 "dead-bound" hiding — with no
+     * choice the calculator shows EVERY live operation of the product, and the
+     * chosen attribute values then narrow it. {@code optionIds} is the same
+     * COMPATIBILITY rule as the product page: an operation stays unless one
+     * of its bindings contradicts a chosen value; a binding on an attribute
+     * left open keeps it. Always in step order (korak), unplaced last.
+     */
+    @Transactional(readOnly = true)
+    public List<OperationDto> getAllOperationsForProductDto(Long id, LocalDate date,
+                                                            Long variantId, Long attributeOptionId,
+                                                            List<Long> optionIds, boolean everyOperation) {
         // One query for the whole product, not one per operation: the flag lives
         // on the norm version, and the caller draws every operation of a product.
         Set<Long> temporaryNorms = new HashSet<>(normVersionRepository.findOperationIdsWithTemporaryNorm(id));
@@ -123,7 +139,8 @@ public class OperationService {
             allowedOptionIds = variant.getValues().stream()
                     .map(v -> v.getOption().getId())
                     .collect(java.util.stream.Collectors.toSet());
-        } else if (attributeOptionId == null) {
+        } else if (attributeOptionId == null && !everyOperation
+                && (optionIds == null || optionIds.isEmpty())) {
             allowedOptionIds = productVariantRepository
                     .findByProduct_IdAndArchivedAtIsNullOrderByIdAsc(id)
                     .stream()
@@ -132,17 +149,28 @@ public class OperationService {
                     .collect(java.util.stream.Collectors.toSet());
         }
         final Set<Long> allowed = allowedOptionIds;
+        final Map<Long, Long> chosen = chosenByAttribute(id, variantId == null ? optionIds : null);
 
         return operationRepository.findActiveOrArchivedAfterDate(id, date.atStartOfDay().atOffset(ZoneOffset.UTC))
                 .stream()
+                .sorted(STEP_ORDER)
                 .filter(operation -> {
                     List<OperationVariantOption> bindings = operation.getVariantBindings();
                     if (bindings.isEmpty()) {
                         return true; // product-level: applies to every variant
                     }
+                    if (chosen != null) {
+                        return bindings.stream().allMatch(b -> {
+                            Long want = chosen.get(b.getOption().getAttribute().getId());
+                            return want == null || want.equals(b.getOption().getId());
+                        });
+                    }
                     if (attributeOptionId != null) {
                         return bindings.stream()
                                 .anyMatch(b -> b.getOption().getId().equals(attributeOptionId));
+                    }
+                    if (allowed == null) {
+                        return true; // everyOperation, nothing chosen
                     }
                     return bindings.stream().allMatch(b -> allowed.contains(b.getOption().getId()));
                 })
@@ -152,6 +180,42 @@ public class OperationService {
                     return dto;
                 })
                 .toList();
+    }
+
+    /** Korak ascending, unplaced (null) last; the name then the id decide inside a step. */
+    private static final java.util.Comparator<Operation> STEP_ORDER = java.util.Comparator
+            .comparing(Operation::getSortOrder, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+            .thenComparing(Operation::getOpName, java.util.Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+            .thenComparing(Operation::getId);
+
+    /**
+     * The chosen values as attributeId → optionId; null when nothing was
+     * chosen. A value of another type's attribute, or two values of one
+     * attribute, answer 400 rather than a quietly wrong list.
+     */
+    private Map<Long, Long> chosenByAttribute(Long productId, List<Long> optionIds) {
+        if (optionIds == null || optionIds.isEmpty()) {
+            return null;
+        }
+        var product = productRepository.findById(productId)
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
+        if (product.getProductType() == null) {
+            throw new IllegalArgumentException("Proizvod nema tip, pa nema ni varijantne atribute.");
+        }
+        Long typeId = product.getProductType().getId();
+        Map<Long, Long> chosen = new java.util.LinkedHashMap<>();
+        for (Long optionId : optionIds) {
+            var option = variantAttributeOptionRepository.findById(optionId)
+                    .orElseThrow(() -> new EntityNotFoundException(
+                            "Vrednost atributa nije pronađena: " + optionId));
+            if (!option.getAttribute().getProductType().getId().equals(typeId)) {
+                throw new IllegalArgumentException("Vrednost ne pripada tipu ovog proizvoda.");
+            }
+            if (chosen.putIfAbsent(option.getAttribute().getId(), optionId) != null) {
+                throw new IllegalArgumentException("Najviše jedna vrednost po atributu.");
+            }
+        }
+        return chosen;
     }
 
     /**

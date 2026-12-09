@@ -55,6 +55,14 @@ public record ManufacturingTimeRequestResponse(
         Integer resultManufacturingTimeSeconds,
         java.math.BigDecimal resultProductsPerHour,
         OffsetDateTime cancelledAt,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt,
+        /**
+         * V96 — the variant asked about: its id, its name ("PA / Geomet") and
+         * its attribute values, so the calculator can preselect the values
+         * without a second call. All null/empty = the product as a whole.
+         */
+        Long productVariantId,
+        String productVariantLabel,
+        java.util.List<Long> productVariantOptionIds
 ) {
 }

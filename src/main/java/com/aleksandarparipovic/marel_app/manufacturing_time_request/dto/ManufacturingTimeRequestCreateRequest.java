@@ -44,4 +44,12 @@ public class ManufacturingTimeRequestCreateRequest {
      * file the request against an order nobody named.
      */
     private Long sampleOrderLineItemId;
+
+    /**
+     * Optional (V96): the attribute values of the variant the request asks
+     * about, one per attribute — every required attribute, or none at all
+     * (= the product as a whole). Ignored when the request is raised on an
+     * order line: that line already names its variant.
+     */
+    private java.util.List<Long> variantOptionIds;
 }

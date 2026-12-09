@@ -51,6 +51,17 @@ public class ProductManufacturingTimeService {
     private final ProductManufacturingTimeOperationRepository pmtoRepository;
     private final ManufacturingTimeRequestRepository requestRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantLineResolver productVariantLineResolver;
+    private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantService productVariantService;
+
+    /** Picked values win (find-or-create); else the id; neither = "all variants". */
+    private com.aleksandarparipovic.marel_app.product_variant.ProductVariant variantFor(
+            Product product, ProductManufacturingTimeCreateRequest req) {
+        java.util.List<Long> optionIds = req.getVariantOptionIds();
+        if (optionIds != null && optionIds.stream().anyMatch(java.util.Objects::nonNull)) {
+            return productVariantService.findOrCreateEntity(product, optionIds);
+        }
+        return productVariantLineResolver.resolveOptional(product, req.getProductVariantId());
+    }
     private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository operationDependencyRepository;
     private final DisplayNameService displayNames;
 
@@ -71,8 +82,7 @@ public class ProductManufacturingTimeService {
         entity.setNote(req.getNote());
         entity.setProduct(product);
         // V78: null is legal on a variant-ful product and means "all variants".
-        entity.setProductVariant(
-                productVariantLineResolver.resolveOptional(product, req.getProductVariantId()));
+        entity.setProductVariant(variantFor(product, req));
         entity.setProductName(req.getProductName());
         entity.setDateOfIssue(LocalDate.now());
         entity.setManufacturingCoefficient(req.getManufacturingCoefficient());
@@ -102,8 +112,7 @@ public class ProductManufacturingTimeService {
         entity.setNote(req.getNote());
         entity.setProduct(product);
         // V78: null is legal on a variant-ful product and means "all variants".
-        entity.setProductVariant(
-                productVariantLineResolver.resolveOptional(product, req.getProductVariantId()));
+        entity.setProductVariant(variantFor(product, req));
         entity.setProductName(req.getProductName());
         entity.setDateOfIssue(LocalDate.now());
         entity.setManufacturingCoefficient(req.getManufacturingCoefficient());

@@ -124,6 +124,17 @@ public class ManufacturingTimeRequest {
     private SampleOrderLineItem sampleOrderLineItem;
 
     /**
+     * The variant the request asks about (V96) — its set of attribute values.
+     * NULL means the product as a whole, or a product without variants. Raised
+     * on an order line it is that line's variant; a standalone request picks
+     * values and the service finds or makes the variant. Not updatable: what
+     * was asked about is a fact of the request, like the product.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_variant_id", updatable = false)
+    private com.aleksandarparipovic.marel_app.product_variant.ProductVariant productVariant;
+
+    /**
      * A self-request: raised by the supervisor who then answers it, straight from
      * a production order, rather than by a colleague asking. It never appears in
      * the pick queue or the requests list — nobody asked for it and it is already

@@ -37,6 +37,7 @@ public interface ManufacturingTimeRequestRepository
             left join fetch lineItem.productionOrder productionOrder
             left join fetch r.sampleOrderLineItem sampleLineItem
             left join fetch sampleLineItem.sampleOrder sampleOrder
+            left join fetch r.productVariant
             where r.id = :id
             """)
     Optional<ManufacturingTimeRequest> findDetailById(@Param("id") Long id);
@@ -70,6 +71,7 @@ public interface ManufacturingTimeRequestRepository
             left join fetch lineItem.productionOrder productionOrder
             left join fetch r.sampleOrderLineItem sampleLineItem
             left join fetch sampleLineItem.sampleOrder sampleOrder
+            left join fetch r.productVariant
             where (:status is null or r.status = :status)
               and (:productId is null or r.product.id = :productId)
               and (:createdById is null or r.createdBy.id = :createdById)
@@ -215,6 +217,7 @@ public interface ManufacturingTimeRequestRepository
             left join fetch lineItem.productionOrder productionOrder
             left join fetch r.sampleOrderLineItem sampleLineItem
             left join fetch sampleLineItem.sampleOrder sampleOrder
+            left join fetch r.productVariant
             where (r.status = :pending
                    or (r.status = :inReview and r.assignedTo.id = :actorId))
               and r.internal = false

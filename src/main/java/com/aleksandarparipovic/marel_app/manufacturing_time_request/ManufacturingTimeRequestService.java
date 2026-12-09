@@ -9,6 +9,7 @@ import com.aleksandarparipovic.marel_app.outbox.OutboxAggregateType;
 import com.aleksandarparipovic.marel_app.outbox.OutboxEventPublisher;
 import com.aleksandarparipovic.marel_app.outbox.OutboxEventType;
 import com.aleksandarparipovic.marel_app.product.Product;
+import com.aleksandarparipovic.marel_app.product_variant.ProductVariant;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time.ProductManufacturingTime;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time.ProductManufacturingTimeRepository;
@@ -58,6 +59,7 @@ public class ManufacturingTimeRequestService {
     private final OutboxEventPublisher outboxEventPublisher;
     private final PermissionService permissionService;
     private final DisplayNameService displayNames;
+    private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantService productVariantService;
 
     /**
      * The statuses that still say something about an order line: work under way,
@@ -85,6 +87,7 @@ public class ManufacturingTimeRequestService {
         requireAtMostOneOccasion(request);
         ProductionOrderLineItem lineItem = resolveLineItem(request, product);
         SampleOrderLineItem sampleLineItem = resolveSampleLineItem(request, product);
+        ProductVariant variant = resolveVariant(request, product, lineItem, sampleLineItem);
 
         ManufacturingTimeRequest saved = requestRepository.save(
                 ManufacturingTimeRequest.builder()
@@ -95,6 +98,7 @@ public class ManufacturingTimeRequestService {
                         .targetManufacturingTime(target)
                         .productionOrderLineItem(lineItem)
                         .sampleOrderLineItem(sampleLineItem)
+                        .productVariant(variant)
                         .status(ManufacturingTimeRequestStatus.PENDING)
                         .build()
         );
@@ -157,6 +161,8 @@ public class ManufacturingTimeRequestService {
                         .requestType(ManufacturingTimeRequestType.CREATE)
                         .description("Vreme izrade — supervizor, sa naloga")
                         .productionOrderLineItem(lineItem)
+                        // The line already names its variant (V96).
+                        .productVariant(lineItem.getProductVariant())
                         .internal(true)
                         // Raised already owned by the caller: a self-request is not
                         // work anyone picks up, so it skips the PENDING queue.
@@ -168,6 +174,28 @@ public class ManufacturingTimeRequestService {
         // No outbox event: a self-request is nobody else's business, so it opens
         // no conversation and lands in no queue.
         return toResponse(loadDetail(saved.getId()));
+    }
+
+    /**
+     * The variant the request asks about (V96). Raised on an order line: that
+     * line's variant, whatever the caller sent — the occasion decides, the same
+     * way it decides the product. Standalone: the picked values, found or made
+     * by signature; no values = the product as a whole.
+     */
+    private ProductVariant resolveVariant(
+            ManufacturingTimeRequestCreateRequest request, Product product,
+            ProductionOrderLineItem lineItem, SampleOrderLineItem sampleLineItem) {
+        if (lineItem != null) {
+            return lineItem.getProductVariant();
+        }
+        if (sampleLineItem != null) {
+            return sampleLineItem.getProductVariant();
+        }
+        List<Long> optionIds = request.getVariantOptionIds();
+        if (optionIds == null || optionIds.stream().allMatch(java.util.Objects::isNull)) {
+            return null;
+        }
+        return productVariantService.findOrCreateEntity(product, optionIds);
     }
 
     /**
@@ -708,6 +736,7 @@ public class ManufacturingTimeRequestService {
         ProductManufacturingTime result = r.getResultManufacturingTime();
         ProductionOrderLineItem lineItem = r.getProductionOrderLineItem();
         SampleOrderLineItem sampleLineItem = r.getSampleOrderLineItem();
+        ProductVariant variant = r.getProductVariant();
 
         return new ManufacturingTimeRequestResponse(
                 r.getId(),
@@ -740,7 +769,12 @@ public class ManufacturingTimeRequestService {
                 result == null ? null : result.getManufacturingTimeSeconds(),
                 result == null ? null : result.getProductsPerHour(),
                 r.getCancelledAt(),
-                r.getCreatedAt()
+                r.getCreatedAt(),
+                variant == null ? null : variant.getId(),
+                variant == null ? null : variant.displayLabel(),
+                variant == null ? List.of() : variant.getValues().stream()
+                        .map(v -> v.getOption().getId())
+                        .toList()
         );
     }
 }
