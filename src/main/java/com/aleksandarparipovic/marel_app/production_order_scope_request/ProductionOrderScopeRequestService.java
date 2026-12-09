@@ -5,12 +5,16 @@ import com.aleksandarparipovic.marel_app.config.security.AppPermission;
 import com.aleksandarparipovic.marel_app.config.security.PermissionService;
 import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.Operation;
+import com.aleksandarparipovic.marel_app.operation.OperationDependency;
+import com.aleksandarparipovic.marel_app.operation.OperationGroup;
+import com.aleksandarparipovic.marel_app.operation.OperationVariantOption;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.outbox.OutboxAggregateType;
 import com.aleksandarparipovic.marel_app.outbox.OutboxEventPublisher;
 import com.aleksandarparipovic.marel_app.outbox.OutboxEventType;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrder;
 import com.aleksandarparipovic.marel_app.production_order.repository.ProductionOrderRepository;
+import com.aleksandarparipovic.marel_app.product_variant.ProductVariant;
 import com.aleksandarparipovic.marel_app.production_order_line_item.ProductionOrderLineItem;
 import com.aleksandarparipovic.marel_app.production_order_line_item.repository.ProductionOrderLineItemRepository;
 import com.aleksandarparipovic.marel_app.production_order_line_item_note.ProductionOrderLineItemNote;
@@ -341,7 +345,8 @@ public class ProductionOrderScopeRequestService {
                         displayNameService.productName(line.getProduct().getId(), line.getProduct().getProductName()),
                         line.getProductDescription(),
                         line.getQuantity(),
-                        notes.get(line.getId())))
+                        notes.get(line.getId()),
+                        variantLabel(line)))
                 .toList();
     }
 
@@ -488,11 +493,13 @@ public class ProductionOrderScopeRequestService {
             ProductionOrderScopeRequestItem item, ProductionOrderScopeResultRequest.Item answer
     ) {
         Long productId = item.getLineItem().getProduct().getId();
+        Set<Long> variantOptions = variantOptionIds(item.getLineItem());
         Map<Long, Operation> catalogue = catalogueOperations(List.of(productId)).stream()
                 .collect(Collectors.toMap(Operation::getId, operation -> operation));
 
         List<ProductionOrderScopeRequestOperation> rows = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
+        Set<String> seenKeys = new HashSet<>();
         int order = 1;
 
         for (ProductionOrderScopeResultRequest.Operation decided : answer.getOperations()) {
@@ -501,9 +508,19 @@ public class ProductionOrderScopeRequestService {
                 throw new IllegalArgumentException(
                         "Operacija ne pripada proizvodu sa ove stavke: " + decided.getOperationId());
             }
+            if (!appliesTo(operation, variantOptions)) {
+                throw new IllegalArgumentException(
+                        "Operacija \"" + operation.getOpName()
+                                + "\" ne važi za varijantu sa ove stavke.");
+            }
             if (!seen.add(operation.getId())) {
                 throw new IllegalArgumentException(
                         "Operacija je navedena više puta: " + operation.getOpName());
+            }
+            if (!seenKeys.add(rowKey(operation))) {
+                throw new IllegalArgumentException(
+                        "Grupa \"" + operation.getOperationGroup().getName()
+                                + "\" je navedena više puta — razrada je beleži jednim redom.");
             }
             if (decided.isNeeded() && decided.getUnitsPerProduct() == null) {
                 throw new IllegalArgumentException(
@@ -524,7 +541,51 @@ public class ProductionOrderScopeRequestService {
                     .build());
         }
 
+        requireTriggersFor(rows);
         return rows;
+    }
+
+    /**
+     * V89 — a conditional operation is needed only together with one of its
+     * triggers. "Sečenje needed, štancovanje not" would tell the floor to do
+     * work that exists only for pieces nobody will stamp.
+     */
+    private void requireTriggersFor(List<ProductionOrderScopeRequestOperation> rows) {
+        Set<String> neededKeys = rows.stream()
+                .filter(row -> Boolean.TRUE.equals(row.getNeeded()))
+                .map(row -> rowKey(row.getOperation()))
+                .collect(Collectors.toSet());
+
+        for (ProductionOrderScopeRequestOperation row : rows) {
+            Operation operation = row.getOperation();
+            if (!Boolean.TRUE.equals(row.getNeeded()) || !operation.isConditional()) {
+                continue;
+            }
+            List<Operation> triggers = operation.getDependsOn().stream()
+                    .map(OperationDependency::getOperation)
+                    .toList();
+            boolean withATrigger = triggers.stream().anyMatch(t -> neededKeys.contains(rowKey(t)));
+            if (!withATrigger) {
+                String names = triggers.stream()
+                        .map(t -> t.getOperationGroup() != null ? t.getOperationGroup().getName() : t.getOpName())
+                        .distinct()
+                        .collect(Collectors.joining(", "));
+                throw new IllegalArgumentException(
+                        "Operacija \"" + operation.getOpName() + "\" ide samo uz: " + names
+                                + ". Uključite neku od njih ili isključite \"" + operation.getOpName() + "\".");
+            }
+        }
+    }
+
+    /**
+     * One razrada row per JOB: a group of interchangeable machines is one key,
+     * any other operation its own — the same COALESCE(group, operation) the
+     * progress pools work under.
+     */
+    private static String rowKey(Operation operation) {
+        return operation.getOperationGroup() != null
+                ? "g" + operation.getOperationGroup().getId()
+                : "o" + operation.getId();
     }
 
     // ── Refusing and withdrawing ─────────────────────────────────────────────
@@ -684,43 +745,109 @@ public class ProductionOrderScopeRequestService {
     private List<ProductionOrderScopeOperationResponse> operationRows(
             ProductionOrderScopeRequestItem item, List<Operation> catalogue, boolean submitted
     ) {
-        List<ProductionOrderScopeOperationResponse> rows = item.getOperations().stream()
-                .map(saved -> new ProductionOrderScopeOperationResponse(
-                        saved.getOperation().getId(),
-                        displayNameService.operationName(saved.getOperation().getId(), saved.getOperationName()),
-                        Boolean.TRUE.equals(saved.getNeeded()),
-                        saved.getUnitsPerProductSnapshot(),
-                        saved.getUnitsPerProductValue()))
-                .collect(Collectors.toCollection(ArrayList::new));
+        // Only what applies to the line's variant. A SUBMITTED answer is the
+        // agreed record and reads exactly as handed over; a draft saved before
+        // this filter existed may still hold other variants' operations, and
+        // they drop out here — the next save writes the list without them.
+        Set<Long> variantOptions = variantOptionIds(item.getLineItem());
+        List<Operation> applicable = catalogue.stream()
+                .filter(operation -> appliesTo(operation, variantOptions))
+                .toList();
 
-        if (submitted) {
-            return rows;
+        // One row per job. A draft saved while every machine of a group was its
+        // own row may hold several members: the needed one (else the first)
+        // stands for the group, and the next save writes just that one.
+        Map<String, RowSeed> seeds = new LinkedHashMap<>();
+        for (ProductionOrderScopeRequestOperation saved : item.getOperations()) {
+            Operation operation = saved.getOperation();
+            if (!submitted && !appliesTo(operation, variantOptions)) {
+                continue;
+            }
+            RowSeed seed = new RowSeed(
+                    operation,
+                    saved.getOperationName(),
+                    Boolean.TRUE.equals(saved.getNeeded()),
+                    saved.getUnitsPerProductSnapshot(),
+                    saved.getUnitsPerProductValue());
+            String key = submitted ? "s" + saved.getId() : rowKey(operation);
+            seeds.merge(key, seed, (kept, other) -> !kept.needed() && other.needed() ? other : kept);
         }
 
-        Set<Long> alreadyThere = rows.stream()
-                .map(ProductionOrderScopeOperationResponse::operationId)
-                .collect(Collectors.toSet());
+        if (!submitted) {
+            // What the catalogue has that the answer does not mention yet — a
+            // group by its default member where it has one.
+            Map<String, Operation> representative = new LinkedHashMap<>();
+            for (Operation operation : applicable) {
+                representative.merge(rowKey(operation), operation,
+                        (kept, other) -> other.isGroupDefault() && !kept.isGroupDefault() ? other : kept);
+            }
+            representative.forEach((key, operation) -> seeds.computeIfAbsent(key, k -> new RowSeed(
+                    operation,
+                    operation.getOpName(),
+                    true,
+                    // The snapshot stays exactly what the catalogue said,
+                    // NULL included: it is the record of what was there, and
+                    // a proposal must not be able to rewrite it.
+                    operation.getUnitsPerProduct(),
+                    // An operation the catalogue never gave a quantity is
+                    // proposed as one per assembly. It is the only number
+                    // that says "once, unless you know better", and it saves
+                    // the processor typing 1 on every such row -- which is
+                    // what they would type.
+                    operation.getUnitsPerProduct() == null
+                            ? DEFAULT_UNITS_PER_PRODUCT
+                            : operation.getUnitsPerProduct())));
+        }
 
-        catalogue.stream()
-                .filter(operation -> !alreadyThere.contains(operation.getId()))
-                .forEach(operation -> rows.add(new ProductionOrderScopeOperationResponse(
-                        operation.getId(),
-                        displayNameService.operationName(operation.getId(), operation.getOpName()),
-                        true,
-                        // The snapshot stays exactly what the catalogue said,
-                        // NULL included: it is the record of what was there, and
-                        // a proposal must not be able to rewrite it.
-                        operation.getUnitsPerProduct(),
-                        // An operation the catalogue never gave a quantity is
-                        // proposed as one per assembly. It is the only number
-                        // that says "once, unless you know better", and it saves
-                        // the processor typing 1 on every such row -- which is
-                        // what they would type.
-                        operation.getUnitsPerProduct() == null
-                                ? DEFAULT_UNITS_PER_PRODUCT
-                                : operation.getUnitsPerProduct())));
+        Map<String, Long> rowIdByKey = new HashMap<>();
+        Map<Long, Boolean> neededById = new HashMap<>();
+        for (RowSeed seed : seeds.values()) {
+            rowIdByKey.putIfAbsent(rowKey(seed.operation()), seed.operation().getId());
+            neededById.merge(seed.operation().getId(), seed.needed(), Boolean::logicalOr);
+        }
 
+        List<ProductionOrderScopeOperationResponse> rows = new ArrayList<>();
+        for (RowSeed seed : seeds.values()) {
+            Operation operation = seed.operation();
+            OperationGroup group = operation.getOperationGroup();
+
+            List<Long> triggers = null;
+            boolean needed = seed.needed();
+            if (operation.isConditional()) {
+                triggers = operation.getDependsOn().stream()
+                        .map(dependency -> rowIdByKey.get(rowKey(dependency.getOperation())))
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+                // With none of its triggers needed it cannot be needed either;
+                // the save would refuse it, so the form does not start there.
+                if (!submitted && triggers.stream().noneMatch(id -> neededById.getOrDefault(id, false))) {
+                    needed = false;
+                }
+            }
+
+            List<String> members = group == null ? List.of() : applicable.stream()
+                    .filter(member -> member.getOperationGroup() != null
+                            && member.getOperationGroup().getId().equals(group.getId()))
+                    .map(member -> displayNameService.operationName(member.getId(), member.getOpName()))
+                    .toList();
+
+            rows.add(new ProductionOrderScopeOperationResponse(
+                    operation.getId(),
+                    displayNameService.operationName(operation.getId(), seed.savedName()),
+                    needed,
+                    seed.snapshot(),
+                    seed.units(),
+                    group == null ? null : group.getName(),
+                    members,
+                    triggers));
+        }
         return rows;
+    }
+
+    /** One row before it is decorated: which operation, and what was decided for it. */
+    private record RowSeed(
+            Operation operation, String savedName, boolean needed, Integer snapshot, Integer units) {
     }
 
     /** The live operations of these products, by name — what the modal lists. */
@@ -861,7 +988,44 @@ public class ProductionOrderScopeRequestService {
                 displayNameService.productName(line.getProduct().getId(), line.getProduct().getProductName()),
                 line.getProductDescription(),
                 line.getQuantity(),
-                item.getNote());
+                item.getNote(),
+                variantLabel(line));
+    }
+
+    private static String variantLabel(ProductionOrderLineItem line) {
+        ProductVariant variant = line.getProductVariant();
+        return variant == null ? null : variant.attributesLabel();
+    }
+
+    /**
+     * The option values of the line's variant, or null when the line has none
+     * (a product without variants) — then every operation of the product applies.
+     */
+    private static Set<Long> variantOptionIds(ProductionOrderLineItem line) {
+        ProductVariant variant = line.getProductVariant();
+        if (variant == null) {
+            return null;
+        }
+        return variant.getValues().stream()
+                .map(value -> value.getOption().getId())
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Whether an operation belongs to the line's variant — the binding rule
+     * every other operations-for-a-variant list uses
+     * ({@code OperationService.getAllOperationsForProductDto}): an unbound
+     * operation applies to every variant; a bound one only when EVERY value it
+     * is bound to is among the variant's values (I-semantics, one value per
+     * attribute).
+     */
+    private static boolean appliesTo(Operation operation, Set<Long> variantOptionIds) {
+        if (variantOptionIds == null) {
+            return true;
+        }
+        List<OperationVariantOption> bindings = operation.getVariantBindings();
+        return bindings.isEmpty()
+                || bindings.stream().allMatch(b -> variantOptionIds.contains(b.getOption().getId()));
     }
 
     private ProductionOrderScopeRequestResponse toResponse(

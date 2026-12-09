@@ -13,6 +13,13 @@ public record ProductionOrderScopeLineResponse(
         /** The line's own description, which may name a variant the product does not. */
         String productDescription,
         Integer quantity,
-        String note
+        String note,
+        /**
+         * The line's variant spelled out attribute by attribute ("Šraf: Al ·
+         * Navrtka: Prohrom"); null for a product without variants. The razrada
+         * lists only the operations that apply to it, so the processor has to
+         * see which one it is.
+         */
+        String variantLabel
 ) {
 }
