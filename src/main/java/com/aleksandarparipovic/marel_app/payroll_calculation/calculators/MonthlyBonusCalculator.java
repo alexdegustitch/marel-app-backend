@@ -4,6 +4,7 @@ import com.aleksandarparipovic.marel_app.bonus.BonusCategoryAmountPeriodReposito
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.BonusEligibilityRule;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.BonusEligibilityRuleRepository;
 import com.aleksandarparipovic.marel_app.bonus_min_hours_rules.BonusMinHoursRuleRepository;
+import com.aleksandarparipovic.marel_app.employee_bonus.EmployeeBonus;
 import com.aleksandarparipovic.marel_app.employee_bonus.EmployeeBonusRepository;
 import com.aleksandarparipovic.marel_app.payroll_calculation.CalculationKeys;
 import com.aleksandarparipovic.marel_app.payroll_calculation.ComponentContext;
@@ -101,7 +102,24 @@ public class MonthlyBonusCalculator implements PayrollComponentCalculator {
         inputs.put("hoursSource", "monthly_bonus_eligible_minutes + manual_adjusted_minutes");
         inputs.put("period", ctx.periodStart().toString());
 
-        BigDecimal base = baseBonus(ctx, hoursWorked, inputs);
+        /*
+         * NO CATEGORY, NO BONUS AT ALL — neither the base nor the hours tier
+         * (owner's rule, 2026-12-09). A scheme that allows the bonus only says the
+         * worker CAN earn one; the category is what grants it. Without one the
+         * tier is withheld too, even though its amount does not depend on the
+         * category.
+         */
+        var employeeBonus = employeeBonusRepository
+                .findInForce(ctx.employeeId(), ctx.periodStart())
+                .orElse(null);
+        if (employeeBonus == null || employeeBonus.getBonusCategory() == null) {
+            inputs.put("baseBonusReason", "NO_BONUS_CATEGORY_FOR_EMPLOYEE");
+            inputs.put("tierBonusReason", "NO_BONUS_CATEGORY_FOR_EMPLOYEE");
+            inputs.put("reason", "NO_BONUS_CATEGORY_FOR_EMPLOYEE");
+            return ComponentResult.amount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), inputs);
+        }
+
+        BigDecimal base = baseBonus(ctx, employeeBonus, hoursWorked, inputs);
         BigDecimal tier = tierBonus(ctx, hoursWorked, inputs);
 
         BigDecimal total = base.add(tier).setScale(2, RoundingMode.HALF_UP);
@@ -117,8 +135,8 @@ public class MonthlyBonusCalculator implements PayrollComponentCalculator {
      * <p>A threshold, not a proportion: somebody an hour short of the minimum earns
      * nothing rather than almost all of it.
      */
-    private BigDecimal baseBonus(ComponentContext ctx, BigDecimal hoursWorked,
-                                 Map<String, Object> inputs) {
+    private BigDecimal baseBonus(ComponentContext ctx, EmployeeBonus employeeBonus,
+                                 BigDecimal hoursWorked, Map<String, Object> inputs) {
         var minHoursRule = minHoursRuleRepository
                 .findByPeriodAndArchivedAtIsNull(ctx.periodStart())
                 .orElse(null);
@@ -143,14 +161,6 @@ public class MonthlyBonusCalculator implements PayrollComponentCalculator {
 
         if (hoursWorked.compareTo(BigDecimal.valueOf(minHoursRequired)) < 0) {
             inputs.put("baseBonusReason", "BELOW_MINIMUM_HOURS");
-            return BigDecimal.ZERO;
-        }
-
-        var employeeBonus = employeeBonusRepository
-                .findInForce(ctx.employeeId(), ctx.periodStart())
-                .orElse(null);
-        if (employeeBonus == null || employeeBonus.getBonusCategory() == null) {
-            inputs.put("baseBonusReason", "NO_BONUS_CATEGORY_FOR_EMPLOYEE");
             return BigDecimal.ZERO;
         }
 
