@@ -256,6 +256,7 @@ public class WorkCodeCategoryAdminService {
         // Cosmetic, like name and note — set in place, never a re-version.
         current.setColor(form.color());
         current.setPattern(form.pattern());
+        current.setPatternColor(form.patternColor());
         categoryRepository.saveAndFlush(current);
 
         reconcileRules(current, decisions, effective);
@@ -412,6 +413,7 @@ public class WorkCodeCategoryAdminService {
         // pair's own name and note stay its own.
         pair.setColor(base.getColor());
         pair.setPattern(normalizePattern(base.getPattern()));
+        pair.setPatternColor(base.getPatternColor());
         categoryRepository.saveAndFlush(pair);
         reconcileRules(pair, decisions, effective);
     }
@@ -710,6 +712,7 @@ public class WorkCodeCategoryAdminService {
                               boolean nightPair,
                               String color,
                               String pattern,
+                              String patternColor,
                               List<UpsertWorkCodeCategoryRequest.SchemeRuleInput> schemeRules,
                               Double weekendPairMultiplier,
                               Double nightPairMultiplier) {
@@ -736,7 +739,7 @@ public class WorkCodeCategoryAdminService {
                     false, false,
                     // A derived pair (B/3) inherits the base's appearance, so a
                     // category and its bonus pair read as one colour.
-                    base.getColor(), normalizePattern(base.getPattern()),
+                    base.getColor(), normalizePattern(base.getPattern()), base.getPatternColor(),
                     List.of(), null, null);
         }
     }
@@ -811,6 +814,7 @@ public class WorkCodeCategoryAdminService {
                 weekendPair, nightPair,
                 blankToNull(request.color()),
                 normalizePattern(request.pattern()),
+                blankToNull(request.patternColor()),
                 request.schemeRules() == null ? List.of() : request.schemeRules(),
                 weekendPair ? request.weekendPairMultiplier() : null,
                 nightPair ? request.nightPairMultiplier() : null);
@@ -865,6 +869,7 @@ public class WorkCodeCategoryAdminService {
                 // of a code reads as one colour.
                 .color(form.color())
                 .pattern(form.pattern())
+                .patternColor(form.patternColor())
                 .build();
         return category;
     }
@@ -1055,6 +1060,7 @@ public class WorkCodeCategoryAdminService {
                 c.getIsFullDay(),
                 c.getColor(),
                 c.getPattern(),
+                c.getPatternColor(),
                 c.getDisplayOrder(),
                 weekend != null,
                 night != null,

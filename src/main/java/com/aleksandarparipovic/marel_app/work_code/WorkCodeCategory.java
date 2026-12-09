@@ -119,6 +119,13 @@ public class WorkCodeCategory {
     @Builder.Default
     private String pattern = "NONE";
 
+    /**
+     * The colour the pattern's texture is drawn in, or null for the default
+     * faint dark overlay. Cosmetic, like {@link #color} (V97).
+     */
+    @Column(name = "pattern_color", length = 9)
+    private String patternColor;
+
     @Column(name = "display_order")
     private Integer displayOrder = 0;
 

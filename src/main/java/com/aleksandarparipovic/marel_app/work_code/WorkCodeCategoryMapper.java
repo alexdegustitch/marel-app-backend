@@ -40,7 +40,8 @@ public class WorkCodeCategoryMapper {
                 category.getSickLeaveKind(),
                 category.getIsFullDay(),
                 category.getColor(),
-                category.getPattern()
+                category.getPattern(),
+                category.getPatternColor()
         );
     }
 }
