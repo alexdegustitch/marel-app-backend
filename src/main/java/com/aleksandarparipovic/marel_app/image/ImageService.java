@@ -41,6 +41,7 @@ public class ImageService {
     private final ProductFamilyRepository familyRepository;
     private final ProductTypeRepository typeRepository;
     private final ProductRepository productRepository;
+    private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository variantRepository;
     private final ImageMapper mapper;
 
     @Transactional(readOnly = true)
@@ -122,6 +123,7 @@ public class ImageService {
             case PRODUCT_FAMILY -> familyRepository.existsById(ownerId);
             case PRODUCT_TYPE -> typeRepository.existsById(ownerId);
             case PRODUCT -> productRepository.existsById(ownerId);
+            case PRODUCT_VARIANT -> variantRepository.existsById(ownerId);
         };
         if (!exists) {
             throw new EntityNotFoundException("Vlasnik slike nije pronađen: " + ownerType + " " + ownerId);
@@ -133,6 +135,7 @@ public class ImageService {
             case PRODUCT_FAMILY -> imageRepository.findByProductFamily_IdOrderBySortOrderAscIdAsc(ownerId);
             case PRODUCT_TYPE -> imageRepository.findByProductType_IdOrderBySortOrderAscIdAsc(ownerId);
             case PRODUCT -> imageRepository.findByProduct_IdOrderBySortOrderAscIdAsc(ownerId);
+            case PRODUCT_VARIANT -> imageRepository.findByProductVariant_IdOrderBySortOrderAscIdAsc(ownerId);
         };
     }
 
@@ -143,6 +146,9 @@ public class ImageService {
         }
         if (image.getProductType() != null) {
             return imageRepository.findByProductType_IdOrderBySortOrderAscIdAsc(image.getProductType().getId());
+        }
+        if (image.getProductVariant() != null) {
+            return imageRepository.findByProductVariant_IdOrderBySortOrderAscIdAsc(image.getProductVariant().getId());
         }
         return imageRepository.findByProduct_IdOrderBySortOrderAscIdAsc(image.getProduct().getId());
     }
@@ -168,6 +174,7 @@ public class ImageService {
             case PRODUCT_FAMILY -> image.setProductFamily(familyRepository.getReferenceById(ownerId));
             case PRODUCT_TYPE -> image.setProductType(typeRepository.getReferenceById(ownerId));
             case PRODUCT -> image.setProduct(productRepository.getReferenceById(ownerId));
+            case PRODUCT_VARIANT -> image.setProductVariant(variantRepository.getReferenceById(ownerId));
         }
     }
 

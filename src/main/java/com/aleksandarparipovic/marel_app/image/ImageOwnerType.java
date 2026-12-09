@@ -9,7 +9,9 @@ public enum ImageOwnerType {
 
     PRODUCT_FAMILY("product-families"),
     PRODUCT_TYPE("product-types"),
-    PRODUCT("products");
+    PRODUCT("products"),
+    /** V95 — a photo of one concrete combination ("PA izgleda drugačije od Prohroma"). */
+    PRODUCT_VARIANT("product-variants");
 
     private final String pathSegment;
 

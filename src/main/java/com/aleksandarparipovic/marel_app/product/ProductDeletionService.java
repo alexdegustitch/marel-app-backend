@@ -42,7 +42,7 @@ import java.util.List;
  * nothing without it: its operations (with their norm versions, activations,
  * variant bindings, dependencies, automatic-entry rules and field history),
  * operation groups,
- * variants (with their values), substitute codes, custom spec
+ * variants (with their values and images), substitute codes, custom spec
  * lines, attribute values, images and per-role display names. The audit log
  * keeps every deleted row: each of those tables has an audit trigger that
  * fires on DELETE with the old row and the actor. Archive events are kept as
@@ -148,7 +148,11 @@ public class ProductDeletionService {
                 "SELECT count(*) FROM operation_norm_versions WHERE operation_id IN " + OPS, id);
         long variants = count("SELECT count(*) FROM product_variants WHERE product_id = :id", id);
         long substitutes = count("SELECT count(*) FROM product_substitutes WHERE product_id = :id", id);
-        long images = count("SELECT count(*) FROM images WHERE product_id = :id", id);
+        long images = count("""
+                SELECT count(*) FROM images
+                WHERE product_id = :id
+                   OR product_variant_id IN (SELECT v.id FROM product_variants v WHERE v.product_id = :id)
+                """, id);
 
         return new ProductDeletePreview(blockers.isEmpty(), List.copyOf(blockers),
                 operations, normVersions, variants, substitutes, images);
@@ -202,7 +206,7 @@ public class ProductDeletionService {
             exec("DELETE FROM operation_groups WHERE product_id = :id", id);
             exec("DELETE FROM product_substitutes WHERE product_id = :id", id);
             exec("DELETE FROM product_custom_attributes WHERE product_id = :id", id);
-            // Variant values CASCADE.
+            // Variant values and variant images CASCADE.
             exec("DELETE FROM product_variants WHERE product_id = :id", id);
             // Product images and attribute values CASCADE.
             exec("DELETE FROM products WHERE id = :id", id);

@@ -45,6 +45,11 @@ public class Image {
     @JoinColumn(name = "product_id")
     private Product product;
 
+    /** V95 — the fourth owner kind: a photo of one concrete variant. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_variant_id")
+    private com.aleksandarparipovic.marel_app.product_variant.ProductVariant productVariant;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "file_id", nullable = false)
     private FileMetadata file;

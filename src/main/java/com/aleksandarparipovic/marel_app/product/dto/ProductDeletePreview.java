@@ -13,7 +13,7 @@ import java.util.List;
  * @param normVersions how many recorded norms of those operations go with it
  * @param variants     how many variants go with it
  * @param substitutes  how many substitute codes go with it
- * @param images       how many images go with it
+ * @param images       how many images (the product's and its variants') go with it
  */
 public record ProductDeletePreview(
         boolean deletable,

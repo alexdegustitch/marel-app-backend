@@ -14,6 +14,8 @@ public interface ImageRepository extends JpaRepository<Image, Long> {
 
     List<Image> findByProduct_IdOrderBySortOrderAscIdAsc(Long productId);
 
+    List<Image> findByProductVariant_IdOrderBySortOrderAscIdAsc(Long productVariantId);
+
     /** How many image links still point at a file — 0 after a detach means the file is now an orphan. */
     long countByFile_Id(Long fileId);
 }
