@@ -37,16 +37,26 @@ public class OperationGroupController {
         return ResponseEntity.ok(service.update(id, request));
     }
 
-    /** Archives an EMPTY group; one with members refuses out loud. */
+    /**
+     * Archives the group; its members leave it (and keep living) and the
+     * group remembers them for a restore (V97).
+     */
     @DeleteMapping("/api/operation-groups/{id}")
     public ResponseEntity<Void> archive(@PathVariable Long id) {
         service.archive(id);
         return ResponseEntity.noContent().build();
     }
 
+    /** Brings the group back with the former members that are still free; names the rest. */
     @PutMapping("/api/operation-groups/{id}/restore")
-    public ResponseEntity<Void> restore(@PathVariable Long id) {
-        service.restore(id);
+    public ResponseEntity<OperationGroupRestoreResult> restore(@PathVariable Long id) {
+        return ResponseEntity.ok(service.restore(id));
+    }
+
+    /** Deletes the group for good; its operations stay and only leave the group. */
+    @DeleteMapping("/api/operation-groups/{id}/permanent")
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        service.delete(id);
         return ResponseEntity.noContent().build();
     }
 

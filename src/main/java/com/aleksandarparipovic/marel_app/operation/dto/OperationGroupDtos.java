@@ -25,6 +25,36 @@ public final class OperationGroupDtos {
         private Boolean active;
         private boolean archived;
         private List<OperationGroupMemberDto> members;
+        /** V97 — on an ARCHIVED group: who restoring it would try to put back. */
+        private List<FormerMemberDto> formerMembers;
+    }
+
+    @Getter
+    @Builder
+    public static class FormerMemberDto {
+        private Long operationId;
+        private String operationName;
+        private boolean wasDefault;
+    }
+
+    /**
+     * The restore's answer: the group as it stands now, and the former
+     * members that did NOT come back, each with the reason (another live
+     * group holds it, or it was archived in the meantime).
+     */
+    @Getter
+    @Builder
+    public static class OperationGroupRestoreResult {
+        private OperationGroupDto group;
+        private List<LeftOutMemberDto> leftOut;
+    }
+
+    @Getter
+    @Builder
+    public static class LeftOutMemberDto {
+        private Long operationId;
+        private String operationName;
+        private String reason;
     }
 
     @Getter

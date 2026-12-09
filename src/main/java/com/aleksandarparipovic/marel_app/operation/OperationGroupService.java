@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.operation;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationGroupDtos.*;
+import com.aleksandarparipovic.marel_app.operation.repository.OperationGroupFormerMemberRepository;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationGroupRepository;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -37,6 +39,7 @@ public class OperationGroupService {
     private final OperationRepository operations;
     private final ProductRepository products;
     private final DisplayNameService displayNames;
+    private final OperationGroupFormerMemberRepository formerMembers;
 
     @Transactional(readOnly = true)
     public List<OperationGroupDto> listForProduct(Long productId) {
@@ -80,25 +83,128 @@ public class OperationGroupService {
         return toDto(groups.save(group));
     }
 
-    /** Only an EMPTY group archives: members first leave, out loud. */
+    /**
+     * Archives the group. Its members keep living — they only stop being one
+     * job: each leaves the group (and the radio), and the group remembers
+     * who they were (V97) so that {@link #restore} can put them back.
+     */
     @Transactional
     public void archive(Long id) {
         OperationGroup group = load(id);
-        if (!operations.findByOperationGroup_Id(id).isEmpty()) {
-            throw new ConflictException("Grupa ima članove — prvo ih izvadi, pa je arhiviraj.");
+        if (group.isArchived()) {
+            return;
+        }
+        for (Operation member : operations.findByOperationGroup_Id(id)) {
+            formerMembers.remember(id, member.getId(), member.isGroupDefault());
+            member.setOperationGroup(null);
+            member.setGroupDefault(false);
+            operations.save(member);
         }
         group.archive();
         groups.save(group);
     }
 
+    /**
+     * Brings the group back with its former members (V97), except those that
+     * cannot come: one a live group holds now stays there, one archived in the
+     * meantime stays out — both are named in the answer. The members that DO
+     * come back must still match each other (binding, KP, step, not
+     * conditional); if they no longer do, nothing changes and the conflict
+     * names the operation and the reason.
+     */
     @Transactional
-    public void restore(Long id) {
+    public OperationGroupRestoreResult restore(Long id) {
         OperationGroup group = load(id);
+        if (!group.isArchived()) {
+            return OperationGroupRestoreResult.builder().group(toDto(group)).leftOut(List.of()).build();
+        }
         if (groups.nameTakenInProductByAnother(group.getProduct().getId(), group.getName(), id)) {
             throw new ConflictException("Živa grupa sa tim nazivom već postoji — ova ostaje arhivirana.");
         }
+
+        List<LeftOutMemberDto> leftOut = new ArrayList<>();
+        List<Operation> returning = new ArrayList<>();
+        Long formerDefaultId = null;
+        for (OperationGroupFormerMemberRepository.FormerMember former : formerMembers.findByGroup(id)) {
+            Operation operation = operations.findById(former.operationId()).orElse(null);
+            if (operation == null) {
+                continue; // trajno obrisana — kaskada bi i red odnela, ovo je samo oprez
+            }
+            String name = displayNames.operationName(operation.getId(), operation.getOpName());
+            if (operation.getOperationGroup() != null) {
+                leftOut.add(LeftOutMemberDto.builder()
+                        .operationId(operation.getId())
+                        .operationName(name)
+                        .reason("sada je u grupi „" + operation.getOperationGroup().getName() + "“")
+                        .build());
+                continue;
+            }
+            if (operation.isArchived()) {
+                leftOut.add(LeftOutMemberDto.builder()
+                        .operationId(operation.getId())
+                        .operationName(name)
+                        .reason("operacija je u međuvremenu arhivirana")
+                        .build());
+                continue;
+            }
+            if (former.wasDefault()) {
+                formerDefaultId = operation.getId();
+            }
+            returning.add(operation);
+        }
+
+        // Profil = bivši default kad se vraća, inače prvi. Sve se proveri PRE
+        // ijedne izmene, pa odbijeno vraćanje ne ostavlja ništa za sobom.
+        final Long defaultId = formerDefaultId;
+        Operation profile = returning.stream()
+                .filter(o -> o.getId().equals(defaultId))
+                .findFirst()
+                .orElse(returning.isEmpty() ? null : returning.getFirst());
+        for (Operation operation : returning) {
+            String name = displayNames.operationName(operation.getId(), operation.getOpName());
+            if (operation.isConditional()) {
+                throw new ConflictException("Grupa se ne može vratiti: „" + name
+                        + "“ je u međuvremenu postala uslovna operacija, a uslovna ne može u grupu.");
+            }
+            if (operation != profile) {
+                try {
+                    requireMatchesProfile(operation, profile);
+                } catch (ConflictException e) {
+                    throw new ConflictException("Grupa se ne može vratiti: „" + name + "“ se više ne poklapa sa „"
+                            + displayNames.operationName(profile.getId(), profile.getOpName()) + "“. "
+                            + e.getMessage());
+                }
+            }
+        }
+
         group.restore();
         groups.save(group);
+        for (Operation operation : returning) {
+            operation.setOperationGroup(group);
+            operation.setGroupDefault(operation == profile);
+            operations.save(operation);
+        }
+        formerMembers.forget(id);
+        return OperationGroupRestoreResult.builder().group(toDto(group)).leftOut(leftOut).build();
+    }
+
+    /**
+     * Deletes the group for good — empty, with one member or with many. The
+     * operations stay; they only leave the group. Live or archived alike; an
+     * archived group's memory of its members goes with it (ON DELETE CASCADE).
+     */
+    @Transactional
+    public void delete(Long id) {
+        OperationGroup group = load(id);
+        for (Operation member : operations.findByOperationGroup_Id(id)) {
+            member.setOperationGroup(null);
+            member.setGroupDefault(false);
+            operations.save(member);
+        }
+        // Članovi moraju izaći iz baze pre nego što FK izgubi metu.
+        operations.flush();
+        groups.delete(group);
+        groups.flush();
     }
 
     /**
@@ -233,6 +339,19 @@ public class OperationGroupService {
 
     // ── plumbing ─────────────────────────────────────────────────────────────
 
+    private List<FormerMemberDto> formerMembersOf(Long groupId) {
+        return formerMembers.findByGroup(groupId).stream()
+                .map(f -> operations.findById(f.operationId())
+                        .map(o -> FormerMemberDto.builder()
+                                .operationId(o.getId())
+                                .operationName(displayNames.operationName(o.getId(), o.getOpName()))
+                                .wasDefault(f.wasDefault())
+                                .build())
+                        .orElse(null))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
     private OperationGroup load(Long id) {
         return groups.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Grupa operacija nije pronađena: " + id));
@@ -271,6 +390,7 @@ public class OperationGroupService {
                 .active(group.getIsActive())
                 .archived(group.isArchived())
                 .members(members)
+                .formerMembers(group.isArchived() ? formerMembersOf(group.getId()) : List.of())
                 .build();
     }
 
