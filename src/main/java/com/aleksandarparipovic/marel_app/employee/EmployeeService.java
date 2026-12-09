@@ -177,18 +177,18 @@ public class EmployeeService {
 
         // The bonus category is meaningful only under a scheme that earns a
         // performance bonus. Under one that does not, the form disables the field
-        // and sends nothing — so require it here rather than with @NotNull, which
-        // cannot see which scheme was chosen.
+        // and sends nothing.
+        //
+        // Even under such a scheme it is OPTIONAL (owner's rule, 2026-12-09): the
+        // scheme says the worker CAN earn a bonus, the category is what grants
+        // one. A worker without a category gets no monthly bonus at all — not the
+        // base and not the hours tier (MonthlyBonusCalculator).
         CompensationScheme chosenScheme = schemeRepository.findById(request.getCompensationSchemeId())
                 .orElseThrow(() -> new EntityNotFoundException(
                         "Način obračuna ne postoji: " + request.getCompensationSchemeId()));
         boolean bonusApplies = Boolean.TRUE.equals(chosenScheme.getAllowsPerformanceBonus());
 
-        if (bonusApplies) {
-            if (request.getCategoryId() == null) {
-                throw new IllegalArgumentException("Kategorija bonusa je obavezna.");
-            }
-
+        if (bonusApplies && request.getCategoryId() != null && request.getCategoryId() > 0) {
             BonusCategory category = bonusCategoryRepository.findById(request.getCategoryId())
                     .orElseThrow(() -> new EntityNotFoundException("Kategorija bonusa nije pronađena."));
 

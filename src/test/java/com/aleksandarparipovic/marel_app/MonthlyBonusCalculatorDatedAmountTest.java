@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app;
 import com.aleksandarparipovic.marel_app.bonus.BonusCategory;
 import com.aleksandarparipovic.marel_app.bonus.BonusCategoryAmountPeriod;
 import com.aleksandarparipovic.marel_app.bonus.BonusCategoryAmountPeriodRepository;
+import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.BonusEligibilityRule;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.BonusEligibilityRuleRepository;
 import com.aleksandarparipovic.marel_app.bonus_min_hours_rules.BonusMinHoursRule;
 import com.aleksandarparipovic.marel_app.bonus_min_hours_rules.BonusMinHoursRuleRepository;
@@ -82,7 +83,7 @@ class MonthlyBonusCalculatorDatedAmountTest {
         when(employeeBonusRepository.findInForce(7L, OCTOBER))
                 .thenReturn(Optional.of(employeeBonus));
 
-        when(eligibilityRuleRepository.findByPeriodAndArchivedAtIsNullOrderByMinNumHoursAsc(any()))
+        lenient().when(eligibilityRuleRepository.findByPeriodAndArchivedAtIsNullOrderByMinNumHoursAsc(any()))
                 .thenReturn(List.of());
     }
 
@@ -104,6 +105,41 @@ class MonthlyBonusCalculatorDatedAmountTest {
         assertThat(result.systemAmount()).isEqualByComparingTo("6000");
         assertThat(result.inputs().get("baseBonusAmountSource").toString())
                 .startsWith("AMOUNT_PERIOD_FROM_");
+    }
+
+    @Test
+    @DisplayName("no bonus category: no base and no hours tier, even with the tier reached")
+    void noCategoryPaysNoBonusAtAll() {
+        when(employeeBonusRepository.findInForce(7L, OCTOBER)).thenReturn(Optional.empty());
+        BonusEligibilityRule tier = mock(BonusEligibilityRule.class);
+        lenient().when(tier.getIsActive()).thenReturn(true);
+        lenient().when(tier.getMinNumHours()).thenReturn(100);
+        lenient().when(tier.getBonusValue()).thenReturn(new BigDecimal("3000"));
+        lenient().when(eligibilityRuleRepository.findByPeriodAndArchivedAtIsNullOrderByMinNumHoursAsc(any()))
+                .thenReturn(List.of(tier));
+
+        ComponentResult result = calculator.calculate(octoberContext());
+
+        assertThat(result.systemAmount()).isEqualByComparingTo("0");
+        assertThat(result.inputs().get("tierBonusReason")).isEqualTo("NO_BONUS_CATEGORY_FOR_EMPLOYEE");
+        assertThat(result.numericInput(MonthlyBonusCalculator.INPUT_TIER_BONUS)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("with a category, the hours tier is paid on top of the base")
+    void categoryPaysBaseAndTier() {
+        stubEarnedBase(new BigDecimal("6000"));
+        when(amountPeriodRepository.findInForce(3L, OCTOBER)).thenReturn(Optional.empty());
+        BonusEligibilityRule tier = mock(BonusEligibilityRule.class);
+        when(tier.getIsActive()).thenReturn(true);
+        when(tier.getMinNumHours()).thenReturn(100);
+        when(tier.getBonusValue()).thenReturn(new BigDecimal("3000"));
+        when(eligibilityRuleRepository.findByPeriodAndArchivedAtIsNullOrderByMinNumHoursAsc(any()))
+                .thenReturn(List.of(tier));
+
+        ComponentResult result = calculator.calculate(octoberContext());
+
+        assertThat(result.systemAmount()).isEqualByComparingTo("9000");
     }
 
     @Test
