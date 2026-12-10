@@ -185,6 +185,39 @@ class ProductPageVariantFilterIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("search matches the name as shown — value codes in brackets included")
+    void searchMatchesShownNameWithValueCodes() {
+        PayrollScenarioFixture.Scenario scenario = fixture.scenario().build();
+        Product product = typedProduct();
+        Operation livenje = fixture.operation(product, scenario.workCategory(), 40);
+        Operation opPa = fixture.operation(product, scenario.workCategory(), 50);
+        Operation opPaGeomet = fixture.operation(product, scenario.workCategory(), 70);
+        operationService.setBinding(opPa.getId(), List.of(pa.getId()));
+        operationService.setBinding(opPaGeomet.getId(), List.of(pa.getId(), geomet.getId()));
+
+        // A code alone finds every operation carrying it.
+        assertThat(productService.getProductOperations(product.getId(), "geomet", null, null, null))
+                .extracting(OperationDto::getId)
+                .containsExactly(opPaGeomet.getId());
+
+        // The full shown name — stored name + bracketed codes — finds that one operation.
+        String shown = productService.getProductOperations(product.getId(), null, null, null, null)
+                .stream().filter(o -> o.getId().equals(opPa.getId()))
+                .findFirst().orElseThrow().getOperationName();
+        assertThat(shown).endsWith("(PA)");
+        assertThat(productService.getProductOperations(
+                        product.getId(), shown.toUpperCase(), null, null, null))
+                .extracting(OperationDto::getId)
+                .containsExactly(opPa.getId());
+
+        // The stored name still matches on its own.
+        assertThat(productService.getProductOperations(
+                        product.getId(), livenje.getOpName(), null, null, null))
+                .extracting(OperationDto::getId)
+                .contains(livenje.getId());
+    }
+
+    @Test
     @DisplayName("two values of one attribute, or another type's value, answer 400")
     void choiceIsValidated() {
         Product product = typedProduct();

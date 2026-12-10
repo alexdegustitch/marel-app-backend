@@ -47,6 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -286,9 +287,14 @@ public class ProductService {
                         .and(JpaSort.unsafe(Sort.Direction.ASC, "id"))
                 : orderSort(OPERATION_SORTS, sortBy, direction, "opName", "id");
         Map<Long, Long> chosen = chosenByAttribute(productId, optionIds);
+        // The search runs over the name as the page SHOWS it — the viewer's
+        // override plus the value codes in brackets („Sečenje lima (Al)") — so
+        // it cannot be a LIKE over op_name; a product's operations are few.
+        String needle = (query == null || query.isBlank()) ? null : query.trim().toLowerCase(Locale.ROOT);
         return operationRepository.searchByProduct(
-                        productId, toPattern(query), displayNameService.viewerRoleOrEmpty(), sort)
+                        productId, null, displayNameService.viewerRoleOrEmpty(), sort)
                 .stream()
+                .filter(operation -> needle == null || matchesShownName(operation, needle))
                 .filter(operation -> chosen == null
                         || operation.getVariantBindings().stream().allMatch(binding -> {
                             Long want = chosen.get(binding.getOption().getAttribute().getId());
@@ -296,6 +302,21 @@ public class ProductService {
                         }))
                 .map(operationMapper::toDto)
                 .toList();
+    }
+
+    /**
+     * True when the fragment occurs in the operation's stored name, its
+     * description, or the name shown to this viewer (override + value codes).
+     */
+    private boolean matchesShownName(Operation operation, String needle) {
+        return containsFolded(operation.getOpName(), needle)
+                || containsFolded(operation.getDescription(), needle)
+                || containsFolded(displayNameService.operationName(
+                        operation.getId(), operation.getOpName()), needle);
+    }
+
+    private static boolean containsFolded(String text, String needle) {
+        return text != null && text.toLowerCase(Locale.ROOT).contains(needle);
     }
 
     /**
