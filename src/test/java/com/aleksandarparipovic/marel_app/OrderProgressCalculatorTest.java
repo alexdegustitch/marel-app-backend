@@ -437,6 +437,36 @@ class OrderProgressCalculatorTest {
             assertThat(progress.percent()).isEqualByComparingTo("50.0");
         }
 
+        @Test
+        @DisplayName("2026-12-10: uslovna GRUPA (sečenje obično + PANCO) — zahtev prati okidač, mašine se sabiraju")
+        void conditionalGroupPoolsItsMachines() {
+            long panco = 14, grupaSecenja = 600;
+            List<ScopeRequirementRow> rows = List.of(
+                    row(SECENJE, "Sečenje lima", grupaSecenja, "Sečenje"),
+                    row(OBICNO, "Štancovanje obično", GRUPA, "Štancovanje"),
+                    row(SAVIJANJE, "Savijanje ivice", null, null));
+            var stamping = new com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey(
+                    GRUPA, "Štancovanje", false);
+            var cutting = new com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey(
+                    grupaSecenja, "Sečenje", true);
+            Map<Long, com.aleksandarparipovic.marel_app.production_order_progress.dto.OperationKey> keys = Map.of(
+                    OBICNO, stamping, HICO, stamping, SECENJE, cutting, panco, cutting);
+
+            // 40 klasično štancovano (pa 40 treba seći), 60 kroz HICO; sečeno 25 + 15 na dve mašine.
+            OrderProgress progress = OrderProgressCalculator.calculate(
+                            rows,
+                            List.of(output(OBICNO, 40), output(HICO, 60),
+                                    output(SECENJE, 25), output(panco, 15), output(SAVIJANJE, 100)),
+                            keys, Map.of(), Map.of(), List.of(ORDER),
+                            Map.of(SECENJE, List.of(OBICNO), panco, List.of(OBICNO)))
+                    .get(ORDER);
+
+            OperationProgress secenje = operation(progress, SECENJE);
+            assertThat(secenje.requiredPieces()).isEqualTo(40);
+            assertThat(secenje.countedPieces()).isEqualTo(40);
+            assertThat(progress.percent()).isEqualByComparingTo("100.0");
+        }
+
         private OperationProgress operation(OrderProgress progress, long operationId) {
             return progress.products().get(0).operations().stream()
                     .filter(o -> o.operationId() == operationId)

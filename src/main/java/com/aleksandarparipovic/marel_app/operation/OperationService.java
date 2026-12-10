@@ -34,11 +34,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -853,8 +855,13 @@ public class OperationService {
      *
      * <p>Invarijante (predlog 2026-12-07, odeljak 4): okidač i uslovna dele
      * proizvod (i baza to drži), okidač nije sâm uslovan i uslovna nije nikome
-     * okidač (bez lanaca), uslovna nije u grupi niti default. Okidač SME biti
-     * član grupe — to je cela poenta (Štancovanje obično).
+     * okidač (bez lanaca). Okidač SME biti član grupe — to je cela poenta
+     * (Štancovanje obično).
+     *
+     * <p>Vlasnik 2026-12-10 — USLOVNA GRUPA: član grupe sme biti uslovan, a
+     * uslov tada važi za ceo posao — lista okidača se upisuje SVIM članovima
+     * odjednom (kao korak), pa grupa nikad nema članove sa različitim uslovima.
+     * Okidač ne sme biti član iste grupe.
      */
     @Transactional
     public void setDependencies(Long operationId, List<Long> triggerOperationIds) {
@@ -867,24 +874,33 @@ public class OperationService {
         List<Long> triggerIds = triggerOperationIds == null ? List.of()
                 : triggerOperationIds.stream().filter(Objects::nonNull).distinct().toList();
 
+        List<Operation> targets = operation.getOperationGroup() == null
+                ? List.of(operation)
+                : operationRepository.findByOperationGroup_Id(operation.getOperationGroup().getId());
+        Set<Long> targetIds = targets.stream().map(Operation::getId).collect(Collectors.toSet());
+
         if (!triggerIds.isEmpty()) {
-            if (operation.getOperationGroup() != null) {
-                throw new IllegalArgumentException(
-                        "Operacija iz grupe ne može biti uslovna — uslovna prati izbor člana, ne obrnuto.");
-            }
-            if (operationDependencyRepository.existsByOperation_Id(operationId)) {
-                throw new IllegalArgumentException(
-                        "Operacija je već okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+            for (Operation target : targets) {
+                if (operationDependencyRepository.existsByOperation_Id(target.getId())) {
+                    throw new IllegalArgumentException(target == operation
+                            ? "Operacija je već okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni."
+                            : "„" + operationMapper.effectiveOpName(target) + "“ iz iste grupe je okidač drugoj "
+                                    + "uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+                }
             }
         }
 
-        operation.getDependsOn().clear();
+        List<Operation> triggers = new ArrayList<>();
         for (Long triggerId : triggerIds) {
             if (triggerId.equals(operationId)) {
                 throw new IllegalArgumentException("Operacija ne može zavisiti od same sebe.");
             }
             Operation trigger = operationRepository.findById(triggerId)
                     .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena: " + triggerId));
+            if (targetIds.contains(triggerId)) {
+                throw new IllegalArgumentException(
+                        "Okidač „" + trigger.getOpName() + "“ je u istoj grupi — grupa ne može zavisiti sama od sebe.");
+            }
             if (trigger.getProduct() == null
                     || !trigger.getProduct().getId().equals(operation.getProduct().getId())) {
                 throw new IllegalArgumentException(
@@ -907,14 +923,29 @@ public class OperationService {
                         "Okidač „" + trigger.getOpName() + "“ važi za druge vrednosti atributa — okidač sme biti "
                                 + "samo operacija bez vrednosti atributa ili sa istim vrednostima kao uslovna operacija.");
             }
-            operation.getDependsOn().add(OperationDependency.builder()
-                    .operation(trigger)
-                    .requiredOperation(operation)
-                    .productId(operation.getProduct().getId())
-                    .build());
+            triggers.add(trigger);
         }
-        operation.setConditional(!triggerIds.isEmpty());
-        operationRepository.save(operation);
+
+        Set<Long> wanted = triggers.stream().map(Operation::getId).collect(Collectors.toSet());
+        for (Operation target : targets) {
+            // DELTA, ne clear+add: orphanRemoval briše POSLE insert-a, pa bi
+            // isti par ponovo dodat udario u uq_od_pair.
+            target.getDependsOn().removeIf(d -> !wanted.contains(d.getOperation().getId()));
+            Set<Long> present = target.getDependsOn().stream()
+                    .map(d -> d.getOperation().getId())
+                    .collect(Collectors.toSet());
+            for (Operation trigger : triggers) {
+                if (!present.contains(trigger.getId())) {
+                    target.getDependsOn().add(OperationDependency.builder()
+                            .operation(trigger)
+                            .requiredOperation(target)
+                            .productId(target.getProduct().getId())
+                            .build());
+                }
+            }
+            target.setConditional(!triggers.isEmpty());
+            operationRepository.save(target);
+        }
     }
 
     /** Obe strane zavisnosti jedne operacije — sekcija „Zavisnosti" na stranici. */

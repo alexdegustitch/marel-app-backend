@@ -281,9 +281,12 @@ public final class OrderProgressCalculator {
                 return;
             }
             for (Map.Entry<KeyId, KeyAgg> entry : byKey.entrySet()) {
-                // A conditional operation is never a group member (service
-                // invariant), so its key carries the operation id.
-                Long conditionalId = entry.getKey().operationId();
+                // Vlasnik 2026-12-10 — uslovna GRUPA: članovi nose iste okidače
+                // (servisna invarijanta), pa ih nosi i predstavnik ključa; urađeno
+                // se već sabira po grupi (doneByKey), zamenjive mašine zajedno.
+                Long conditionalId = entry.getKey().operationId() != null
+                        ? entry.getKey().operationId()
+                        : entry.getValue().representativeOperationId;
                 if (conditionalId == null) {
                     continue;
                 }

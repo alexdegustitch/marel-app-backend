@@ -385,17 +385,38 @@ public class ProductManufacturingTimeService {
             return;
         }
 
+        /*
+         * Vlasnik 2026-12-10 — USLOVNA GRUPA: članovi su zamenjive mašine istog
+         * uslovnog posla, pa uz uključen okidač treba da bude uključen BAR
+         * JEDAN prisutan član (izabrana mašina), ne svaki.
+         */
+        java.util.Map<Long, Boolean> groupIncluded = new java.util.HashMap<>();
+        for (var dependency : dependencies) {
+            var conditional = dependency.getRequiredOperation();
+            if (conditional.getOperationGroup() != null && includedById.containsKey(conditional.getId())) {
+                groupIncluded.merge(conditional.getOperationGroup().getId(),
+                        Boolean.TRUE.equals(includedById.get(conditional.getId())), Boolean::logicalOr);
+            }
+        }
+
         for (var dependency : dependencies) {
             Long triggerId = dependency.getOperation().getId();
-            Long conditionalId = dependency.getRequiredOperation().getId();
+            var conditional = dependency.getRequiredOperation();
+            Long conditionalId = conditional.getId();
             Boolean triggerIncluded = includedById.get(triggerId);
-            Boolean conditionalIncluded = includedById.get(conditionalId);
-            // Uključen okidač → prisutna uslovna ne sme biti isključena.
+            Boolean conditionalIncluded = conditional.getOperationGroup() != null
+                    && includedById.containsKey(conditionalId)
+                    ? groupIncluded.get(conditional.getOperationGroup().getId())
+                    : includedById.get(conditionalId);
+            // Uključen okidač → prisutna uslovna (ili bar jedan član uslovne grupe) ne sme biti isključena.
             if (Boolean.TRUE.equals(triggerIncluded) && Boolean.FALSE.equals(conditionalIncluded)) {
+                String what = conditional.getOperationGroup() != null
+                        ? "Grupa „" + conditional.getOperationGroup().getName() + "“"
+                        : "Operacija „" + conditional.getOpName() + "“";
                 throw new IllegalArgumentException(
-                        "Operacija „" + dependency.getRequiredOperation().getOpName()
-                                + "“ ide uz „" + dependency.getOperation().getOpName()
-                                + "“ i ne može biti isključena dok je ona u zbiru.");
+                        what + " ide uz „" + dependency.getOperation().getOpName()
+                                + "“ i ne može biti isključena dok je ona u zbiru"
+                                + (conditional.getOperationGroup() != null ? " — uključite jednu mašinu grupe." : "."));
             }
         }
 

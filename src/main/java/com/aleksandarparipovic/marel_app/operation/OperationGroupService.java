@@ -40,6 +40,7 @@ public class OperationGroupService {
     private final ProductRepository products;
     private final DisplayNameService displayNames;
     private final OperationGroupFormerMemberRepository formerMembers;
+    private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository dependencies;
 
     @Transactional(readOnly = true)
     public List<OperationGroupDto> listForProduct(Long productId) {
@@ -108,8 +109,8 @@ public class OperationGroupService {
      * Brings the group back with its former members (V97), except those that
      * cannot come: one a live group holds now stays there, one archived in the
      * meantime stays out — both are named in the answer. The members that DO
-     * come back must still match each other (binding, KP, step, not
-     * conditional); if they no longer do, nothing changes and the conflict
+     * come back must still match each other (binding, KP, step, triggers);
+     * if they no longer do, nothing changes and the conflict
      * names the operation and the reason.
      */
     @Transactional
@@ -162,10 +163,6 @@ public class OperationGroupService {
                 .orElse(returning.isEmpty() ? null : returning.getFirst());
         for (Operation operation : returning) {
             String name = displayNames.operationName(operation.getId(), operation.getOpName());
-            if (operation.isConditional()) {
-                throw new ConflictException("Grupa se ne može vratiti: „" + name
-                        + "“ je u međuvremenu postala uslovna operacija, a uslovna ne može u grupu.");
-            }
             if (operation != profile) {
                 try {
                     requireMatchesProfile(operation, profile);
@@ -237,11 +234,9 @@ public class OperationGroupService {
         if (operation.isArchived()) {
             throw new ConflictException("Arhivirana operacija ne ulazi u grupu.");
         }
-        // V89: uslovna prati izbor člana grupe — kad bi sama bila član, "da li
-        // se radi" i "na kojoj mašini" bi se mešali u istom redu.
-        if (operation.isConditional()) {
-            throw new ConflictException("Uslovna operacija ne može u grupu — prvo joj skini zavisnosti.");
-        }
+        // Vlasnik 2026-12-10: uslovna SME u grupu — cela grupa je tada uslovna,
+        // pa svi članovi nose ISTE okidače (requireMatchesProfile). Različiti
+        // okidači bi mešali "da li se radi" sa "na kojoj mašini".
 
         List<Operation> members = operations.findByOperationGroup_Id(groupId);
         if (members.isEmpty()) {
@@ -249,6 +244,7 @@ public class OperationGroupService {
             operation.setGroupDefault(true);
         } else {
             Operation profile = members.get(0);
+            inheritGroupCondition(operation, profile);
             requireMatchesProfile(operation, profile);
             operation.setOperationGroup(group);
         }
@@ -257,9 +253,10 @@ public class OperationGroupService {
     }
 
     /**
-     * Takes an operation out. The default leaves last: while others remain,
-     * the radio must first be handed over, so the group never stands without
-     * an active default.
+     * Takes an operation out. Vlasnik 2026-12-10: the default MAY leave — the
+     * radio passes to the next live member in the group's order (by id, as
+     * {@link #toDto} lists them), wrapping to the first; so the group never
+     * stands without a default while it has a live member.
      */
     @Transactional
     public OperationGroupDto removeMember(Long groupId, Long operationId) {
@@ -269,15 +266,35 @@ public class OperationGroupService {
                 || !operation.getOperationGroup().getId().equals(groupId)) {
             return toDto(group);
         }
-        List<Operation> members = operations.findByOperationGroup_Id(groupId);
-        if (operation.isGroupDefault() && members.size() > 1) {
-            throw new ConflictException(
-                    "Ova operacija je default grupe — prvo postavi drugi default, pa je izvadi.");
-        }
+        boolean wasDefault = operation.isGroupDefault();
+        /*
+         * The partial unique index (ux_operations_one_group_default) is not
+         * deferrable — the leaving default's flag must be gone from the
+         * database before the heir's lands (same two-step as setDefault).
+         */
         operation.setOperationGroup(null);
         operation.setGroupDefault(false);
-        operations.save(operation);
+        operations.saveAndFlush(operation);
+        if (wasDefault) {
+            nextDefaultAfter(operationId, operations.findByOperationGroup_Id(groupId))
+                    .ifPresent(heir -> {
+                        heir.setGroupDefault(true);
+                        operations.saveAndFlush(heir);
+                    });
+        }
         return toDto(group);
+    }
+
+    /** The next live member after {@code leavingId} by id, wrapping to the first. */
+    static java.util.Optional<Operation> nextDefaultAfter(Long leavingId, List<Operation> remaining) {
+        List<Operation> live = remaining.stream()
+                .filter(m -> !m.isArchived())
+                .sorted(Comparator.comparing(Operation::getId))
+                .toList();
+        return live.stream()
+                .filter(m -> m.getId() > leavingId)
+                .findFirst()
+                .or(() -> live.stream().findFirst());
     }
 
     /** The radio: exactly one active default per group. */
@@ -315,7 +332,7 @@ public class OperationGroupService {
 
     // ── invariants ───────────────────────────────────────────────────────────
 
-    private static void requireMatchesProfile(Operation candidate, Operation profile) {
+    private void requireMatchesProfile(Operation candidate, Operation profile) {
         if (!Objects.equals(candidate.getUnitsPerProduct(), profile.getUnitsPerProduct())) {
             throw new ConflictException(
                     "Članovi grupe moraju imati isti broj komada po proizvodu (KP) — unija učinka inače ne znači ništa.");
@@ -329,6 +346,53 @@ public class OperationGroupService {
             throw new ConflictException(
                     "Članovi grupe moraju imati isti binding (istu vrednost atributa).");
         }
+        // Vlasnik 2026-12-10 — uslovna grupa: uslov važi za ceo posao.
+        if (!triggerIds(candidate).equals(triggerIds(profile))) {
+            throw new ConflictException("Članovi grupe moraju imati iste uslove — „"
+                    + displayNames.operationName(candidate.getId(), candidate.getOpName()) + "“ ide "
+                    + triggersText(candidate) + ", a grupa " + triggersText(profile) + ".");
+        }
+    }
+
+    /**
+     * Vlasnik 2026-12-10 — operacija BEZ uslova koja ulazi u uslovnu grupu
+     * nasleđuje uslov grupe (uslov važi za ceo posao). Drugačiji uslov se ne
+     * prepisuje — to odbija requireMatchesProfile. Okidač drugima ne može
+     * postati uslovan (bez lanaca).
+     */
+    private void inheritGroupCondition(Operation candidate, Operation profile) {
+        if (!candidate.getDependsOn().isEmpty() || profile.getDependsOn().isEmpty()) {
+            return;
+        }
+        if (dependencies.existsByOperation_Id(candidate.getId())) {
+            throw new ConflictException("Grupa je uslovna, a „"
+                    + displayNames.operationName(candidate.getId(), candidate.getOpName())
+                    + "“ je okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+        }
+        for (OperationDependency dependency : profile.getDependsOn()) {
+            candidate.getDependsOn().add(OperationDependency.builder()
+                    .operation(dependency.getOperation())
+                    .requiredOperation(candidate)
+                    .productId(candidate.getProduct().getId())
+                    .build());
+        }
+        candidate.setConditional(true);
+    }
+
+    private static Set<Long> triggerIds(Operation operation) {
+        return operation.getDependsOn().stream()
+                .map(d -> d.getOperation().getId())
+                .collect(Collectors.toSet());
+    }
+
+    private String triggersText(Operation operation) {
+        if (operation.getDependsOn().isEmpty()) {
+            return "u svaku rutu (nije uslovna)";
+        }
+        return "samo uz: " + operation.getDependsOn().stream()
+                .map(d -> "„" + displayNames.operationName(d.getOperation().getId(), d.getOperation().getOpName()) + "“")
+                .sorted()
+                .collect(Collectors.joining(", "));
     }
 
     private static Set<Long> bindingOptionIds(Operation operation) {

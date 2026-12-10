@@ -17,7 +17,7 @@ import java.time.OffsetDateTime;
  * koraku ({@code operations.sort_order} i dalje nosi redosled). Kompozitni
  * FK-ovi drže obe strane na ISTOM proizvodu; servis drži ostatak —
  * {@code is_conditional} ⇔ postoji red koji operaciju zahteva, okidač nije sâm
- * uslovan (bez lanaca), uslovna nije u grupi.
+ * uslovan (bez lanaca); uslovni članovi grupe nose iste okidače (2026-12-10).
  */
 @Entity
 @Table(name = "operation_dependencies")
