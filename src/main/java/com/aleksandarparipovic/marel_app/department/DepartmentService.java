@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -20,6 +22,25 @@ public class DepartmentService {
     private final DepartmentRepository departmentRepository;
     private final DepartmentMapper mapper;
     private final PasswordConfirmationService passwordConfirmation;
+
+    /**
+     * V99 — the palette families a department pill may be drawn in. The client
+     * derives tint and text shade from the family, so only names it knows are
+     * accepted. Keep in sync with DEPARTMENT_COLOR_OPTIONS on the frontend.
+     */
+    static final Set<String> ALLOWED_COLORS = Set.of(
+            "blue", "indigo", "violet", "grape", "pink", "red", "orange",
+            "yellow", "lime", "green", "teal", "cyan", "gray", "dark");
+
+    /** Blank → null (neutral); otherwise must be one of {@link #ALLOWED_COLORS}. */
+    static String normalizeColor(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String color = raw.trim().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_COLORS.contains(color)) {
+            throw new IllegalArgumentException("Nepoznata boja sektora: " + raw.trim() + ".");
+        }
+        return color;
+    }
 
     @Transactional
     public DepartmentDto createDepartment(DepartmentCreateRequest request) {
@@ -31,6 +52,7 @@ public class DepartmentService {
         Department department = Department.builder()
                 .name(request.getName().trim())
                 .description(request.getDescription())
+                .color(normalizeColor(request.getColor()))
                 .active(true)
                 .build();
 
@@ -103,6 +125,10 @@ public class DepartmentService {
 
         if (request.getDescription() != null) {
             department.setDescription(request.getDescription());
+        }
+
+        if (request.getColor() != null) {
+            department.setColor(normalizeColor(request.getColor()));
         }
 
         if (request.getActive() != null) {

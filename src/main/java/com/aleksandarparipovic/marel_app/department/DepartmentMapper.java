@@ -15,11 +15,12 @@ public class DepartmentMapper {
                 .id(d.getId())
                 .name(d.getName())
                 .description(d.getDescription())
+                .color(d.getColor())
                 .active(d.getActive())
                 .build();
     }
     public DepartmentOptionDto toOptionDto(Department d) {
-        return new DepartmentOptionDto(d.getId(), d.getName());
+        return new DepartmentOptionDto(d.getId(), d.getName(), d.getColor());
     }
 }
 

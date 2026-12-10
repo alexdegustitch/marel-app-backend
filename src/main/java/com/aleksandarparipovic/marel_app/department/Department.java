@@ -26,6 +26,9 @@ public class Department {
 
     private String description;
 
+    /** V99 — palette family of the department's pill ('teal', 'grape'…); null = neutral. */
+    private String color;
+
     @Column(name = "is_active", nullable = false)
     private Boolean active = true;
 

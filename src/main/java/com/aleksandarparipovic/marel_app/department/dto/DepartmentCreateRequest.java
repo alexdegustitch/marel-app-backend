@@ -12,4 +12,7 @@ public class DepartmentCreateRequest {
     private String name;
 
     private String description;
+
+    /** V99 — palette family; null/blank = neutral. */
+    private String color;
 }

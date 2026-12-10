@@ -10,6 +10,9 @@ public class DepartmentUpdateRequest {
 
     private String description;
 
+    // V99 — optional: null = do not change, "" = clear (neutral pill)
+    private String color;
+
     // optional – if null, do not change
     private Boolean active;
 }
