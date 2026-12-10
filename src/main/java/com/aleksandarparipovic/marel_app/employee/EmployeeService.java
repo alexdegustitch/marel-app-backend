@@ -113,6 +113,15 @@ public class EmployeeService {
 
     @Transactional
     public EmployeeWithBonusView  createEmployee(EmployeeCreateRequest request){
+        // A fixed allowance needs its figure — 0 included, for a worker who lives
+        // in the town and is not paid transport (owner, 2026-12-10). Checked
+        // before anything is written, so a refusal leaves no half-made employee.
+        boolean fixedTransport = "FIXED".equals(request.getTransportAllowanceMode());
+        if (fixedTransport && request.getTransportAllowanceRsd() == null) {
+            throw new IllegalArgumentException(
+                    "Za fiksnu naknadu za prevoz unesite iznos (0 ako se prevoz ne plaća).");
+        }
+
         Employee employee = new Employee();
         employee.setEmployeeNo(request.getEmployeeNo());
         employee.setFirstName(request.getFirstName());
@@ -123,7 +132,9 @@ public class EmployeeService {
 
         employee.setDepartment(department);
         employee.setEmail(request.getEmail());
-        employee.setTransportAllowanceRsd(request.getTransportAllowanceRsd());
+        // Only a fixed allowance has a figure; under AUTO a number here was
+        // ignored by everything and only misled the list.
+        employee.setTransportAllowanceRsd(fixedTransport ? request.getTransportAllowanceRsd() : null);
         if (request.getTransportAllowanceMode() != null) {
             employee.setTransportAllowanceMode(request.getTransportAllowanceMode());
         }
@@ -174,6 +185,12 @@ public class EmployeeService {
         // The edit forms default to the current month instead, deliberately —
         // there a change is a RAISE, which applies forward, not from the hire date.
         recordHourlyRate(employee.getId(), employee.getHourlyRate(), employee.getEmploymentStartDate());
+
+        // The transport choice on the form becomes the dated entitlement the
+        // payroll reads. Until 2026-12-10 it was written to employees.* only,
+        // which nothing in the calculation reads — so every new worker was paid
+        // no transport at all, whatever the form said.
+        recordInitialTransport(employee);
 
         // The bonus category is meaningful only under a scheme that earns a
         // performance bonus. Under one that does not, the form disables the field
@@ -396,6 +413,34 @@ public class EmployeeService {
      * correction changes older months too, and only the recalculation itself can
      * tell which. Locked items are excluded by the query.
      */
+    /**
+     * The new employee's transport entitlement, as the dated value the payroll reads.
+     *
+     * <p>FIXED becomes {@code TRANSPORT_FIXED_MONTHLY} from the employment start
+     * date — 0 is a real amount there, not an absence. AUTO becomes
+     * {@code TRANSPORT_PER_DAY = TRUE} (paid per arrival) from the FIRST DAY of the
+     * start month: a payroll month is priced on its first day, so a worker hired on
+     * the 15th would otherwise get no transport for the arrivals of their first
+     * month. That costs nothing — there are no arrivals before the hire date to pay.
+     *
+     * <p>The fixed amount keeps the exact start date on purpose: it is paid whole,
+     * not per arrival, and whether a part-month earns the whole figure is not a
+     * rule this code gets to invent.
+     */
+    private void recordInitialTransport(Employee employee) {
+        LocalDate start = employee.getEmploymentStartDate();
+        Long by = currentUserService.getCurrentUserId();
+        if ("FIXED".equals(employee.getTransportAllowanceMode())) {
+            employeePayrollValueService.changeValue(
+                    employee.getId(), EmployeePayrollValueCodes.TRANSPORT_FIXED_MONTHLY,
+                    employee.getTransportAllowanceRsd(), start, null, by);
+        } else {
+            employeePayrollValueService.changeFlag(
+                    employee.getId(), EmployeePayrollValueCodes.TRANSPORT_PER_DAY,
+                    true, start.withDayOfMonth(1), null, by);
+        }
+    }
+
     private void recordHourlyRate(Long employeeId, BigDecimal rate, LocalDate effectiveFrom) {
         if (rate == null) {
             return;

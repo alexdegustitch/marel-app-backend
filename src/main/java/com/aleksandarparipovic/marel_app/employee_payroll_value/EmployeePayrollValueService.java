@@ -190,6 +190,7 @@ public class EmployeePayrollValueService {
         recalculator.recalculate(
                 changed.getEmployee(), effectiveFrom, null,
                 "Vrednost " + code + " promenjena od " + effectiveFrom);
+        mirrorTransportColumns(employeeId, code);
 
         return changed;
     }
@@ -224,6 +225,7 @@ public class EmployeePayrollValueService {
         recalculator.recalculate(
                 changed.getEmployee(), effectiveFrom, null,
                 "Vrednost " + code + " promenjena od " + effectiveFrom);
+        mirrorTransportColumns(employeeId, code);
 
         return changed;
     }
@@ -287,6 +289,7 @@ public class EmployeePayrollValueService {
         recalculator.recalculate(
                 period.getEmployee(), from, until,
                 "Ispravljena vrednost " + period.getDefinition().getCode() + " od " + from);
+        mirrorTransportColumns(employeeId, period.getDefinition().getCode());
 
         return corrected;
     }
@@ -344,6 +347,68 @@ public class EmployeePayrollValueService {
         recalculator.recalculate(
                 period.getEmployee(), from, until,
                 "Uklonjena vrednost " + period.getDefinition().getCode() + " od " + from);
+        mirrorTransportColumns(employeeId, period.getDefinition().getCode());
+    }
+
+    /**
+     * Keep {@code employees.transport_allowance_mode / _rsd} in step with the dated
+     * transport entitlement, which is what the payroll actually reads.
+     *
+     * <p>The columns survive only for the employee list (its "Prevoz" column,
+     * filter and sort). They used to be written by the create form alone and read
+     * by no calculation, so the list could say "fiksno 10.000" for a worker the
+     * payroll paid nothing. Now they are a mirror, rewritten after every change to
+     * a transport value.
+     *
+     * <p>THE MIRROR SHOWS TODAY — or, when nothing covers today, the first period
+     * still to come, so a worker hired next month is listed with the transport they
+     * will have rather than none. FIXED wins over per-arrival, exactly as in
+     * {@code TransportAllowanceCalculator}. Neither in force reads {@code NONE}:
+     * "automatski" there would claim a per-arrival fare the payroll does not pay.
+     */
+    private void mirrorTransportColumns(Long employeeId, String changedCode) {
+        if (!EmployeePayrollValueCodes.TRANSPORT_FIXED_MONTHLY.equals(changedCode)
+                && !EmployeePayrollValueCodes.TRANSPORT_PER_DAY.equals(changedCode)) {
+            return;
+        }
+        List<EmployeePayrollValueHistory> fixed = livePeriodsFor(employeeId,
+                EmployeePayrollValueCodes.TRANSPORT_FIXED_MONTHLY);
+        List<EmployeePayrollValueHistory> perDay = livePeriodsFor(employeeId,
+                EmployeePayrollValueCodes.TRANSPORT_PER_DAY);
+
+        LocalDate today = LocalDate.now();
+        boolean anyToday = fixed.stream().anyMatch(p -> covers(p, today))
+                || perDay.stream().anyMatch(p -> covers(p, today));
+        LocalDate on = anyToday ? today : java.util.stream.Stream.concat(fixed.stream(), perDay.stream())
+                .map(EmployeePayrollValueHistory::getValidFrom)
+                .filter(d -> d.isAfter(today))
+                .min(Comparator.naturalOrder())
+                .orElse(today);
+
+        Optional<EmployeePayrollValueHistory> fixedOn = fixed.stream().filter(p -> covers(p, on)).findFirst();
+        boolean perDayOn = perDay.stream()
+                .anyMatch(p -> covers(p, on) && Boolean.TRUE.equals(p.getBooleanValue()));
+
+        Employee employee = requireEmployee(employeeId);
+        if (fixedOn.isPresent()) {
+            employee.setTransportAllowanceMode("FIXED");
+            employee.setTransportAllowanceRsd(fixedOn.get().getNumericValue());
+        } else {
+            employee.setTransportAllowanceMode(perDayOn ? "AUTO" : "NONE");
+            employee.setTransportAllowanceRsd(null);
+        }
+        employeeRepository.save(employee);
+    }
+
+    private List<EmployeePayrollValueHistory> livePeriodsFor(Long employeeId, String code) {
+        return definitionRepository.findByCode(code)
+                .map(d -> historyRepository.lockPeriodsFor(employeeId, d.getId()))
+                .orElse(List.of());
+    }
+
+    private static boolean covers(EmployeePayrollValueHistory p, LocalDate on) {
+        return !p.getValidFrom().isAfter(on)
+                && (p.getValidUntil() == null || !p.getValidUntil().isBefore(on));
     }
 
     /** One period of this employee's, still in force — not somebody else's, not archived. */

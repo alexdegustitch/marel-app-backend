@@ -233,14 +233,11 @@ public class Employee {
             this.email = request.getEmail();
         }
 
-        if (!Objects.equals(this.transportAllowanceRsd, request.getTransportAllowanceRsd())) {
-            this.transportAllowanceRsd = request.getTransportAllowanceRsd();
-        }
-
-        if (request.getTransportAllowanceMode() != null &&
-                !Objects.equals(this.transportAllowanceMode, request.getTransportAllowanceMode())) {
-            this.transportAllowanceMode = request.getTransportAllowanceMode();
-        }
+        // Transport is NOT edited here. The edit form has no transport field, so
+        // the request always carried null — and every save wiped a fixed worker's
+        // amount from the list. The columns now mirror the dated entitlement
+        // (EmployeePayrollValueService.mirrorTransportColumns); it is changed on
+        // the profile, under "Obračun — datirane istorije".
 
         if (!Objects.equals(this.notes, request.getNotes())) {
             this.notes = request.getNotes();
