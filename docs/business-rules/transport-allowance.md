@@ -275,3 +275,35 @@ This is by design and predates the per-arrival change. It is listed because the
 recalculation moved `system_amount` underneath those figures, so the gap between
 what is paid and what the rule now produces is visible — and larger — than it was.
 Clearing a line's manual input makes the calculation take over.
+
+---
+
+## 9. The employee form writes the entitlement (2026-12-10)
+
+**Found on production 2026-12-10: not one employee held a transport value**, so
+every payslip paid transport 0 with `NO_TRANSPORT_ENTITLEMENT` — including the six
+workers the list showed as "fiksno". The new-employee form wrote its choice to
+`employees.transport_allowance_mode / _rsd` only, and no calculation reads those.
+
+Now:
+
+| Form | Written to the history |
+|---|---|
+| **Fiksni iznos** (0 allowed) | `TRANSPORT_FIXED_MONTHLY` = amount, from the employment start date |
+| **Automatski** | `TRANSPORT_PER_DAY` = TRUE, from the **first of the start month** |
+
+0 is a real fixed amount — a worker who lives in the town and is not paid
+transport (owner, 2026-12-10). Per arrival starts on the 1st because a month is
+priced on its first day, and there are no arrivals before the hire to pay.
+
+**The employee columns are now a mirror** (`EmployeePayrollValueService.mirrorTransportColumns`),
+rewritten after every change to a transport value: what is in force today, or the
+first period still to come. `NONE` means neither is in force; the list shows
+"bez prevoza". The edit modal no longer writes them — it had no transport field
+and wiped a fixed worker's amount on every save.
+
+**Existing employees**: `scripts/2026-12-10-transport-entitlement-from-employee-columns.sql`,
+same dates as §3 (`GREATEST(2025-01-01, employment_start_date)`, per arrival from
+the 1st of that month). Skips anybody with a transport row already. Rehearsed on
+production in a rolled-back transaction: 6 fixed, 46 per arrival, 8 unlocked
+payroll items flagged for recalculation.
