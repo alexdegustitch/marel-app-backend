@@ -5,8 +5,10 @@ import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
 import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
+import com.aleksandarparipovic.marel_app.product.ProductService;
 import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
 import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
+import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeArchivePreview;
 import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeCreateRequest;
 import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeDto;
 import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeOptionDto;
@@ -30,8 +32,9 @@ import java.util.List;
  * is scoped to the family the type belongs to — and re-run against the new
  * family when a type is moved.
  *
- * <p><b>Nothing is deleted.</b> Products point at the type they are;
- * deactivating stops the type being offered for new products and no more.
+ * <p><b>Archiving takes the products along</b>, and is refused while any of
+ * them is on an open order; restoring brings back exactly those. Deleting is
+ * {@link ProductTypeDeletionService}'s.
  */
 @Service
 @RequiredArgsConstructor
@@ -42,6 +45,7 @@ public class ProductTypeService {
     private final ProductTypeMapper mapper;
     private final PasswordConfirmationService passwordConfirmation;
     private final ArchiveEventService archiveEventService;
+    private final ProductService productService;
 
     @Transactional
     public ProductTypeDto create(ProductTypeCreateRequest request) {
@@ -165,7 +169,18 @@ public class ProductTypeService {
         return mapper.toDto(repository.save(type));
     }
 
-    /** Archive, signed with the caller's re-typed password. */
+    /** What archiving would do and what stands in its way — read before the password. */
+    @Transactional(readOnly = true)
+    public ProductTypeArchivePreview archivePreview(Long id) {
+        load(id);
+        return new ProductTypeArchivePreview(
+                productService.typeArchiveBlockers(id), productService.countLiveOfType(id));
+    }
+
+    /**
+     * Archive, signed with the caller's re-typed password. The type's live
+     * products go with it; one of them on an open order refuses the whole thing.
+     */
     @Transactional
     public void deactivate(Long id, String password, org.springframework.security.core.Authentication authentication) {
         passwordConfirmation.confirm(authentication, password);
@@ -173,12 +188,18 @@ public class ProductTypeService {
         if (Boolean.FALSE.equals(type.getIsActive())) {
             return;
         }
+        List<String> blockers = productService.typeArchiveBlockers(id);
+        if (!blockers.isEmpty()) {
+            throw new ConflictException("Tip se ne može arhivirati: " + String.join("; ", blockers));
+        }
+        productService.archiveAllOfType(id);
         type.setIsActive(false);
         repository.save(type);
         archiveEventService.record(ArchiveEntityType.PRODUCT_TYPE, id,
                 ArchiveEvent.Action.ARCHIVE, null);
     }
 
+    /** Back in use, together with the products its archive took down. */
     @Transactional
     public void restore(Long id) {
         ProductType type = load(id);
@@ -187,6 +208,7 @@ public class ProductTypeService {
         }
         type.setIsActive(true);
         repository.save(type);
+        productService.restoreAllArchivedWithType(id);
         archiveEventService.record(ArchiveEntityType.PRODUCT_TYPE, id,
                 ArchiveEvent.Action.RESTORE, null);
     }

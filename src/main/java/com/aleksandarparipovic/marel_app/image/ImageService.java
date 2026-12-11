@@ -28,6 +28,9 @@ import java.util.List;
  * owner (cleared here before a new one is set, so the partial unique index never
  * has to reject anything), and a sensible order (new images go to the end).
  *
+ * <p>A product TYPE is the exception to having several: it carries one photo, and
+ * attaching another replaces it.
+ *
  * <p>Detaching removes the link. If nothing else references the file afterwards
  * it is an orphan, so the file (row and stored bytes) is deleted with it.
  */
@@ -57,7 +60,10 @@ public class ImageService {
                 .orElseThrow(() -> new EntityNotFoundException("Fajl nije pronađen: " + request.getFileId()));
 
         List<Image> existing = siblings(ownerType, ownerId);
-        boolean makePrimary = request.getPrimary() != null ? request.getPrimary() : existing.isEmpty();
+        // A type has ONE photo: the new one takes the old one's place.
+        boolean replaces = ownerType == ImageOwnerType.PRODUCT_TYPE;
+        boolean makePrimary = replaces
+                || (request.getPrimary() != null ? request.getPrimary() : existing.isEmpty());
         int nextOrder = existing.stream().mapToInt(Image::getSortOrder).max().orElse(-1) + 1;
 
         if (makePrimary) {
@@ -72,7 +78,12 @@ public class ImageService {
                 .build();
         assignOwner(image, ownerType, ownerId);
 
-        return mapper.toDto(imageRepository.save(image));
+        // Stored before the old one goes, so a failure leaves the type with the photo it had.
+        ImageDto attached = mapper.toDto(imageRepository.saveAndFlush(image));
+        if (replaces) {
+            existing.forEach(old -> detach(old.getId()));
+        }
+        return attached;
     }
 
     @Transactional

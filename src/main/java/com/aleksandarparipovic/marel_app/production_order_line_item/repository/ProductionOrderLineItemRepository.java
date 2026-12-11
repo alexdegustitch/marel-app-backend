@@ -128,6 +128,22 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
                                                              @Param("pattern") String pattern,
                                                              Pageable pageable);
 
+    /** The codes of the live orders in {@code status} a product is on. */
+    @Query("""
+            select distinct po.code
+            from ProductionOrderLineItem li
+            join li.productionOrder po
+            where li.product.id = :productId
+              and li.isActive = true
+              and li.archivedAt is null
+              and po.isActive = true
+              and po.archivedAt is null
+              and po.status = :status
+            order by po.code
+            """)
+    List<String> findOrderCodesOfProduct(@Param("productId") Long productId,
+                                         @Param("status") ProductionOrderStatus status);
+
     interface ProductOrderCountRow {
         Long getProductId();
         Long getOrderCount();

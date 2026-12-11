@@ -44,6 +44,7 @@ import org.springframework.data.jpa.domain.JpaSort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -537,13 +538,74 @@ public class ProductService {
                             + String.join("; ", blockers));
         }
 
-        for (Operation operation : operationRepository.findByProductIdAndArchivedAtIsNull(productId)) {
+        archive(product, null);
+    }
+
+    /** The reason a product's archive event carries when its TYPE took it down. */
+    public static final String ARCHIVED_WITH_TYPE = "Arhiviran uz tip proizvoda";
+
+    /**
+     * Why a type's live products cannot follow it into the archive: any open
+     * request, and ANY order still open — stricter than archiving one product,
+     * which lets an order go whose quantity is already made.
+     */
+    @Transactional(readOnly = true)
+    public List<String> typeArchiveBlockers(Long productTypeId) {
+        List<String> blockers = new ArrayList<>();
+        for (Product product : liveOfType(productTypeId)) {
+            List<String> orders = productionOrderLineItemRepository
+                    .findOrderCodesOfProduct(product.getId(), ProductionOrderStatus.CREATED);
+            if (!orders.isEmpty()) {
+                blockers.add("%s je na aktivnim nalozima: %s"
+                        .formatted(product.getProductName(), String.join(", ", orders)));
+            }
+            for (String request : openRequestBlockers.forProduct(product.getId())) {
+                blockers.add("%s: %s".formatted(product.getProductName(), request));
+            }
+        }
+        return blockers;
+    }
+
+    /**
+     * The product half of archiving a type. No password and no check of its own:
+     * {@code ProductTypeService} has done both, in the same transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @CacheEvict(value = "product-options", allEntries = true)
+    public void archiveAllOfType(Long productTypeId) {
+        liveOfType(productTypeId).forEach(product -> archive(product, ARCHIVED_WITH_TYPE));
+    }
+
+    /** Wakes exactly the products the type's archive took down, not the ones archived on their own. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @CacheEvict(value = "product-options", allEntries = true)
+    public void restoreAllArchivedWithType(Long productTypeId) {
+        List<Long> archived = productRepository.findByProductType_IdOrderByProductNameAsc(productTypeId).stream()
+                .filter(Product::isArchived)
+                .map(Product::getId)
+                .toList();
+        archiveEventService.lastArchivedFor(ArchiveEntityType.PRODUCT, archived, ARCHIVED_WITH_TYPE)
+                .forEach(this::restoreProduct);
+    }
+
+    @Transactional(readOnly = true)
+    public long countLiveOfType(Long productTypeId) {
+        return liveOfType(productTypeId).size();
+    }
+
+    private List<Product> liveOfType(Long productTypeId) {
+        return productRepository.findByProductType_IdAndArchivedAtIsNullOrderByProductNameAsc(productTypeId);
+    }
+
+    /** The product and its live operations, marked so a restore brings back exactly those. */
+    private void archive(Product product, String reason) {
+        for (Operation operation : operationRepository.findByProductIdAndArchivedAtIsNull(product.getId())) {
             operation.archive();
             operation.setArchivedByProduct(true);
         }
         product.archive();
-        archiveEventService.record(ArchiveEntityType.PRODUCT, productId,
-                ArchiveEvent.Action.ARCHIVE, null);
+        archiveEventService.record(ArchiveEntityType.PRODUCT, product.getId(),
+                ArchiveEvent.Action.ARCHIVE, reason);
     }
 
     /** Brings an archived product back, together with the operations its archive took down. */

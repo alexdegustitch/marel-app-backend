@@ -72,6 +72,11 @@ public interface ProductRepository
 
     Optional<Product> findByIdAndArchivedAtIsNull(Long id);
 
+    /** Every product of a type, archived included. */
+    List<Product> findByProductType_IdOrderByProductNameAsc(Long productTypeId);
+
+    List<Product> findByProductType_IdAndArchivedAtIsNullOrderByProductNameAsc(Long productTypeId);
+
     boolean existsByProductNameIgnoreCaseAndArchivedAtIsNull(String productName);
 
     /**

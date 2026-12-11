@@ -35,4 +35,18 @@ public interface ImageRepository extends JpaRepository<Image, Long> {
             order by i.isPrimary desc, i.sortOrder asc, i.id asc
             """)
     List<ProductImageRow> findProductImagesBestFirst(@Param("productIds") Collection<Long> productIds);
+
+    interface TypeImageRow {
+        Long getProductTypeId();
+        Long getFileId();
+    }
+
+    /** The types' photos, each type's best first — what stands in for a product that has none. */
+    @Query("""
+            select i.productType.id as productTypeId, i.file.id as fileId
+            from Image i
+            where i.productType.id in :typeIds
+            order by i.isPrimary desc, i.sortOrder asc, i.id asc
+            """)
+    List<TypeImageRow> findTypeImagesBestFirst(@Param("typeIds") Collection<Long> typeIds);
 }

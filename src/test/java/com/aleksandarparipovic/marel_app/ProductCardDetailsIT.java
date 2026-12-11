@@ -145,6 +145,21 @@ class ProductCardDetailsIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("the type's photo comes along for the card to stand in with, apart from the product's own")
+    void typePhoto() {
+        Product product = product();
+        ProductType type = typeOf(product);
+        FileMetadata file = FileMetadata.builder().storageKey("it/tip-" + System.nanoTime()).contentType("image/png").build();
+        em.persist(file);
+        em.persist(Image.builder().productType(type).file(file).isPrimary(true).sortOrder(0).build());
+
+        ProductCardDetails details = detailsOf(product);
+        assertThat(details.imageFileId()).isNull();
+        assertThat(details.typeImageFileId()).isEqualTo(file.getId());
+        assertThat(detailsOf(product()).typeImageFileId()).isNull();
+    }
+
+    @Test
     @DisplayName("substitutes: only the ones that can be ordered today")
     void substitutes() {
         Product product = product();

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -51,6 +52,12 @@ public class ArchiveEventService {
                 .actor(actor)
                 .reason(reason == null || reason.isBlank() ? null : reason.trim())
                 .build());
+    }
+
+    /** Of {@code entityIds}, the ones last archived with exactly this reason. */
+    @Transactional(readOnly = true)
+    public List<Long> lastArchivedFor(ArchiveEntityType entityType, Collection<Long> entityIds, String reason) {
+        return entityIds.isEmpty() ? List.of() : repository.findLastArchivedFor(entityType, entityIds, reason);
     }
 
     /** An object's whole life in and out of the archive, newest first. */

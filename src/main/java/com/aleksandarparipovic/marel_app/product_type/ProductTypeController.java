@@ -1,7 +1,9 @@
 package com.aleksandarparipovic.marel_app.product_type;
 
 import com.aleksandarparipovic.marel_app.common.ArchiveConfirmationRequest;
+import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeArchivePreview;
 import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeCreateRequest;
+import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeDeletePreview;
 import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeDto;
 import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeOptionDto;
 import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeUpdateRequest;
@@ -10,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -27,6 +30,7 @@ import java.util.List;
 public class ProductTypeController {
 
     private final ProductTypeService service;
+    private final ProductTypeDeletionService deletionService;
 
     @PostMapping
     public ResponseEntity<ProductTypeDto> create(@Valid @RequestBody ProductTypeCreateRequest request) {
@@ -74,10 +78,17 @@ public class ProductTypeController {
         return ResponseEntity.ok(service.update(id, request));
     }
 
+    /** What archiving would take along and what stands in its way. */
+    @GetMapping("/{id}/archive-preview")
+    public ResponseEntity<ProductTypeArchivePreview> archivePreview(@PathVariable Long id) {
+        return ResponseEntity.ok(service.archivePreview(id));
+    }
+
     /**
-     * Archive, signed with the caller's password. Not a delete — the products of
-     * this type keep pointing at it, and restore undoes it.
+     * Archive, signed with the caller's password. The type's products go into
+     * the archive with it, and restore undoes both.
      */
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     @PostMapping("/{id}/archive")
     public ResponseEntity<Void> archive(
             @PathVariable Long id,
@@ -88,9 +99,31 @@ public class ProductTypeController {
         return ResponseEntity.noContent().build();
     }
 
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     @PutMapping("/{id}/restore")
     public ResponseEntity<Void> restore(@PathVariable Long id) {
         service.restore(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Whether the type may be deleted, and what would go with it. */
+    @GetMapping("/{id}/delete-blockers")
+    public ResponseEntity<ProductTypeDeletePreview> getDeleteBlockers(@PathVariable Long id) {
+        return ResponseEntity.ok(deletionService.preview(id));
+    }
+
+    /**
+     * Delete a type nothing needs. {@code withProducts} is the caller's explicit
+     * consent to delete its products as well — refused (409) without it when
+     * there are any, and refused altogether when one of them was ever used.
+     */
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE') and (!#withProducts or @perm.has('PRODUCT_MANAGE'))")
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean withProducts
+    ) {
+        deletionService.delete(id, withProducts);
         return ResponseEntity.noContent().build();
     }
 }

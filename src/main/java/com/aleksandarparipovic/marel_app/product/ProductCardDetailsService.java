@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -64,11 +65,17 @@ public class ProductCardDetailsService {
                         substitute -> substitute.getProduct().getId(),
                         Collectors.mapping(ProductCardDetailsService::toSubstitute, Collectors.toList())));
 
-        Map<Long, List<ProductCardDetails.VariantAttributeName>> attributesByType =
-                variantAttributesByType(places.stream()
-                        .map(ProductRepository.CatalogPlaceRow::getProductTypeId)
-                        .filter(Objects::nonNull)
-                        .collect(Collectors.toSet()));
+        Set<Long> typeIds = places.stream()
+                .map(ProductRepository.CatalogPlaceRow::getProductTypeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, List<ProductCardDetails.VariantAttributeName>> attributesByType = variantAttributesByType(typeIds);
+
+        Map<Long, Long> imageByType = new HashMap<>();
+        if (!typeIds.isEmpty()) {
+            imageRepository.findTypeImagesBestFirst(typeIds)
+                    .forEach(row -> imageByType.putIfAbsent(row.getProductTypeId(), row.getFileId()));
+        }
 
         return places.stream().collect(Collectors.toMap(
                 ProductRepository.CatalogPlaceRow::getProductId,
@@ -77,6 +84,7 @@ public class ProductCardDetailsService {
                         place.getProductTypeCode(),
                         place.getFamilyId(),
                         imageByProduct.get(place.getProductId()),
+                        place.getProductTypeId() == null ? null : imageByType.get(place.getProductTypeId()),
                         ordersByProduct.getOrDefault(place.getProductId(), 0L),
                         substitutesByProduct.getOrDefault(place.getProductId(), List.of()),
                         place.getProductTypeId() == null
