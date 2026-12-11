@@ -16,6 +16,7 @@ import com.aleksandarparipovic.marel_app.production_order_progress.OrderProgress
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.OrderProgress;
 import com.aleksandarparipovic.marel_app.production_order_progress.dto.ProductProgress;
 import com.aleksandarparipovic.marel_app.product.dto.ProductBaseRow;
+import com.aleksandarparipovic.marel_app.product.dto.ProductCardDetails;
 import com.aleksandarparipovic.marel_app.product.dto.ProductCreateRequest;
 import com.aleksandarparipovic.marel_app.product.dto.ProductUpdateRequest;
 import com.aleksandarparipovic.marel_app.product.dto.ProductOptionDto;
@@ -68,6 +69,7 @@ public class ProductService {
     private final OpenRequestBlockers openRequestBlockers;
     private final DisplayNameService displayNameService;
     private final ProductIdentifierGuard identifierGuard;
+    private final ProductCardDetailsService cardDetailsService;
     private final com.aleksandarparipovic.marel_app.product_substitute.ProductSubstituteRepository productSubstituteRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
@@ -614,12 +616,15 @@ public class ProductService {
                         .map(operationMapper::toDto)
                         .collect(Collectors.groupingBy(OperationDto::getProductId));
 
+        Map<Long, ProductCardDetails> cardDetails = cardDetailsService.forProducts(productIds);
+
         List<ProductWithOperationListRow> enriched =
                 page.getContent()
                         .stream()
                         .map(row -> new ProductWithOperationListRow(
                                 row,
-                                grouped.getOrDefault(row.getProductId(), List.of())
+                                grouped.getOrDefault(row.getProductId(), List.of()),
+                                cardDetails.get(row.getProductId())
                         ))
                         .toList();
 

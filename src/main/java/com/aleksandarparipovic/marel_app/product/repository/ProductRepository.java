@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -163,4 +164,20 @@ public interface ProductRepository
     List<com.aleksandarparipovic.marel_app.search.dto.ProductSearchRow> searchFolded(
             @Param("folded") String folded);
 
+    /** Where a product is filed — so a list can link to the type and the family. */
+    interface CatalogPlaceRow {
+        Long getProductId();
+        Long getProductTypeId();
+        String getProductTypeCode();
+        Long getFamilyId();
+    }
+
+    @Query("""
+            select p.id as productId, t.id as productTypeId, t.code as productTypeCode, f.id as familyId
+            from Product p
+            left join p.productType t
+            left join t.family f
+            where p.id in :productIds
+            """)
+    List<CatalogPlaceRow> findCatalogPlaces(@Param("productIds") Collection<Long> productIds);
 }

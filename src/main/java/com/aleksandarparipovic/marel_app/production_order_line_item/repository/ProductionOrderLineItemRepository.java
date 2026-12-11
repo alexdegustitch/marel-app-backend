@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.production_order_line_item.repository;
 
 import com.aleksandarparipovic.marel_app.product.dto.ProductProductionOrderRow;
+import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
 import com.aleksandarparipovic.marel_app.production_order_line_item.ProductionOrderLineItem;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -125,4 +127,29 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
     Page<ProductProductionOrderRow> findOrderPageByProductId(@Param("productId") Long productId,
                                                              @Param("pattern") String pattern,
                                                              Pageable pageable);
+
+    interface ProductOrderCountRow {
+        Long getProductId();
+        Long getOrderCount();
+    }
+
+    /**
+     * How many live orders in {@code status} each product is on. ORDERS, not
+     * lines — a product ordered twice on one order counts once. Products on
+     * none have no row.
+     */
+    @Query("""
+            select li.product.id as productId, count(distinct po.id) as orderCount
+            from ProductionOrderLineItem li
+            join li.productionOrder po
+            where li.product.id in :productIds
+              and li.isActive = true
+              and li.archivedAt is null
+              and po.isActive = true
+              and po.archivedAt is null
+              and po.status = :status
+            group by li.product.id
+            """)
+    List<ProductOrderCountRow> countOrdersByProduct(@Param("productIds") Collection<Long> productIds,
+                                                    @Param("status") ProductionOrderStatus status);
 }

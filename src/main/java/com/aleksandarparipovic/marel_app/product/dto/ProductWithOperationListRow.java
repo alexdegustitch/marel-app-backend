@@ -14,4 +14,6 @@ import java.util.List;
 public class ProductWithOperationListRow {
     ProductWithOperationCountRow productInfo;
     List<OperationDto> operationList;
+    /** What the catalogue card shows beyond the row: photo, orders, substitutes, variants. */
+    ProductCardDetails cardDetails;
 }

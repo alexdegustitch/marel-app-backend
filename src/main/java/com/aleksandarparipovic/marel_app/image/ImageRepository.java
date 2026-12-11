@@ -1,8 +1,11 @@
 package com.aleksandarparipovic.marel_app.image;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -18,4 +21,18 @@ public interface ImageRepository extends JpaRepository<Image, Long> {
 
     /** How many image links still point at a file — 0 after a detach means the file is now an orphan. */
     long countByFile_Id(Long fileId);
+
+    interface ProductImageRow {
+        Long getProductId();
+        Long getFileId();
+    }
+
+    /** The products' OWN photos, each product's best first: the starred one, then by order. */
+    @Query("""
+            select i.product.id as productId, i.file.id as fileId
+            from Image i
+            where i.product.id in :productIds
+            order by i.isPrimary desc, i.sortOrder asc, i.id asc
+            """)
+    List<ProductImageRow> findProductImagesBestFirst(@Param("productIds") Collection<Long> productIds);
 }

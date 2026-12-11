@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface ProductSubstituteRepository extends JpaRepository<ProductSubstitute, Long> {
@@ -54,4 +55,13 @@ public interface ProductSubstituteRepository extends JpaRepository<ProductSubsti
             where li.productSubstitute.id = :substituteId
             """)
     boolean isReferenced(@Param("substituteId") Long substituteId);
+
+    /** The same gates as {@link #findAllLiveActive()}, for one page of products. */
+    @Query("""
+            select s from ProductSubstitute s
+            where s.product.id in :productIds
+              and s.archivedAt is null and s.isActive = true
+            order by s.id asc
+            """)
+    List<ProductSubstitute> findLiveActiveByProductIds(@Param("productIds") Collection<Long> productIds);
 }
