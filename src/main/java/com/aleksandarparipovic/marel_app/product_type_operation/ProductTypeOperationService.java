@@ -73,15 +73,14 @@ public class ProductTypeOperationService {
                 .build();
         operation = repository.save(operation);
 
-        // V90 — isto zaključavanje kao na proizvodu: grupa i okidači se
-        // međusobno isključuju, pa koji god stigne drugi, brana ga odbije.
         if (request.getBindingAttributeIds() != null) {
             applyBindingAttributes(operation, request.getBindingAttributeIds());
         }
+        // Uslov PRE grupe: u grupu se ulazi sa svojim uslovom, pa važe ista
+        // pravila kao na proizvodu — bez uslova nasleđuje, sa drugačijim ne može.
+        applyTriggers(operation, List.of(operation), blankToNull(request.getGroupName()),
+                request.getTriggerIds(), request.getTriggerGroupNames());
         applyGroup(operation, request.getGroupName(), request.getGroupDefault());
-        if (request.getTriggerIds() != null && !request.getTriggerIds().isEmpty()) {
-            applyTriggers(operation, request.getTriggerIds());
-        }
 
         return mapper.toDto(repository.save(operation));
     }
@@ -124,23 +123,23 @@ public class ProductTypeOperationService {
             operation.setIsActive(request.getActive());
         }
 
-        // V90 — redosled dozvoljava obe seobe u jednom PATCH-u: skidanje
-        // okidača PRE grupe (uslovna → grupa), postavljanje okidača POSLE
-        // skidanja grupe (grupa → uslovna).
         if (request.getBindingAttributeIds() != null) {
             applyBindingAttributes(operation, request.getBindingAttributeIds());
         }
-        if (request.getTriggerIds() != null && request.getTriggerIds().isEmpty()) {
-            applyTriggers(operation, request.getTriggerIds());
+        String groupName = request.getGroupName() != null
+                ? blankToNull(request.getGroupName())
+                : operation.getGroupName();
+        if (request.getTriggerIds() != null || request.getTriggerGroupNames() != null) {
+            // Ostaje u svojoj grupi → uslov važi za sve njene članove. Ulazi,
+            // izlazi ili prelazi → menja se samo ona, pa tek onda grupa.
+            boolean staysInGroup = groupName != null && operation.getGroupName() != null
+                    && sameGroupName(groupName, operation.getGroupName());
+            applyTriggers(operation,
+                    staysInGroup ? groupMembers(operation.getProductType().getId(), groupName) : List.of(operation),
+                    groupName, request.getTriggerIds(), request.getTriggerGroupNames());
         }
         if (request.getGroupName() != null || request.getGroupDefault() != null) {
-            String groupName = request.getGroupName() != null
-                    ? request.getGroupName()
-                    : operation.getGroupName();
             applyGroup(operation, groupName, request.getGroupDefault());
-        }
-        if (request.getTriggerIds() != null && !request.getTriggerIds().isEmpty()) {
-            applyTriggers(operation, request.getTriggerIds());
         }
 
         return mapper.toDto(repository.save(operation));
@@ -211,6 +210,7 @@ public class ProductTypeOperationService {
             if (previous == null) {
                 return;
             }
+            requireNotLastOfTriggerGroup(operation, previous);
             operation.setGroupName(null);
             operation.setGroupDefault(false);
             if (wasDefault) {
@@ -223,11 +223,13 @@ public class ProductTypeOperationService {
             return;
         }
 
-        if (Boolean.TRUE.equals(operation.getConditional())) {
-            throw new ConflictException("Uslovna operacija ne može u grupu — prvo joj skini zavisnosti.");
-        }
-
         boolean movingGroups = previous != null && !sameGroupName(previous, name);
+        if (movingGroups) {
+            requireNotLastOfTriggerGroup(operation, previous);
+        }
+        if (previous == null || movingGroups) {
+            joinGroupsCondition(operation, name);
+        }
         if (movingGroups && wasDefault) {
             operation.setGroupDefault(false);
             repository.saveAndFlush(operation);
@@ -268,9 +270,7 @@ public class ProductTypeOperationService {
     }
 
     private List<ProductTypeOperation> groupMembers(Long typeId, String groupName) {
-        return repository.findByProductType_IdOrderBySortOrderAscOpNameAsc(typeId).stream()
-                .filter(m -> m.getGroupName() != null && sameGroupName(m.getGroupName(), groupName))
-                .toList();
+        return repository.findGroupMembers(typeId, groupName.trim());
     }
 
     private static boolean sameGroupName(String a, String b) {
@@ -278,58 +278,169 @@ public class ProductTypeOperationService {
     }
 
     /**
-     * Postavlja okidače USLOVNE template operacije — cela lista odjednom,
-     * prazna lista vraća u običnu. Ista pravila kao na proizvodu (V89): okidač
-     * istog tipa, nije sâm uslovan, bez lanaca; uslovna nije u grupi. Flag
-     * {@code is_conditional} ⇔ „lista nije prazna" — nigde se ne pali ručno.
+     * Ulazak u grupu, ista pravila kao na proizvodu (vlasnik 2026-12-10): svi
+     * članovi nose iste okidače. Operacija bez uslova nasleđuje uslov grupe,
+     * drugačiji uslov se odbija, lanci nisu dozvoljeni.
      */
-    private void applyTriggers(ProductTypeOperation operation, List<Long> triggerOperationIds) {
-        List<Long> triggerIds = triggerOperationIds == null ? List.of()
-                : triggerOperationIds.stream().filter(Objects::nonNull).distinct().toList();
-
-        if (!triggerIds.isEmpty()) {
-            if (operation.getGroupName() != null) {
-                throw new IllegalArgumentException(
-                        "Operacija iz grupe ne može biti uslovna — uslovna prati izbor člana, ne obrnuto.");
-            }
-            if (operation.getId() != null && dependencyRepository.existsByOperation_Id(operation.getId())) {
-                throw new IllegalArgumentException(
-                        "Operacija je već okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+    private void joinGroupsCondition(ProductTypeOperation operation, String groupName) {
+        Long typeId = operation.getProductType().getId();
+        List<ProductTypeOperationDependency> waitingOnGroup =
+                dependencyRepository.findByProductTypeIdAndTriggerGroupNameIgnoreCase(typeId, groupName);
+        if (!waitingOnGroup.isEmpty() && Boolean.TRUE.equals(operation.getConditional())) {
+            throw new ConflictException("Od grupe „" + groupName
+                    + "“ zavisi druga operacija — uslovna ne može u nju, lanci zavisnosti nisu dozvoljeni.");
+        }
+        ProductTypeOperation profile = groupMembers(typeId, groupName).stream()
+                .filter(m -> !m.getId().equals(operation.getId()))
+                .findFirst().orElse(null);
+        if (profile != null) {
+            if (operation.getDependsOn().isEmpty() && !profile.getDependsOn().isEmpty()) {
+                if (dependencyRepository.existsByOperation_Id(operation.getId())) {
+                    throw new ConflictException("Grupa „" + groupName + "“ je uslovna, a „" + operation.getOpName()
+                            + "“ je okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+                }
+                for (ProductTypeOperationDependency row : profile.getDependsOn()) {
+                    operation.getDependsOn().add(ProductTypeOperationDependency.builder()
+                            .operation(row.getOperation())
+                            .triggerGroupName(row.getTriggerGroupName())
+                            .requiredOperation(operation)
+                            .productTypeId(typeId)
+                            .build());
+                }
+                operation.setConditional(true);
+            } else if (!triggerKeys(operation).equals(triggerKeys(profile))) {
+                throw new ConflictException("Članovi grupe moraju imati iste uslove kao grupa „" + groupName + "“.");
             }
         }
+        // Uslov uz celu grupu već pokriva svaku njenu mašinu.
+        for (ProductTypeOperationDependency onGroup : waitingOnGroup) {
+            ProductTypeOperation conditional = onGroup.getRequiredOperation();
+            if (conditional.getDependsOn().removeIf(d -> d.getOperation() != null
+                    && d.getOperation().getId().equals(operation.getId()))) {
+                repository.save(conditional);
+            }
+        }
+    }
 
+    /** Grupa je ovde naziv: kad izađe poslednji član, uslov uz nju ne bi pokazivao ni na šta. */
+    private void requireNotLastOfTriggerGroup(ProductTypeOperation operation, String groupName) {
         Long typeId = operation.getProductType().getId();
-        // Delta, ne clear-pa-dodaj: UI šalje CELU listu pri svakom PATCH-u, a
-        // Hibernate flush-uje INSERT pre DELETE — isti okidač bi pao na
-        // uq_ptod_pair. Skinuti odu, samo novi se dodaju.
-        operation.getDependsOn()
-                .removeIf(row -> !triggerIds.contains(row.getOperation().getId()));
-        java.util.Set<Long> present = operation.getDependsOn().stream()
-                .map(row -> row.getOperation().getId())
+        boolean last = groupMembers(typeId, groupName).stream().allMatch(m -> m.getId().equals(operation.getId()));
+        if (!last) {
+            return;
+        }
+        List<ProductTypeOperationDependency> waiting =
+                dependencyRepository.findByProductTypeIdAndTriggerGroupNameIgnoreCase(typeId, groupName);
+        if (!waiting.isEmpty()) {
+            throw new ConflictException("Ovo je poslednja operacija grupe „" + groupName + "“, a od grupe zavisi: "
+                    + waiting.stream().map(d -> "„" + d.getRequiredOperation().getOpName() + "“").distinct().sorted()
+                            .collect(java.util.stream.Collectors.joining(", "))
+                    + ". Prvo skinite uslov.");
+        }
+    }
+
+    private static java.util.Set<String> triggerKeys(ProductTypeOperation operation) {
+        return operation.getDependsOn().stream()
+                .map(ProductTypeOperationDependency::triggerKey)
                 .collect(java.util.stream.Collectors.toSet());
-        for (Long triggerId : triggerIds) {
+    }
+
+    /**
+     * Postavlja okidače USLOVNE template operacije — cela lista odjednom,
+     * prazna lista vraća u običnu. Ista pravila kao na proizvodu (V89, V100):
+     * okidač istog tipa — operacija ili cela grupa — nije sâm uslovan, bez
+     * lanaca. Flag {@code is_conditional} ⇔ „lista nije prazna" — nigde se ne
+     * pali ručno.
+     *
+     * @param targets   kome se uslov upisuje: sama operacija, ili svi članovi njene grupe
+     * @param ownGroup  grupa u kojoj operacija ostaje posle ove izmene; null = bez grupe
+     */
+    private void applyTriggers(ProductTypeOperation operation, List<ProductTypeOperation> targets, String ownGroup,
+                               List<Long> triggerOperationIds, List<String> triggerGroupNames) {
+        Long typeId = operation.getProductType().getId();
+        Map<String, ProductTypeOperationDependency> wanted = new LinkedHashMap<>();
+        java.util.Set<Long> coveredByGroup = new java.util.HashSet<>();
+
+        for (String raw : triggerGroupNames == null ? List.<String>of() : triggerGroupNames) {
+            String name = blankToNull(raw);
+            if (name == null) {
+                continue;
+            }
+            if (ownGroup != null && sameGroupName(ownGroup, name)) {
+                throw new IllegalArgumentException("Grupa „" + name + "“ ne može zavisiti sama od sebe.");
+            }
+            List<ProductTypeOperation> members = groupMembers(typeId, name);
+            if (members.isEmpty()) {
+                throw new IllegalArgumentException("Grupa „" + name + "“ ne postoji u ovom šablonu.");
+            }
+            if (members.stream().anyMatch(m -> Boolean.TRUE.equals(m.getConditional()))) {
+                throw new IllegalArgumentException(
+                        "Grupa „" + name + "“ je i sâma uslovna — lanci zavisnosti nisu dozvoljeni.");
+            }
+            members.forEach(m -> coveredByGroup.add(m.getId()));
+            wanted.put(ProductTypeOperationDependency.groupKey(name), ProductTypeOperationDependency.builder()
+                    .triggerGroupName(members.getFirst().getGroupName()).build());
+        }
+
+        for (Long triggerId : triggerOperationIds == null ? List.<Long>of()
+                : triggerOperationIds.stream().filter(Objects::nonNull).distinct().toList()) {
+            if (coveredByGroup.contains(triggerId)) {
+                continue;
+            }
             if (triggerId.equals(operation.getId())) {
                 throw new IllegalArgumentException("Operacija ne može zavisiti od same sebe.");
-            }
-            if (present.contains(triggerId)) {
-                continue;
             }
             ProductTypeOperation trigger = load(triggerId);
             if (!trigger.getProductType().getId().equals(typeId)) {
                 throw new IllegalArgumentException(
                         "Okidač „" + trigger.getOpName() + "“ ne pripada istom tipu.");
             }
+            if (ownGroup != null && trigger.getGroupName() != null && sameGroupName(ownGroup, trigger.getGroupName())) {
+                throw new IllegalArgumentException("Okidač „" + trigger.getOpName()
+                        + "“ je u istoj grupi — grupa ne može zavisiti sama od sebe.");
+            }
             if (Boolean.TRUE.equals(trigger.getConditional())) {
                 throw new IllegalArgumentException(
                         "Okidač „" + trigger.getOpName() + "“ je i sâm uslovna operacija — lanci zavisnosti nisu dozvoljeni.");
             }
-            operation.getDependsOn().add(ProductTypeOperationDependency.builder()
-                    .operation(trigger)
-                    .requiredOperation(operation)
-                    .productTypeId(typeId)
-                    .build());
+            wanted.put("o" + triggerId, ProductTypeOperationDependency.builder().operation(trigger).build());
         }
-        operation.setConditional(!triggerIds.isEmpty());
+
+        if (!wanted.isEmpty()) {
+            for (ProductTypeOperation target : targets) {
+                if (dependencyRepository.existsByOperation_Id(target.getId())) {
+                    throw new IllegalArgumentException(target.getId().equals(operation.getId())
+                            ? "Operacija je već okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni."
+                            : "„" + target.getOpName() + "“ iz iste grupe je okidač drugoj uslovnoj operaciji"
+                                    + " — lanci zavisnosti nisu dozvoljeni.");
+                }
+            }
+            if (ownGroup != null && !dependencyRepository
+                    .findByProductTypeIdAndTriggerGroupNameIgnoreCase(typeId, ownGroup).isEmpty()) {
+                throw new IllegalArgumentException("Grupa „" + ownGroup
+                        + "“ je okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+            }
+        }
+
+        for (ProductTypeOperation target : targets) {
+            // Delta, ne clear-pa-dodaj: UI šalje CELU listu pri svakom PATCH-u, a
+            // Hibernate flush-uje INSERT pre DELETE — isti okidač bi pao na
+            // uq_ptod_pair / uq_ptod_group_pair. Skinuti odu, samo novi se dodaju.
+            target.getDependsOn().removeIf(row -> !wanted.containsKey(row.triggerKey()));
+            java.util.Set<String> present = triggerKeys(target);
+            wanted.forEach((key, row) -> {
+                if (!present.contains(key)) {
+                    target.getDependsOn().add(ProductTypeOperationDependency.builder()
+                            .operation(row.getOperation())
+                            .triggerGroupName(row.getTriggerGroupName())
+                            .requiredOperation(target)
+                            .productTypeId(typeId)
+                            .build());
+                }
+            });
+            target.setConditional(!wanted.isEmpty());
+            repository.save(target);
+        }
     }
 
     /** Deactivate. The template leaves the copy picker; products already copied are untouched. */
@@ -353,7 +464,8 @@ public class ProductTypeOperationService {
      * product_type_operations), pa brisanje dira samo sam šablon:
      * <ul>
      *   <li>uslovne kojima je ovo bio okidač gube taj par; kojoj ne ostane
-     *       nijedan okidač, vraća se u običnu (flag ⇔ lista nije prazna);</li>
+     *       nijedan okidač, vraća se u običnu (flag ⇔ lista nije prazna); isto
+     *       važi za uslov uz celu grupu kad se briše njen poslednji član (V100);</li>
      *   <li>ako je bila default grupe, radio prelazi na prvog preostalog člana;</li>
      *   <li>njeni binding-atributi i sopstveni okidači odlaze kaskadom.</li>
      * </ul>
@@ -363,9 +475,15 @@ public class ProductTypeOperationService {
         ProductTypeOperation operation = load(id);
         Long typeId = operation.getProductType().getId();
 
-        for (ProductTypeOperationDependency row : dependencyRepository.findByOperation_Id(id)) {
+        List<ProductTypeOperationDependency> orphaned =
+                new java.util.ArrayList<>(dependencyRepository.findByOperation_Id(id));
+        if (operation.getGroupName() != null && groupMembers(typeId, operation.getGroupName()).size() == 1) {
+            orphaned.addAll(dependencyRepository.findByProductTypeIdAndTriggerGroupNameIgnoreCase(
+                    typeId, operation.getGroupName()));
+        }
+        for (ProductTypeOperationDependency row : orphaned) {
             ProductTypeOperation conditional = row.getRequiredOperation();
-            conditional.getDependsOn().removeIf(r -> r.getOperation().getId().equals(id));
+            conditional.getDependsOn().removeIf(r -> r.getId().equals(row.getId()));
             conditional.setConditional(!conditional.getDependsOn().isEmpty());
             repository.saveAndFlush(conditional);
         }

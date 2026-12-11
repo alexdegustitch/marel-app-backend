@@ -95,6 +95,7 @@ public class OperationGroupService {
         if (group.isArchived()) {
             return;
         }
+        requireNobodyWaitsOn(group, "arhivirati");
         for (Operation member : operations.findByOperationGroup_Id(id)) {
             formerMembers.remember(id, member.getId(), member.isGroupDefault());
             member.setOperationGroup(null);
@@ -193,6 +194,7 @@ public class OperationGroupService {
     @Transactional
     public void delete(Long id) {
         OperationGroup group = load(id);
+        requireNobodyWaitsOn(group, "obrisati");
         for (Operation member : operations.findByOperationGroup_Id(id)) {
             member.setOperationGroup(null);
             member.setGroupDefault(false);
@@ -238,6 +240,12 @@ public class OperationGroupService {
         // pa svi članovi nose ISTE okidače (requireMatchesProfile). Različiti
         // okidači bi mešali "da li se radi" sa "na kojoj mašini".
 
+        List<OperationDependency> waitingOnGroup = dependencies.findByOperationGroup_Id(groupId);
+        if (!waitingOnGroup.isEmpty() && operation.isConditional()) {
+            throw new ConflictException("Od grupe „" + group.getName() + "“ zavisi: " + names(waitingOnGroup)
+                    + ". Uslovna operacija ne može u nju — lanci zavisnosti nisu dozvoljeni.");
+        }
+
         List<Operation> members = operations.findByOperationGroup_Id(groupId);
         if (members.isEmpty()) {
             operation.setOperationGroup(group);
@@ -249,6 +257,7 @@ public class OperationGroupService {
             operation.setOperationGroup(group);
         }
         operations.save(operation);
+        dropConditionsCoveredByGroup(operation, waitingOnGroup);
         return toDto(group);
     }
 
@@ -265,6 +274,15 @@ public class OperationGroupService {
         if (operation.getOperationGroup() == null
                 || !operation.getOperationGroup().getId().equals(groupId)) {
             return toDto(group);
+        }
+        boolean lastLive = operations.findByOperationGroup_Id(groupId).stream()
+                .noneMatch(m -> !m.getId().equals(operationId) && !m.isArchived());
+        if (lastLive) {
+            List<OperationDependency> waiting = dependencies.findByOperationGroup_Id(groupId);
+            if (!waiting.isEmpty()) {
+                throw new ConflictException("Ovo je poslednja mašina grupe „" + group.getName()
+                        + "“, a od grupe zavisi: " + names(waiting) + ". Prvo skinite uslov.");
+            }
         }
         boolean wasDefault = operation.isGroupDefault();
         /*
@@ -332,6 +350,41 @@ public class OperationGroupService {
 
     // ── invariants ───────────────────────────────────────────────────────────
 
+    /**
+     * Vlasnik 2026-12-11 (pravilo A): grupa od koje neka operacija zavisi ne
+     * arhivira se i ne briše — uslov bi inače nestao ili se promenio krišom.
+     */
+    private void requireNobodyWaitsOn(OperationGroup group, String action) {
+        List<OperationDependency> waiting = dependencies.findByOperationGroup_Id(group.getId());
+        if (!waiting.isEmpty()) {
+            throw new ConflictException("Grupa „" + group.getName() + "“ se ne može " + action
+                    + ". Od nje zavisi: " + names(waiting) + ". Prvo skinite uslov.");
+        }
+    }
+
+    /**
+     * Uslov uz celu grupu već pokriva svaku njenu mašinu: ko je čekao i na ovu
+     * operaciju i na grupu u koju je upravo ušla, dalje čeka samo na grupu.
+     */
+    private void dropConditionsCoveredByGroup(Operation joined, List<OperationDependency> waitingOnGroup) {
+        for (OperationDependency onGroup : waitingOnGroup) {
+            Operation conditional = onGroup.getRequiredOperation();
+            if (conditional.getDependsOn().removeIf(d -> d.getOperation() != null
+                    && d.getOperation().getId().equals(joined.getId()))) {
+                operations.save(conditional);
+            }
+        }
+    }
+
+    private String names(List<OperationDependency> waiting) {
+        return waiting.stream()
+                .map(OperationDependency::getRequiredOperation)
+                .map(o -> "„" + displayNames.operationName(o.getId(), o.getOpName()) + "“")
+                .distinct()
+                .sorted()
+                .collect(Collectors.joining(", "));
+    }
+
     private void requireMatchesProfile(Operation candidate, Operation profile) {
         if (!Objects.equals(candidate.getUnitsPerProduct(), profile.getUnitsPerProduct())) {
             throw new ConflictException(
@@ -347,7 +400,7 @@ public class OperationGroupService {
                     "Članovi grupe moraju imati isti binding (istu vrednost atributa).");
         }
         // Vlasnik 2026-12-10 — uslovna grupa: uslov važi za ceo posao.
-        if (!triggerIds(candidate).equals(triggerIds(profile))) {
+        if (!triggerKeys(candidate).equals(triggerKeys(profile))) {
             throw new ConflictException("Članovi grupe moraju imati iste uslove — „"
                     + displayNames.operationName(candidate.getId(), candidate.getOpName()) + "“ ide "
                     + triggersText(candidate) + ", a grupa " + triggersText(profile) + ".");
@@ -372,6 +425,7 @@ public class OperationGroupService {
         for (OperationDependency dependency : profile.getDependsOn()) {
             candidate.getDependsOn().add(OperationDependency.builder()
                     .operation(dependency.getOperation())
+                    .operationGroup(dependency.getOperationGroup())
                     .requiredOperation(candidate)
                     .productId(candidate.getProduct().getId())
                     .build());
@@ -379,9 +433,9 @@ public class OperationGroupService {
         candidate.setConditional(true);
     }
 
-    private static Set<Long> triggerIds(Operation operation) {
+    private static Set<String> triggerKeys(Operation operation) {
         return operation.getDependsOn().stream()
-                .map(d -> d.getOperation().getId())
+                .map(OperationDependency::triggerKey)
                 .collect(Collectors.toSet());
     }
 
@@ -390,7 +444,9 @@ public class OperationGroupService {
             return "u svaku rutu (nije uslovna)";
         }
         return "samo uz: " + operation.getDependsOn().stream()
-                .map(d -> "„" + displayNames.operationName(d.getOperation().getId(), d.getOperation().getOpName()) + "“")
+                .map(d -> d.getOperationGroup() != null
+                        ? "„" + d.getOperationGroup().getName() + "“ (bilo koja mašina)"
+                        : "„" + displayNames.operationName(d.getOperation().getId(), d.getOperation().getOpName()) + "“")
                 .sorted()
                 .collect(Collectors.joining(", "));
     }

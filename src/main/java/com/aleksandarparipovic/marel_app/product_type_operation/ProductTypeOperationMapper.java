@@ -4,7 +4,10 @@ import com.aleksandarparipovic.marel_app.product_type_operation.dto.ProductTypeO
 import org.springframework.stereotype.Component;
 
 @Component
+@lombok.RequiredArgsConstructor
 public class ProductTypeOperationMapper {
+
+    private final ProductTypeOperationRepository repository;
 
     public ProductTypeOperationDto toDto(ProductTypeOperation o) {
         if (o == null) return null;
@@ -32,8 +35,13 @@ public class ProductTypeOperationMapper {
                 .groupDefault(o.getGroupDefault())
                 .conditional(o.getConditional())
                 .dependsOn(o.getDependsOn().stream()
-                        .map(d -> new ProductTypeOperationDto.DependencyRef(
-                                d.getOperation().getId(), d.getOperation().getOpName()))
+                        .flatMap(d -> d.getTriggerGroupName() == null
+                                ? java.util.stream.Stream.of(new ProductTypeOperationDto.DependencyRef(
+                                        d.getOperation().getId(), d.getOperation().getOpName(), null))
+                                : repository.findGroupMembers(d.getProductTypeId(), d.getTriggerGroupName())
+                                        .stream()
+                                        .map(m -> new ProductTypeOperationDto.DependencyRef(
+                                                m.getId(), m.getOpName(), m.getGroupName())))
                         .sorted(java.util.Comparator.comparing(
                                 ProductTypeOperationDto.DependencyRef::templateOperationId))
                         .toList())

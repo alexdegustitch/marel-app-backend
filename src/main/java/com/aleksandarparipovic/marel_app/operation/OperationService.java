@@ -61,6 +61,7 @@ public class OperationService {
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
     private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository operationDependencyRepository;
+    private final com.aleksandarparipovic.marel_app.operation.repository.OperationGroupRepository operationGroupRepository;
     private final OperationNameSync operationNameSync;
     /** Codes shown beside the name, e.g. Livenje (GEO) — dropped when a binding changes. */
     private final OperationValueCodes operationValueCodes;
@@ -865,21 +866,32 @@ public class OperationService {
      */
     @Transactional
     public void setDependencies(Long operationId, List<Long> triggerOperationIds) {
+        setDependencies(operationId, triggerOperationIds, List.of());
+    }
+
+    /**
+     * @param triggerGroupIds V100 — okidači koji su CELE grupe („uz Štancovanje,
+     *                        na bilo kojoj mašini"). Član takve grupe naveden i
+     *                        pojedinačno se ne upisuje: grupa ga već pokriva.
+     */
+    @Transactional
+    public void setDependencies(Long operationId, List<Long> triggerOperationIds, List<Long> triggerGroupIds) {
         Operation operation = operationRepository.findById(operationId)
                 .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena: " + operationId));
         if (operation.getProduct() == null) {
             throw new IllegalArgumentException("Osnovna operacija ne može biti uslovna.");
         }
 
-        List<Long> triggerIds = triggerOperationIds == null ? List.of()
-                : triggerOperationIds.stream().filter(Objects::nonNull).distinct().toList();
+        List<Long> triggerIds = distinctIds(triggerOperationIds);
+        List<Long> groupIds = distinctIds(triggerGroupIds);
 
-        List<Operation> targets = operation.getOperationGroup() == null
+        OperationGroup ownGroup = operation.getOperationGroup();
+        List<Operation> targets = ownGroup == null
                 ? List.of(operation)
-                : operationRepository.findByOperationGroup_Id(operation.getOperationGroup().getId());
+                : operationRepository.findByOperationGroup_Id(ownGroup.getId());
         Set<Long> targetIds = targets.stream().map(Operation::getId).collect(Collectors.toSet());
 
-        if (!triggerIds.isEmpty()) {
+        if (!triggerIds.isEmpty() || !groupIds.isEmpty()) {
             for (Operation target : targets) {
                 if (operationDependencyRepository.existsByOperation_Id(target.getId())) {
                     throw new IllegalArgumentException(target == operation
@@ -888,10 +900,25 @@ public class OperationService {
                                     + "uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
                 }
             }
+            if (ownGroup != null && operationDependencyRepository.existsByOperationGroup_Id(ownGroup.getId())) {
+                throw new IllegalArgumentException("Grupa „" + ownGroup.getName()
+                        + "“ je okidač drugoj uslovnoj operaciji — lanci zavisnosti nisu dozvoljeni.");
+            }
         }
 
-        List<Operation> triggers = new ArrayList<>();
+        Map<String, OperationDependency> wanted = new java.util.LinkedHashMap<>();
+        Set<Long> coveredByGroup = new HashSet<>();
+        for (Long groupId : groupIds) {
+            OperationGroup group = requireTriggerGroup(groupId, operation);
+            operationRepository.findByOperationGroup_Id(groupId)
+                    .forEach(member -> coveredByGroup.add(member.getId()));
+            OperationDependency row = OperationDependency.builder().operationGroup(group).build();
+            wanted.put(row.triggerKey(), row);
+        }
         for (Long triggerId : triggerIds) {
+            if (coveredByGroup.contains(triggerId)) {
+                continue;
+            }
             if (triggerId.equals(operationId)) {
                 throw new IllegalArgumentException("Operacija ne može zavisiti od same sebe.");
             }
@@ -923,49 +950,92 @@ public class OperationService {
                         "Okidač „" + trigger.getOpName() + "“ važi za druge vrednosti atributa — okidač sme biti "
                                 + "samo operacija bez vrednosti atributa ili sa istim vrednostima kao uslovna operacija.");
             }
-            triggers.add(trigger);
+            OperationDependency row = OperationDependency.builder().operation(trigger).build();
+            wanted.put(row.triggerKey(), row);
         }
 
-        Set<Long> wanted = triggers.stream().map(Operation::getId).collect(Collectors.toSet());
         for (Operation target : targets) {
             // DELTA, ne clear+add: orphanRemoval briše POSLE insert-a, pa bi
-            // isti par ponovo dodat udario u uq_od_pair.
-            target.getDependsOn().removeIf(d -> !wanted.contains(d.getOperation().getId()));
-            Set<Long> present = target.getDependsOn().stream()
-                    .map(d -> d.getOperation().getId())
+            // isti par ponovo dodat udario u uq_od_pair / uq_od_group_pair.
+            target.getDependsOn().removeIf(d -> !wanted.containsKey(d.triggerKey()));
+            Set<String> present = target.getDependsOn().stream()
+                    .map(OperationDependency::triggerKey)
                     .collect(Collectors.toSet());
-            for (Operation trigger : triggers) {
-                if (!present.contains(trigger.getId())) {
+            wanted.forEach((key, row) -> {
+                if (!present.contains(key)) {
                     target.getDependsOn().add(OperationDependency.builder()
-                            .operation(trigger)
+                            .operation(row.getOperation())
+                            .operationGroup(row.getOperationGroup())
                             .requiredOperation(target)
                             .productId(target.getProduct().getId())
                             .build());
                 }
-            }
-            target.setConditional(!triggers.isEmpty());
+            });
+            target.setConditional(!wanted.isEmpty());
             operationRepository.save(target);
         }
     }
 
-    /** Obe strane zavisnosti jedne operacije — sekcija „Zavisnosti" na stranici. */
+    /** V100 — pravila za okidač koji je cela grupa; ista kao za pojedinačnu operaciju. */
+    private OperationGroup requireTriggerGroup(Long groupId, Operation conditional) {
+        OperationGroup group = operationGroupRepository.findById(groupId)
+                .orElseThrow(() -> new EntityNotFoundException("Grupa operacija nije pronađena: " + groupId));
+        String name = "Grupa „" + group.getName() + "“";
+        if (conditional.getOperationGroup() != null && conditional.getOperationGroup().getId().equals(groupId)) {
+            throw new IllegalArgumentException(name + " ne može zavisiti sama od sebe.");
+        }
+        if (!group.getProduct().getId().equals(conditional.getProduct().getId())) {
+            throw new IllegalArgumentException(name + " ne pripada istom proizvodu.");
+        }
+        List<Operation> members = operationRepository.findByOperationGroup_Id(groupId);
+        List<Operation> live = members.stream().filter(m -> !m.isArchived() && m.isActive()).toList();
+        if (group.isArchived() || live.isEmpty()) {
+            throw new IllegalArgumentException(
+                    name + " nema nijednu aktivnu mašinu — uslov može da zavisi samo od aktivne grupe.");
+        }
+        if (members.stream().anyMatch(Operation::isConditional)) {
+            throw new IllegalArgumentException(
+                    name + " je i sâma uslovna — lanci zavisnosti nisu dozvoljeni.");
+        }
+        // Članovi dele vrednosti atributa, pa prvi govori za sve.
+        String values = live.getFirst().getBindingSignature();
+        if (!values.isEmpty() && !values.equals(conditional.getBindingSignature())) {
+            throw new IllegalArgumentException(
+                    name + " važi za druge vrednosti atributa — okidač sme biti samo grupa bez vrednosti "
+                            + "atributa ili sa istim vrednostima kao uslovna operacija.");
+        }
+        return group;
+    }
+
+    private static List<Long> distinctIds(List<Long> ids) {
+        return ids == null ? List.of() : ids.stream().filter(Objects::nonNull).distinct().toList();
+    }
+
+    /**
+     * Obe strane zavisnosti jedne operacije — sekcija „Zavisnosti" na stranici.
+     * {@code requiredBy} obuhvata i one koji čekaju na celu njenu grupu; takav
+     * red nosi i grupu (V100).
+     */
     @Transactional(readOnly = true)
     public com.aleksandarparipovic.marel_app.operation.dto.OperationDependenciesDto getDependencies(Long operationId) {
         Operation operation = operationRepository.findById(operationId)
                 .orElseThrow(() -> new EntityNotFoundException("Operacija nije pronađena: " + operationId));
-        List<com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto> dependsOn =
-                operation.getDependsOn().stream()
-                        .map(d -> new com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto(
-                                d.getOperation().getId(), operationMapper.effectiveOpName(d.getOperation())))
-                        .toList();
+        List<OperationDependency> waiting = new ArrayList<>(
+                operationDependencyRepository.findByOperation_Id(operationId));
+        if (operation.getOperationGroup() != null) {
+            waiting.addAll(operationDependencyRepository.findByOperationGroup_Id(
+                    operation.getOperationGroup().getId()));
+        }
         List<com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto> requiredBy =
-                operationDependencyRepository.findByOperation_Id(operationId).stream()
+                waiting.stream()
                         .map(d -> new com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto(
                                 d.getRequiredOperation().getId(),
-                                operationMapper.effectiveOpName(d.getRequiredOperation())))
+                                operationMapper.effectiveOpName(d.getRequiredOperation()),
+                                d.getOperationGroup() == null ? null : d.getOperationGroup().getId(),
+                                d.getOperationGroup() == null ? null : d.getOperationGroup().getName()))
                         .toList();
         return new com.aleksandarparipovic.marel_app.operation.dto.OperationDependenciesDto(
-                operation.isConditional(), dependsOn, requiredBy);
+                operation.isConditional(), operationMapper.dependsOnRefs(operation), requiredBy);
     }
 
     /** Replaces the operation's binding with the given options, after the checks. */

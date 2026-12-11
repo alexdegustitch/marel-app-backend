@@ -51,6 +51,12 @@ public class ProductTypeOperationUpdateRequest {
     /** V90 — null = ne diraj; prazna lista = vrati u običnu operaciju. */
     private java.util.List<Long> triggerIds;
 
+    /**
+     * V100 — okidači koji su cele grupe, po nazivu. Šalje se uz {@code triggerIds}:
+     * ta dva polja zajedno su ceo uslov, pa izostavljeno uz poslato drugo = nijedna.
+     */
+    private java.util.List<String> triggerGroupNames;
+
     @Setter(AccessLevel.NONE)
     private boolean defaultMinNormSent;
     @Setter(AccessLevel.NONE)

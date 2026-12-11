@@ -16,6 +16,11 @@ public interface OperationDependencyRepository extends JpaRepository<OperationDe
     /** Da li je operacija nekome okidač — brana lancima i vodič za arhiviranje. */
     boolean existsByOperation_Id(Long operationId);
 
+    /** V100 — redovi u kojima je okidač CELA grupa: ko od nje zavisi. */
+    List<OperationDependency> findByOperationGroup_Id(Long operationGroupId);
+
+    boolean existsByOperationGroup_Id(Long operationGroupId);
+
     /** Sve zavisnosti jednog proizvoda — jedan upit za ceo konfigurator/picker. */
     List<OperationDependency> findByProductId(Long productId);
 }

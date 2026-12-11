@@ -4,6 +4,7 @@ import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.OperationGroupService;
 import com.aleksandarparipovic.marel_app.operation.OperationService;
+import com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationGroupDtos.OperationGroupCreateRequest;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
@@ -30,6 +31,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Vlasnik 2026-12-10: a group of interchangeable machines may be CONDITIONAL —
@@ -164,6 +166,154 @@ class ConditionalGroupIT extends AbstractIntegrationTest {
                 time(line(stancovanje, false), line(secenje, true), line(panco, true)), user()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("jednu mašinu grupe");
+    }
+
+    // ── V100: the trigger is a whole group ───────────────────────────────────
+
+    @Test
+    @DisplayName("a condition on a group follows its membership, and both sides show it")
+    void conditionOnAWholeGroup() {
+        Operation hico = fixture.operation(product, category, 40);
+        Operation schuler = fixture.operation(product, category, 40);
+        Long presa = group("IT-Presa-okidač", hico, schuler);
+        Operation kontrola = fixture.operation(product, category, 50);
+
+        // A member named beside its own group is redundant — the group covers it.
+        operationService.setDependencies(
+                kontrola.getId(), List.of(hico.getId(), stancovanje.getId()), List.of(presa));
+        flushAndClear();
+
+        var deps = operationService.getDependencies(kontrola.getId());
+        assertThat(deps.conditional()).isTrue();
+        assertThat(deps.dependsOn())
+                .extracting(OperationDependencyRefDto::operationId, OperationDependencyRefDto::groupId)
+                .containsExactlyInAnyOrder(
+                        tuple(hico.getId(), presa), tuple(schuler.getId(), presa),
+                        tuple(stancovanje.getId(), null));
+        assertThat(operationService.getDependencies(schuler.getId()).requiredBy())
+                .singleElement()
+                .satisfies(ref -> {
+                    assertThat(ref.operationId()).isEqualTo(kontrola.getId());
+                    assertThat(ref.groupId()).isEqualTo(presa);
+                });
+
+        // Re-sending is idempotent (uq_od_group_pair, delta not clear+add).
+        operationService.setDependencies(kontrola.getId(), List.of(stancovanje.getId()), List.of(presa));
+        flushAndClear();
+
+        // Štancovanje joins the group: the group covers it, its own row goes.
+        groupService.addMember(presa, stancovanje.getId());
+        flushAndClear();
+        assertThat(operationService.getDependencies(kontrola.getId()).dependsOn())
+                .extracting(OperationDependencyRefDto::operationId, OperationDependencyRefDto::groupId)
+                .containsExactlyInAnyOrder(
+                        tuple(hico.getId(), presa), tuple(schuler.getId(), presa),
+                        tuple(stancovanje.getId(), presa));
+
+        // … and one that leaves is no longer a trigger.
+        groupService.removeMember(presa, hico.getId());
+        flushAndClear();
+        assertThat(operationService.getDependencies(kontrola.getId()).dependsOn())
+                .extracting(OperationDependencyRefDto::operationId)
+                .containsExactlyInAnyOrder(schuler.getId(), stancovanje.getId());
+    }
+
+    @Test
+    @DisplayName("pravilo A: a group somebody waits on is neither archived nor deleted, and keeps its last machine")
+    void triggerGroupStays() {
+        Long presa = group("IT-Presa-A", stancovanje, savijanje);
+        Operation kontrola = fixture.operation(product, category, 50);
+        operationService.setDependencies(kontrola.getId(), List.of(), List.of(presa));
+        flushAndClear();
+
+        assertThatThrownBy(() -> groupService.archive(presa))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining(kontrola.getOpName())
+                .hasMessageContaining("Prvo skinite uslov");
+        assertThatThrownBy(() -> groupService.delete(presa))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining(kontrola.getOpName());
+        groupService.removeMember(presa, savijanje.getId());
+        assertThatThrownBy(() -> groupService.removeMember(presa, stancovanje.getId()))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("poslednja mašina");
+        flushAndClear();
+        assertThat(operationRepository.findByOperationGroup_Id(presa)).hasSize(1);
+
+        // With the condition gone the group is free again.
+        operationService.setDependencies(kontrola.getId(), List.of(), List.of());
+        flushAndClear();
+        groupService.delete(presa);
+        flushAndClear();
+        assertThat(reload(kontrola).isConditional()).isFalse();
+    }
+
+    @Test
+    @DisplayName("no chains and no self-reference through groups")
+    void groupTriggersDoNotChain() {
+        Operation a = fixture.operation(product, category, 40);
+        Operation b = fixture.operation(product, category, 40);
+        Operation c = fixture.operation(product, category, 50);
+        Long trigger = group("IT-Okidač", a, b);
+        Long conditional = group("IT-Uslovna", c);
+        Long other = fixture.product("IT-Drugi-proizvod").getId();
+
+        assertThatThrownBy(() -> operationService.setDependencies(a.getId(), List.of(), List.of(trigger)))
+                .hasMessageContaining("sama od sebe");
+
+        operationService.setDependencies(c.getId(), List.of(), List.of(trigger));
+        flushAndClear();
+
+        // Member of the trigger group becoming conditional → chain.
+        assertThatThrownBy(() -> operationService.setDependencies(a.getId(), List.of(stancovanje.getId())))
+                .hasMessageContaining("lanci");
+        // The conditional group as somebody's trigger → chain.
+        assertThatThrownBy(() -> operationService.setDependencies(
+                stancovanje.getId(), List.of(), List.of(conditional)))
+                .hasMessageContaining("lanci");
+        // A conditional operation joining the trigger group → chain.
+        Operation uslovna = fixture.operation(product, category, 40);
+        operationService.setDependencies(uslovna.getId(), List.of(savijanje.getId()));
+        assertThatThrownBy(() -> groupService.addMember(trigger, uslovna.getId()))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("lanci");
+
+        // A plain machine joining the conditional group inherits the GROUP trigger.
+        Operation laser = fixture.operation(product, category, 50);
+        groupService.addMember(conditional, laser.getId());
+        flushAndClear();
+        assertThat(operationService.getDependencies(laser.getId()).dependsOn())
+                .extracting(OperationDependencyRefDto::groupId).containsOnly(trigger);
+
+        // A group of another product is refused.
+        OperationGroupCreateRequest create = new OperationGroupCreateRequest();
+        create.setProductId(other);
+        create.setName("IT-Tuđa");
+        Long foreign = groupService.create(create).getId();
+        assertThatThrownBy(() -> operationService.setDependencies(c.getId(), List.of(), List.of(foreign)))
+                .hasMessageContaining("istom proizvodu");
+    }
+
+    @Test
+    @DisplayName("vreme izrade: any machine of the trigger group brings the conditional in")
+    void manufacturingTimeWithAGroupTrigger() {
+        Operation hico = fixture.operation(product, category, 40);
+        Operation schuler = fixture.operation(product, category, 40);
+        Long presa = group("IT-Presa-vreme", hico, schuler);
+        Operation kontrola = fixture.operation(product, category, 50);
+        operationService.setDependencies(kontrola.getId(), List.of(), List.of(presa));
+        flushAndClear();
+
+        timeService.createForUser(time(line(hico, true), line(schuler, false), line(kontrola, false)), user());
+
+        assertThatThrownBy(() -> timeService.createForUser(
+                time(line(hico, true), line(schuler, false), line(kontrola, true)), user()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ide uz grupu");
+        assertThatThrownBy(() -> timeService.createForUser(
+                time(line(hico, true), line(schuler, true), line(kontrola, false)), user()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("samo uz: grupu");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

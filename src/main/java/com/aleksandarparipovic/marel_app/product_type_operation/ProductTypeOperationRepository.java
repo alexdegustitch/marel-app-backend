@@ -13,6 +13,15 @@ public interface ProductTypeOperationRepository extends JpaRepository<ProductTyp
     /** The whole template of a type, in order — for the admin screen. */
     List<ProductTypeOperation> findByProductType_IdOrderBySortOrderAscOpNameAsc(Long productTypeId);
 
+    /** Members of a template group — a group is a name here, compared case-insensitively. */
+    @Query("""
+        SELECT o FROM ProductTypeOperation o
+        WHERE o.productType.id = :productTypeId AND LOWER(o.groupName) = LOWER(:groupName)
+        ORDER BY o.sortOrder, o.opName
+        """)
+    List<ProductTypeOperation> findGroupMembers(
+            @Param("productTypeId") Long productTypeId, @Param("groupName") String groupName);
+
     /** The active template of a type, in order — the set a product form offers to copy. */
     List<ProductTypeOperation> findByProductType_IdAndIsActiveTrueOrderBySortOrderAscOpNameAsc(Long productTypeId);
 

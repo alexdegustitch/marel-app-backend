@@ -99,11 +99,21 @@ public interface OrderProgressQueryRepository
      * V89 — okidači svake USLOVNE operacije među viđenim operacijama. Uslovnoj
      * je zahtev dinamičan: srazmeran količini koja stvarno prođe kroz okidače
      * (predlog 2026-12-07, odeljak 5.4), pa kalkulator mora da zna parove.
+     *
+     * <p>V100 — okidač-grupa daje po par za svakog člana: komadi kroz bilo koju
+     * mašinu vuku uslovnu. I arhivirani članovi se broje, jer su njihovi komadi
+     * već urađeni. UNION (ne ALL): isti par se ne sme sabrati dvaput.
      */
     @Query(value = """
         SELECT d.operation_id          AS triggerOperationId,
                d.required_operation_id AS conditionalOperationId
         FROM operation_dependencies d
+        WHERE d.required_operation_id IN (:operationIds)
+          AND d.operation_id IS NOT NULL
+        UNION
+        SELECT m.id, d.required_operation_id
+        FROM operation_dependencies d
+        JOIN operations m ON m.operation_group_id = d.operation_group_id
         WHERE d.required_operation_id IN (:operationIds)
         """, nativeQuery = true)
     List<DependencyPairProjection> findDependencyPairs(@Param("operationIds") Collection<Long> operationIds);

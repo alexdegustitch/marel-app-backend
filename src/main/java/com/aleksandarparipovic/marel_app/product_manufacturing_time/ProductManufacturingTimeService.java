@@ -400,22 +400,23 @@ public class ProductManufacturingTimeService {
         }
 
         for (var dependency : dependencies) {
-            Long triggerId = dependency.getOperation().getId();
             var conditional = dependency.getRequiredOperation();
             Long conditionalId = conditional.getId();
-            Boolean triggerIncluded = includedById.get(triggerId);
+            // V100: okidač-grupa je u zbiru čim je u zbiru bilo koja njena mašina.
+            boolean triggerIncluded = dependency.triggerOperations().stream()
+                    .anyMatch(t -> Boolean.TRUE.equals(includedById.get(t.getId())));
             Boolean conditionalIncluded = conditional.getOperationGroup() != null
                     && includedById.containsKey(conditionalId)
                     ? groupIncluded.get(conditional.getOperationGroup().getId())
                     : includedById.get(conditionalId);
             // Uključen okidač → prisutna uslovna (ili bar jedan član uslovne grupe) ne sme biti isključena.
-            if (Boolean.TRUE.equals(triggerIncluded) && Boolean.FALSE.equals(conditionalIncluded)) {
+            if (triggerIncluded && Boolean.FALSE.equals(conditionalIncluded)) {
                 String what = conditional.getOperationGroup() != null
                         ? "Grupa „" + conditional.getOperationGroup().getName() + "“"
                         : "Operacija „" + conditional.getOpName() + "“";
                 throw new IllegalArgumentException(
-                        what + " ide uz „" + dependency.getOperation().getOpName()
-                                + "“ i ne može biti isključena dok je ona u zbiru"
+                        what + " ide uz " + triggerText(dependency)
+                                + " i ne može biti isključena dok je ona u zbiru"
                                 + (conditional.getOperationGroup() != null ? " — uključite jednu mašinu grupe." : "."));
             }
         }
@@ -428,18 +429,26 @@ public class ProductManufacturingTimeService {
                 return;
             }
             boolean anyTriggerPresent = rows.stream()
-                    .anyMatch(d -> includedById.containsKey(d.getOperation().getId()));
+                    .flatMap(d -> d.triggerOperations().stream())
+                    .anyMatch(t -> includedById.containsKey(t.getId()));
             boolean anyTriggerIncluded = rows.stream()
-                    .anyMatch(d -> Boolean.TRUE.equals(includedById.get(d.getOperation().getId())));
+                    .flatMap(d -> d.triggerOperations().stream())
+                    .anyMatch(t -> Boolean.TRUE.equals(includedById.get(t.getId())));
             if (anyTriggerPresent && !anyTriggerIncluded) {
                 throw new IllegalArgumentException(
                         "Operacija „" + rows.get(0).getRequiredOperation().getOpName()
                                 + "“ je uslovna i u zbir ulazi samo uz: "
-                                + rows.stream().map(d -> "„" + d.getOperation().getOpName() + "“")
+                                + rows.stream().map(ProductManufacturingTimeService::triggerText)
                                         .collect(Collectors.joining(", "))
                                 + ". Uključite okidač ili je isključite.");
             }
         });
+    }
+
+    private static String triggerText(com.aleksandarparipovic.marel_app.operation.OperationDependency dependency) {
+        return dependency.getOperationGroup() != null
+                ? "grupu „" + dependency.getOperationGroup().getName() + "“"
+                : "„" + dependency.getOperation().getOpName() + "“";
     }
 
     private ProductManufacturingTimeDto toDto(ProductManufacturingTime entity) {

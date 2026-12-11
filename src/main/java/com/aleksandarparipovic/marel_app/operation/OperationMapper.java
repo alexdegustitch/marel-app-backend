@@ -56,10 +56,7 @@ public class OperationMapper {
         dto.setGroupDefault(o.isGroupDefault());
         // V89 — the configurator's auto-sync reads the triggers off every row.
         dto.setConditional(o.isConditional());
-        dto.setDependsOn(o.getDependsOn().stream()
-                .map(d -> new com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto(
-                        d.getOperation().getId(), effectiveOpName(d.getOperation())))
-                .toList());
+        dto.setDependsOn(dependsOnRefs(o));
         java.util.List<OperationBindingDto> bindings = bindingDtos(o);
         dto.setBindings(bindings);
         // The singular fields stay filled (first row) for clients from before
@@ -72,6 +69,19 @@ public class OperationMapper {
             dto.setBindingOptionValue(first.optionValue());
         }
         return dto;
+    }
+
+    /** Okidači uslovne operacije; uslov uz grupu je po red za svaku njenu živu mašinu (V100). */
+    public java.util.List<com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto> dependsOnRefs(
+            Operation o) {
+        return o.getDependsOn().stream()
+                .flatMap(d -> d.liveTriggerOperations().stream()
+                        .sorted(java.util.Comparator.comparing(Operation::getId))
+                        .map(t -> new com.aleksandarparipovic.marel_app.operation.dto.OperationDependencyRefDto(
+                                t.getId(), effectiveOpName(t),
+                                d.getOperationGroup() == null ? null : d.getOperationGroup().getId(),
+                                d.getOperationGroup() == null ? null : d.getOperationGroup().getName())))
+                .toList();
     }
 
     public OperationBasicInfoDto toBasicDto(Operation o){

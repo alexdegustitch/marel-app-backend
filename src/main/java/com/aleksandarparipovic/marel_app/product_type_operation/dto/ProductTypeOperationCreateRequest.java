@@ -44,4 +44,10 @@ public class ProductTypeOperationCreateRequest {
 
     /** V90 — okidači (id-jevi template operacija istog tipa); prazno = obična operacija. */
     private java.util.List<Long> triggerIds;
+
+    /**
+     * V100 — okidači koji su cele grupe, po nazivu. Šalje se uz {@code triggerIds}:
+     * ta dva polja zajedno su ceo uslov, pa izostavljeno uz poslato drugo = nijedna.
+     */
+    private java.util.List<String> triggerGroupNames;
 }

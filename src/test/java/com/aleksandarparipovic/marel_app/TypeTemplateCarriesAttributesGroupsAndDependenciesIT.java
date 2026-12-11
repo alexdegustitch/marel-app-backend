@@ -23,6 +23,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * V90 — the type's template carries what the copy flow materializes on a
@@ -226,38 +227,100 @@ class TypeTemplateCarriesAttributesGroupsAndDependenciesIT extends AbstractInteg
     }
 
     @Test
-    @DisplayName("a group and a dependency exclude each other, in both directions")
-    void groupAndDependencyExcludeEachOther() {
+    @DisplayName("V100: a template group may be conditional — its members share the triggers, as on a product")
+    void conditionalGroupSharesItsTriggers() {
         fixtures();
         ProductTypeOperationDto okidac = service.create(type.getId(), named("Štancovanje obično"));
+        ProductTypeOperationDto drugi = service.create(type.getId(), named("Savijanje"));
+        ProductTypeOperationDto secenje = service.create(type.getId(), inGroup("Sečenje lima", "Sečenje"));
+        ProductTypeOperationDto panco = service.create(type.getId(), inGroup("Sečenje PANCO", "Sečenje"));
 
-        // A grouped operation cannot become conditional …
-        ProductTypeOperationCreateRequest uGrupi = named("U grupi");
-        uGrupi.setGroupName("Presa");
-        ProductTypeOperationDto clan = service.create(type.getId(), uGrupi);
-        ProductTypeOperationUpdateRequest postaniUslovna = new ProductTypeOperationUpdateRequest();
-        postaniUslovna.setTriggerIds(List.of(okidac.getId()));
-        assertThatThrownBy(() -> service.update(clan.getId(), postaniUslovna))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("grupe");
+        // Set on one member, carried by all.
+        service.update(secenje.getId(), triggers(List.of(okidac.getId()), null));
+        assertThat(dtoOf(panco.getId()).getConditional()).isTrue();
+        assertThat(triggerIdsOf(panco.getId())).containsExactly(okidac.getId());
 
-        // … and a conditional operation cannot join a group.
-        ProductTypeOperationCreateRequest uslovnaReq = named("Sečenje lima");
-        uslovnaReq.setTriggerIds(List.of(okidac.getId()));
-        ProductTypeOperationDto uslovna = service.create(type.getId(), uslovnaReq);
-        ProductTypeOperationUpdateRequest udjiUGrupu = new ProductTypeOperationUpdateRequest();
-        udjiUGrupu.setGroupName("Presa");
-        assertThatThrownBy(() -> service.update(uslovna.getId(), udjiUGrupu))
+        // A plain joiner inherits; a different condition is refused.
+        ProductTypeOperationDto laser = service.create(type.getId(), inGroup("Laser", "sečenje"));
+        assertThat(laser.getConditional()).isTrue();
+        ProductTypeOperationCreateRequest drugacija = inGroup("Ručno", "Sečenje");
+        drugacija.setTriggerIds(List.of(drugi.getId()));
+        assertThatThrownBy(() -> service.create(type.getId(), drugacija))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("Uslovna");
+                .hasMessageContaining("iste uslove");
 
-        // The two-step move works: triggers off and group on in ONE patch.
-        ProductTypeOperationUpdateRequest seoba = new ProductTypeOperationUpdateRequest();
-        seoba.setTriggerIds(List.of());
-        seoba.setGroupName("Presa");
-        ProductTypeOperationDto preseljena = service.update(uslovna.getId(), seoba);
-        assertThat(preseljena.getConditional()).isFalse();
-        assertThat(preseljena.getGroupName()).isEqualTo("Presa");
+        // A member is not the group's own trigger.
+        assertThatThrownBy(() -> service.update(secenje.getId(), triggers(List.of(panco.getId()), null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("istoj grupi");
+
+        // Leaving with the condition cleared frees only the one that leaves.
+        ProductTypeOperationUpdateRequest izlazi = triggers(List.of(), null);
+        izlazi.setGroupName("");
+        assertThat(service.update(laser.getId(), izlazi).getConditional()).isFalse();
+        assertThat(dtoOf(secenje.getId()).getConditional()).isTrue();
+    }
+
+    @Test
+    @DisplayName("V100: a template operation may wait on a whole group, by its name")
+    void conditionOnATemplateGroup() {
+        fixtures();
+        ProductTypeOperationDto hico = service.create(type.getId(), inGroup("HICO", "Štancovanje"));
+        ProductTypeOperationDto schuler = service.create(type.getId(), inGroup("Schuler", "Štancovanje"));
+        ProductTypeOperationCreateRequest req = named("Kontrola");
+        req.setTriggerIds(List.of(hico.getId())); // redundant beside the group
+        req.setTriggerGroupNames(List.of("štancovanje"));
+        ProductTypeOperationDto kontrola = service.create(type.getId(), req);
+
+        assertThat(kontrola.getDependsOn())
+                .extracting(ProductTypeOperationDto.DependencyRef::templateOperationId,
+                        ProductTypeOperationDto.DependencyRef::groupName)
+                .containsExactlyInAnyOrder(
+                        tuple(hico.getId(), "Štancovanje"), tuple(schuler.getId(), "Štancovanje"));
+        // Re-sending the same condition is idempotent.
+        service.update(kontrola.getId(), triggers(List.of(), List.of("Štancovanje")));
+
+        // No chains: neither a member nor the group can be conditional.
+        ProductTypeOperationDto treca = service.create(type.getId(), named("Treća"));
+        assertThatThrownBy(() -> service.update(hico.getId(), triggers(List.of(treca.getId()), null)))
+                .hasMessageContaining("lanci");
+        assertThatThrownBy(() -> service.update(kontrola.getId(), moveTo("Štancovanje")))
+                .hasMessageContaining("lanci");
+
+        // The group is a NAME: its last member does not walk away from the condition …
+        service.update(schuler.getId(), moveTo(""));
+        assertThatThrownBy(() -> service.update(hico.getId(), moveTo("Druga")))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Kontrola");
+
+        // … but deleting is always allowed, and the conditional becomes ordinary.
+        service.delete(hico.getId());
+        assertThat(dtoOf(kontrola.getId()).getConditional()).isFalse();
+        assertThat(dtoOf(kontrola.getId()).getDependsOn()).isEmpty();
+    }
+
+    private ProductTypeOperationCreateRequest inGroup(String opName, String groupName) {
+        ProductTypeOperationCreateRequest request = named(opName);
+        request.setGroupName(groupName);
+        return request;
+    }
+
+    private static ProductTypeOperationUpdateRequest triggers(List<Long> ids, List<String> groupNames) {
+        ProductTypeOperationUpdateRequest request = new ProductTypeOperationUpdateRequest();
+        request.setTriggerIds(ids);
+        request.setTriggerGroupNames(groupNames);
+        return request;
+    }
+
+    private static ProductTypeOperationUpdateRequest moveTo(String groupName) {
+        ProductTypeOperationUpdateRequest request = new ProductTypeOperationUpdateRequest();
+        request.setGroupName(groupName);
+        return request;
+    }
+
+    private List<Long> triggerIdsOf(Long id) {
+        return dtoOf(id).getDependsOn().stream()
+                .map(ProductTypeOperationDto.DependencyRef::templateOperationId).toList();
     }
 
     @Test

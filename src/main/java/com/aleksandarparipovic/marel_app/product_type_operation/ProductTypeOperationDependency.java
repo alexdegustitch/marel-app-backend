@@ -27,10 +27,17 @@ public class ProductTypeOperationDependency {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** Okidač — template operacija zbog koje uslovna postoji. */
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "operation_id", nullable = false)
+    /** Okidač — template operacija zbog koje uslovna postoji. Null kad je okidač grupa. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "operation_id")
     private ProductTypeOperation operation;
+
+    /**
+     * Okidač je CELA grupa šablona (V100) — u šablonu je grupa naziv, pa se
+     * čuva naziv. Tačno jedno od ova dva polja je popunjeno.
+     */
+    @Column(name = "trigger_group_name")
+    private String triggerGroupName;
 
     /** Uslovna — template operacija koja ide samo uz okidač. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -43,6 +50,15 @@ public class ProductTypeOperationDependency {
 
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
+
+    /** Identitet okidača: „g:štancovanje" za grupu, „o12" za operaciju. */
+    public String triggerKey() {
+        return triggerGroupName != null ? groupKey(triggerGroupName) : "o" + operation.getId();
+    }
+
+    static String groupKey(String groupName) {
+        return "g:" + groupName.trim().toLowerCase(java.util.Locale.ROOT);
+    }
 
     @PrePersist
     void onCreate() {

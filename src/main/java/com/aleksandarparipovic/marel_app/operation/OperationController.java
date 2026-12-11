@@ -139,7 +139,7 @@ public class OperationController {
             @PathVariable Long id,
             @RequestBody com.aleksandarparipovic.marel_app.operation.dto.OperationDependenciesRequest request
     ){
-        operationService.setDependencies(id, request.resolvedTriggerIds());
+        operationService.setDependencies(id, request.resolvedTriggerIds(), request.resolvedTriggerGroupIds());
         return ResponseEntity.noContent().build();
     }
 

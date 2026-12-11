@@ -322,5 +322,12 @@ class ScopeRequestVariantFilterIT extends AbstractIntegrationTest {
                 readBack.stream().map(row -> decided(row.operationId(), row.needed()))
                         .toArray(ProductionOrderScopeResultRequest.Operation[]::new)));
         assertThat(submitted.items().get(0).operations()).allMatch(ProductionOrderScopeOperationResponse::needed);
+
+        // V100 — the condition on the WHOLE group points at the same one row.
+        operationService.setDependencies(secenje.getId(), List.of(), List.of(groupId));
+        assertThat(service.getDetail(requestId, processor.getId()).items().get(0).operations())
+                .filteredOn(row -> row.operationId().equals(secenje.getId()))
+                .singleElement()
+                .satisfies(row -> assertThat(row.triggerOperationIds()).containsExactly(obicna.getId()));
     }
 }

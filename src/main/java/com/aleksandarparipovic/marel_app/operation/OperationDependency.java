@@ -32,10 +32,19 @@ public class OperationDependency {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** Okidač — operacija zbog koje uslovna postoji (Štancovanje obično). */
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "operation_id", nullable = false)
+    /** Okidač — operacija zbog koje uslovna postoji (Štancovanje obično). Null kad je okidač grupa. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "operation_id")
     private Operation operation;
+
+    /**
+     * Okidač je CELA grupa (V100) — „uz Štancovanje, na bilo kojoj mašini".
+     * Prati članstvo: važe članovi koje grupa ima sada. Tačno jedno od ova dva
+     * polja je popunjeno (chk_od_one_trigger).
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "operation_group_id")
+    private OperationGroup operationGroup;
 
     /** Uslovna — operacija koja se radi samo uz okidač (Sečenje lima). */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -48,6 +57,35 @@ public class OperationDependency {
 
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
+
+    /**
+     * Operacije koje ovaj okidač predstavlja: ona sama, ili svi članovi grupe.
+     * JEDINO mesto koje razlikuje mašinu od grupe — čitaoci rade nad skupom.
+     */
+    public java.util.List<Operation> triggerOperations() {
+        return operationGroup != null
+                ? java.util.List.copyOf(operationGroup.getMembers())
+                : java.util.List.of(operation);
+    }
+
+    /**
+     * Isto, ali bez arhiviranih mašina grupe — za prikaz. Ostane li grupa bez
+     * ijedne žive, prikazuju se sve, kao i arhivirana operacija-okidač: uslov
+     * postoji i ne sme da nestane sa ekrana.
+     */
+    public java.util.List<Operation> liveTriggerOperations() {
+        java.util.List<Operation> all = triggerOperations();
+        if (operationGroup == null) {
+            return all;
+        }
+        java.util.List<Operation> live = all.stream().filter(o -> !o.isArchived()).toList();
+        return live.isEmpty() ? all : live;
+    }
+
+    /** Identitet okidača: „g7" za grupu, „o12" za operaciju. */
+    public String triggerKey() {
+        return operationGroup != null ? "g" + operationGroup.getId() : "o" + operation.getId();
+    }
 
     @PrePersist
     void onCreate() {

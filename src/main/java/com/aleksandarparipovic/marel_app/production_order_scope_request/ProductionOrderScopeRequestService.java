@@ -5,7 +5,6 @@ import com.aleksandarparipovic.marel_app.config.security.AppPermission;
 import com.aleksandarparipovic.marel_app.config.security.PermissionService;
 import com.aleksandarparipovic.marel_app.display_name.DisplayNameService;
 import com.aleksandarparipovic.marel_app.operation.Operation;
-import com.aleksandarparipovic.marel_app.operation.OperationDependency;
 import com.aleksandarparipovic.marel_app.operation.OperationGroup;
 import com.aleksandarparipovic.marel_app.operation.OperationVariantOption;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
@@ -562,7 +561,7 @@ public class ProductionOrderScopeRequestService {
                 continue;
             }
             List<Operation> triggers = operation.getDependsOn().stream()
-                    .map(OperationDependency::getOperation)
+                    .flatMap(dependency -> dependency.triggerOperations().stream())
                     .toList();
             boolean withATrigger = triggers.stream().anyMatch(t -> neededKeys.contains(rowKey(t)));
             if (!withATrigger) {
@@ -815,7 +814,8 @@ public class ProductionOrderScopeRequestService {
             boolean needed = seed.needed();
             if (operation.isConditional()) {
                 triggers = operation.getDependsOn().stream()
-                        .map(dependency -> rowIdByKey.get(rowKey(dependency.getOperation())))
+                        .flatMap(dependency -> dependency.triggerOperations().stream())
+                        .map(trigger -> rowIdByKey.get(rowKey(trigger)))
                         .filter(Objects::nonNull)
                         .distinct()
                         .toList();

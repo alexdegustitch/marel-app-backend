@@ -28,6 +28,9 @@ import com.aleksandarparipovic.marel_app.user.UserAccountStatus;
 import com.aleksandarparipovic.marel_app.user.UserRepository;
 import com.aleksandarparipovic.marel_app.work_log.WorkLog;
 import com.aleksandarparipovic.marel_app.work_shift.WorkShift;
+import com.aleksandarparipovic.marel_app.operation.OperationGroupService;
+import com.aleksandarparipovic.marel_app.operation.OperationService;
+import com.aleksandarparipovic.marel_app.operation.dto.OperationGroupDtos.OperationGroupCreateRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -85,6 +88,9 @@ class OrderProgressIT extends AbstractIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private OperationGroupService groupService;
+    @Autowired private OperationService operationService;
+    @Autowired private jakarta.persistence.EntityManager entityManager;
 
     @AfterEach
     void clearAuthentication() {
@@ -232,6 +238,32 @@ class OrderProgressIT extends AbstractIntegrationTest {
         assertThat(summaries.get(started.getId()).percent()).isEqualByComparingTo("30.0");
         assertThat(summaries.get(untouched.getId()).scopeDefined()).isFalse();
         assertThat(summaries.get(untouched.getId()).percent()).isNull();
+    }
+
+    @Test
+    @DisplayName("V100: pieces through ANY machine of the trigger group call for the conditional operation")
+    void conditionalFollowsTheWholeGroup() {
+        Product product = aProduct("HICO", "Schuler", "Kontrola");
+        Operation hico = operationOf(product, "HICO");
+        Operation schuler = operationOf(product, "Schuler");
+        OperationGroupCreateRequest create = new OperationGroupCreateRequest();
+        create.setProductId(product.getId());
+        create.setName("Štancovanje");
+        Long group = groupService.create(create).getId();
+        groupService.addMember(group, hico.getId());
+        groupService.addMember(group, schuler.getId());
+        operationService.setDependencies(
+                operationOf(product, "Kontrola").getId(), List.of(), List.of(group));
+        entityManager.flush();
+        entityManager.clear();
+
+        ProductionOrder order = anOrder(product, 10);
+        agreeScope(order, Map.of("HICO", 1, "Kontrola", 1));
+        recordWork(order, hico, 3);
+        recordWork(order, schuler, 4);
+
+        // 10 štancovanja + 7 kontrola: what went through either machine, once.
+        assertThat(progressService.forOrder(order.getId()).requiredPieces()).isEqualTo(17);
     }
 
     // ── The operation detail page ───────────────────────────────────────────

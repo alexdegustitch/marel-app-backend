@@ -56,6 +56,11 @@ public class OperationGroup {
     @Column(name = "archived_at")
     private OffsetDateTime archivedAt;
 
+    /** Read side only — membership is written on {@link Operation#getOperationGroup()}. */
+    @OneToMany(mappedBy = "operationGroup")
+    @Builder.Default
+    private java.util.List<Operation> members = new java.util.ArrayList<>();
+
     public boolean isArchived() {
         return archivedAt != null;
     }

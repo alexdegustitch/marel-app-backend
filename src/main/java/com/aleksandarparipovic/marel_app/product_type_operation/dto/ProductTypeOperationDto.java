@@ -47,5 +47,9 @@ public class ProductTypeOperationDto {
 
     public record BindingAttributeRef(Long attributeId, String attributeName) {}
 
-    public record DependencyRef(Long templateOperationId, String opName) {}
+    /**
+     * Okidač. Uslov uz celu grupu (V100) stiže kao po jedan red za svaku njenu
+     * mašinu, sa istim {@code groupName}; null = uslov uz baš tu operaciju.
+     */
+    public record DependencyRef(Long templateOperationId, String opName, String groupName) {}
 }
