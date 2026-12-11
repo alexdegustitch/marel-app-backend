@@ -19,6 +19,9 @@ import org.springframework.web.multipart.MultipartFile;
  * take the bytes off the backend; the FileStorage seam is where that goes.)
  *
  * <p>No matcher of its own in {@code SecurityConfig} — {@code anyRequest().authenticated()}.
+ * Uploading stays open to everybody signed in: the profile photo is uploaded
+ * here too. Deleting is narrower, and the service says how
+ * ({@link FileService#deleteOwnUpload}).
  */
 @RestController
 @RequestMapping("/api/files")
@@ -62,7 +65,7 @@ public class FileController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        fileService.delete(id);
+        fileService.deleteOwnUpload(id);
         return ResponseEntity.noContent().build();
     }
 }

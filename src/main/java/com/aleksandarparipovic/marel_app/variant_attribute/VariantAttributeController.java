@@ -4,6 +4,7 @@ import com.aleksandarparipovic.marel_app.variant_attribute.dto.VariantAttributeD
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -12,8 +13,9 @@ import java.util.List;
  * The variant-attribute šifarnik. Listing and creation hang off the type;
  * a single attribute or option is addressed by its own id.
  *
- * <p>No matcher of its own in {@code SecurityConfig} — {@code anyRequest().authenticated()},
- * exactly like the descriptive product-type attributes beside it.
+ * <p>Reading is open to anybody signed in ({@code anyRequest().authenticated()}
+ * in {@code SecurityConfig}); every write names APP_SETTING_MANAGE here, exactly
+ * like the descriptive product-type attributes beside it.
  */
 @RestController
 @RequiredArgsConstructor
@@ -29,6 +31,7 @@ public class VariantAttributeController {
     }
 
     @PostMapping("/api/product-types/{typeId}/variant-attributes")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<VariantAttributeDto> create(
             @PathVariable Long typeId,
             @Valid @RequestBody VariantAttributeCreateRequest request
@@ -37,6 +40,7 @@ public class VariantAttributeController {
     }
 
     @PatchMapping("/api/variant-attributes/{id}")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<VariantAttributeDto> update(
             @PathVariable Long id,
             @Valid @RequestBody VariantAttributeUpdateRequest request
@@ -46,6 +50,7 @@ public class VariantAttributeController {
 
     /** Archive, not delete — variants and bindings that reference it stay valid. */
     @DeleteMapping("/api/variant-attributes/{id}")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> archive(@PathVariable Long id) {
         service.archive(id);
         return ResponseEntity.noContent().build();
@@ -62,12 +67,14 @@ public class VariantAttributeController {
      * used. A separate path because plain DELETE has always meant "archive".
      */
     @DeleteMapping("/api/variant-attributes/{id}/permanent")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/api/variant-attributes/{id}/restore")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> restore(@PathVariable Long id) {
         service.restore(id);
         return ResponseEntity.noContent().build();
@@ -81,6 +88,7 @@ public class VariantAttributeController {
     }
 
     @PostMapping("/api/variant-attributes/{id}/options")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<VariantAttributeOptionDto> createOption(
             @PathVariable Long id,
             @Valid @RequestBody VariantAttributeOptionCreateRequest request
@@ -89,6 +97,7 @@ public class VariantAttributeController {
     }
 
     @PatchMapping("/api/variant-attribute-options/{id}")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<VariantAttributeOptionDto> updateOption(
             @PathVariable Long id,
             @Valid @RequestBody VariantAttributeOptionUpdateRequest request
@@ -97,6 +106,7 @@ public class VariantAttributeController {
     }
 
     @DeleteMapping("/api/variant-attribute-options/{id}")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> archiveOption(@PathVariable Long id) {
         service.archiveOption(id);
         return ResponseEntity.noContent().build();
@@ -109,12 +119,14 @@ public class VariantAttributeController {
 
     /** Delete, not archive — only a value no operation and no variant ever used. */
     @DeleteMapping("/api/variant-attribute-options/{id}/permanent")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> deleteOption(@PathVariable Long id) {
         service.deleteOption(id);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/api/variant-attribute-options/{id}/restore")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> restoreOption(@PathVariable Long id) {
         service.restoreOption(id);
         return ResponseEntity.noContent().build();

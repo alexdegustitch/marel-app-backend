@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,9 +19,9 @@ import java.util.List;
 /**
  * The top level of the catalogue: families of products.
  *
- * <p>No matcher of its own in {@code SecurityConfig}; it falls to
- * {@code anyRequest().authenticated()}, so anybody signed in may read and
- * maintain it — the same footing as the customer and product lists.
+ * <p>Reading is open to anybody signed in ({@code anyRequest().authenticated()}
+ * in {@code SecurityConfig}); every write names APP_SETTING_MANAGE here, the
+ * capability that owns the šifarnici.
  */
 @RestController
 @RequestMapping("/api/product-families")
@@ -30,6 +31,7 @@ public class ProductFamilyController {
     private final ProductFamilyService service;
 
     @PostMapping
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<ProductFamilyDto> create(@Valid @RequestBody ProductFamilyCreateRequest request) {
         return ResponseEntity.ok(service.create(request));
     }
@@ -59,6 +61,7 @@ public class ProductFamilyController {
     }
 
     @PatchMapping("/{id}")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<ProductFamilyDto> update(
             @PathVariable Long id,
             @Valid @RequestBody ProductFamilyUpdateRequest request
@@ -71,6 +74,7 @@ public class ProductFamilyController {
      * under this family keep pointing at it, and restore undoes it.
      */
     @PostMapping("/{id}/archive")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> archive(
             @PathVariable Long id,
             @Valid @RequestBody ArchiveConfirmationRequest request,
@@ -81,6 +85,7 @@ public class ProductFamilyController {
     }
 
     @PutMapping("/{id}/restore")
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     public ResponseEntity<Void> restore(@PathVariable Long id) {
         service.restore(id);
         return ResponseEntity.noContent().build();

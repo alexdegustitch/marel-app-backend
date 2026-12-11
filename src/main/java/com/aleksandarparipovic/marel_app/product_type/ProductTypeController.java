@@ -21,8 +21,9 @@ import java.util.List;
 /**
  * The middle level of the catalogue: types of product within a family.
  *
- * <p>No matcher of its own in {@code SecurityConfig}; it falls to
- * {@code anyRequest().authenticated()}, the same footing as families and products.
+ * <p>Reading is open to anybody signed in ({@code anyRequest().authenticated()}
+ * in {@code SecurityConfig}); every write names APP_SETTING_MANAGE here, the
+ * capability that owns the šifarnici.
  */
 @RestController
 @RequestMapping("/api/product-types")
@@ -32,6 +33,7 @@ public class ProductTypeController {
     private final ProductTypeService service;
     private final ProductTypeDeletionService deletionService;
 
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     @PostMapping
     public ResponseEntity<ProductTypeDto> create(@Valid @RequestBody ProductTypeCreateRequest request) {
         return ResponseEntity.ok(service.create(request));
@@ -70,6 +72,7 @@ public class ProductTypeController {
         return ResponseEntity.ok(service.get(id));
     }
 
+    @PreAuthorize("@perm.has('APP_SETTING_MANAGE')")
     @PatchMapping("/{id}")
     public ResponseEntity<ProductTypeDto> update(
             @PathVariable Long id,

@@ -1,10 +1,14 @@
 package com.aleksandarparipovic.marel_app.file;
 
+import com.aleksandarparipovic.marel_app.auth.CurrentUserService;
+import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.file.dto.FileDto;
+import com.aleksandarparipovic.marel_app.image.ImageRepository;
 import com.aleksandarparipovic.marel_app.file.storage.StorageProperties;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import net.coobird.thumbnailator.Thumbnails;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -55,6 +59,8 @@ public class FileService {
     private final FileRepository fileRepository;
     private final FileStorage storage;
     private final StorageProperties properties;
+    private final ImageRepository imageRepository;
+    private final CurrentUserService currentUserService;
 
     /**
      * Validate, downscale and store an uploaded image, recording its metadata.
@@ -94,6 +100,7 @@ public class FileService {
                 .originalFilename(file.getOriginalFilename())
                 .contentType(contentType)
                 .sizeBytes((long) stored.length)
+                .uploadedBy(currentUserService.getCurrentUserId())
                 .build());
 
         return toDto(saved);
@@ -110,6 +117,31 @@ public class FileService {
         FileMetadata meta = load(id);
         InputStream stream = storage.openStream(meta.getStorageKey());
         return new FileContent(meta.getOriginalFilename(), meta.getContentType(), meta.getSizeBytes(), stream);
+    }
+
+    /**
+     * The delete a caller may ask for directly ({@code DELETE /api/files/{id}}):
+     * tidying away an upload of their OWN that nothing uses — a photo picked and
+     * then removed before saving, or a replaced profile photo.
+     *
+     * <p>Refused (403) for a file somebody else uploaded, and for files from
+     * before uploads were signed ({@code uploaded_by} empty): no one can prove
+     * they are theirs, and an orphan costs only a few kilobytes. Refused (409)
+     * for a file still shown in the catalogue — that goes through the image's
+     * own detach, which checks the right to change what it pictures.
+     */
+    @Transactional
+    public void deleteOwnUpload(Long id) {
+        FileMetadata meta = load(id);
+        Long caller = currentUserService.getCurrentUserId();
+        if (caller == null || !caller.equals(meta.getUploadedBy())) {
+            throw new AccessDeniedException("Fajl može da obriše samo onaj ko ga je otpremio.");
+        }
+        if (imageRepository.countByFile_Id(id) > 0) {
+            throw new ConflictException("Ova slika stoji u katalogu; uklonite je sa stranice na kojoj je prikazana.");
+        }
+        storage.delete(meta.getStorageKey());
+        fileRepository.delete(meta);
     }
 
     /** Delete the object and its row together. Image links to it cascade away. */
