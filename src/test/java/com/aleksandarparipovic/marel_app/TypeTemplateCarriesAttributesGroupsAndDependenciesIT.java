@@ -1,5 +1,7 @@
 package com.aleksandarparipovic.marel_app;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.aleksandarparipovic.marel_app.work_code.repository.WorkCodeCategoryRepository;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
 import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
@@ -36,6 +38,7 @@ class TypeTemplateCarriesAttributesGroupsAndDependenciesIT extends AbstractInteg
     @Autowired private ProductTypeRepository typeRepository;
     @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
+    @Autowired private WorkCodeCategoryRepository workCodeCategoryRepository;
 
     private ProductType type;
     private ProductType otherType;
@@ -95,6 +98,35 @@ class TypeTemplateCarriesAttributesGroupsAndDependenciesIT extends AbstractInteg
 
         update.setBindingAttributeIds(List.of());
         assertThat(service.update(created.getId(), update).getBindingAttributes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an emptied norm, units or category is cleared; a field the body leaves out is not touched")
+    void clearedFieldsAreSavedAbsentOnesKept() throws Exception {
+        fixtures();
+        ProductTypeOperationCreateRequest request = named("Brizganje");
+        request.setDefaultMinNorm(250);
+        request.setDefaultMaxNorm(250);
+        request.setDefaultUnitsPerProduct(2);
+        request.setWorkCodeCategoryId(workCodeCategoryRepository.findAll().getFirst().getId());
+        Long id = service.create(type.getId(), request).getId();
+
+        // Through JSON, as the screen sends it — that is where null and absent differ.
+        ObjectMapper json = new ObjectMapper();
+        ProductTypeOperationDto renamed = service.update(id,
+                json.readValue("{\"opName\":\"Brizganje tela\"}", ProductTypeOperationUpdateRequest.class));
+        assertThat(renamed.getDefaultMinNorm()).isEqualTo(250);
+        assertThat(renamed.getDefaultUnitsPerProduct()).isEqualTo(2);
+        assertThat(renamed.getWorkCodeCategoryId()).isNotNull();
+
+        ProductTypeOperationDto cleared = service.update(id, json.readValue("""
+                {"defaultMinNorm":null,"defaultMaxNorm":null,"defaultUnitsPerProduct":null,"workCodeCategoryId":null}
+                """, ProductTypeOperationUpdateRequest.class));
+        assertThat(cleared.getDefaultMinNorm()).isNull();
+        assertThat(cleared.getDefaultMaxNorm()).isNull();
+        assertThat(cleared.getDefaultUnitsPerProduct()).isNull();
+        assertThat(cleared.getWorkCodeCategoryId()).isNull();
+        assertThat(cleared.getOpName()).isEqualTo("Brizganje tela");
     }
 
     @Test

@@ -101,16 +101,17 @@ public class ProductTypeOperationService {
         if (request.getDescription() != null) {
             operation.setDescription(blankToNull(request.getDescription()));
         }
-        if (request.getDefaultMinNorm() != null) {
+        // Sent, not "non-null": an emptied field arrives as an explicit null and is cleared.
+        if (request.isDefaultMinNormSent()) {
             operation.setDefaultMinNorm(request.getDefaultMinNorm());
         }
-        if (request.getDefaultMaxNorm() != null) {
+        if (request.isDefaultMaxNormSent()) {
             operation.setDefaultMaxNorm(request.getDefaultMaxNorm());
         }
-        if (request.getDefaultUnitsPerProduct() != null) {
+        if (request.isDefaultUnitsPerProductSent()) {
             operation.setDefaultUnitsPerProduct(request.getDefaultUnitsPerProduct());
         }
-        if (request.getWorkCodeCategoryId() != null) {
+        if (request.isWorkCodeCategoryIdSent()) {
             operation.setWorkCodeCategory(resolveWorkCodeCategory(request.getWorkCodeCategoryId()));
         }
         if (request.getNormRequired() != null) {
