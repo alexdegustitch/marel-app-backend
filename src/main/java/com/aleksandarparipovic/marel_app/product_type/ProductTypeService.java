@@ -199,6 +199,27 @@ public class ProductTypeService {
                 ArchiveEvent.Action.ARCHIVE, null);
     }
 
+    /** The reason a type's archive event carries when its FAMILY took it down. */
+    public static final String ARCHIVED_WITH_FAMILY = "Arhiviran uz porodicu proizvoda";
+
+    /**
+     * The type half of archiving a family: the type and its live products. No
+     * password and no check of its own — {@code ProductFamilyService} has done
+     * both, in the same transaction.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void archiveWithFamily(Long id) {
+        ProductType type = load(id);
+        if (Boolean.FALSE.equals(type.getIsActive())) {
+            return;
+        }
+        productService.archiveAllOfType(id);
+        type.setIsActive(false);
+        repository.save(type);
+        archiveEventService.record(ArchiveEntityType.PRODUCT_TYPE, id,
+                ArchiveEvent.Action.ARCHIVE, ARCHIVED_WITH_FAMILY);
+    }
+
     /** Back in use, together with the products its archive took down. */
     @Transactional
     public void restore(Long id) {

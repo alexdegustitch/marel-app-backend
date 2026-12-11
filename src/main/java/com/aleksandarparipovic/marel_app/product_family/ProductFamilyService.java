@@ -5,7 +5,12 @@ import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
 import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
+import com.aleksandarparipovic.marel_app.product.ProductService;
+import com.aleksandarparipovic.marel_app.product_family.dto.ProductFamilyArchivePreview;
 import com.aleksandarparipovic.marel_app.product_family.dto.ProductFamilyCreateRequest;
+import com.aleksandarparipovic.marel_app.product_type.ProductType;
+import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
+import com.aleksandarparipovic.marel_app.product_type.ProductTypeService;
 import com.aleksandarparipovic.marel_app.product_family.dto.ProductFamilyDto;
 import com.aleksandarparipovic.marel_app.product_family.dto.ProductFamilyOptionDto;
 import com.aleksandarparipovic.marel_app.product_family.dto.ProductFamilyUpdateRequest;
@@ -19,6 +24,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -27,8 +33,9 @@ import java.util.List;
  * <p><b>Blank is not a value.</b> An empty description is stored as null, not as
  * "".
  *
- * <p><b>Nothing is deleted.</b> A family a type was filed under keeps existing;
- * deactivating stops it being offered for new types and no more.
+ * <p><b>Archiving takes the family's types and their products along</b>, and is
+ * refused while any of those products is on an open order; restoring brings
+ * back exactly what it took. Deleting is {@link ProductFamilyDeletionService}'s.
  */
 @Service
 @RequiredArgsConstructor
@@ -38,6 +45,9 @@ public class ProductFamilyService {
     private final ProductFamilyMapper mapper;
     private final PasswordConfirmationService passwordConfirmation;
     private final ArchiveEventService archiveEventService;
+    private final ProductTypeRepository typeRepository;
+    private final ProductTypeService typeService;
+    private final ProductService productService;
 
     @Transactional
     public ProductFamilyDto create(ProductFamilyCreateRequest request) {
@@ -127,12 +137,33 @@ public class ProductFamilyService {
         if (Boolean.FALSE.equals(family.getIsActive())) {
             return;
         }
+        List<String> blockers = archivePreview(id).blockers();
+        if (!blockers.isEmpty()) {
+            throw new ConflictException("Porodica se ne može arhivirati: " + String.join("; ", blockers));
+        }
+        typeRepository.findByFamily_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(id)
+                .forEach(type -> typeService.archiveWithFamily(type.getId()));
         family.setIsActive(false);
         repository.save(family);
         archiveEventService.record(ArchiveEntityType.PRODUCT_FAMILY, id,
                 ArchiveEvent.Action.ARCHIVE, null);
     }
 
+    /** What archiving would take along and what stands in its way — read before the password. */
+    @Transactional(readOnly = true)
+    public ProductFamilyArchivePreview archivePreview(Long id) {
+        load(id);
+        List<String> blockers = new ArrayList<>();
+        long products = 0;
+        List<ProductType> types = typeRepository.findByFamily_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(id);
+        for (ProductType type : types) {
+            blockers.addAll(productService.typeArchiveBlockers(type.getId()));
+            products += productService.countLiveOfType(type.getId());
+        }
+        return new ProductFamilyArchivePreview(blockers, types.size(), products);
+    }
+
+    /** Back in use, together with the types (and their products) its archive took down. */
     @Transactional
     public void restore(Long id) {
         ProductFamily family = load(id);
@@ -141,6 +172,13 @@ public class ProductFamilyService {
         }
         family.setIsActive(true);
         repository.save(family);
+        List<Long> archivedTypes = typeRepository.findByFamily_IdOrderBySortOrderAscNameAsc(id).stream()
+                .filter(type -> Boolean.FALSE.equals(type.getIsActive()))
+                .map(ProductType::getId)
+                .toList();
+        archiveEventService.lastArchivedFor(ArchiveEntityType.PRODUCT_TYPE, archivedTypes,
+                        ProductTypeService.ARCHIVED_WITH_FAMILY)
+                .forEach(typeService::restore);
         archiveEventService.record(ArchiveEntityType.PRODUCT_FAMILY, id,
                 ArchiveEvent.Action.RESTORE, null);
     }

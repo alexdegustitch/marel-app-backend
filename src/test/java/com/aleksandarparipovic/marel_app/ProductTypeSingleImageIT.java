@@ -66,6 +66,19 @@ class ProductTypeSingleImageIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("a family keeps one photo the same way")
+    void familyToo() {
+        ProductFamily family = ProductFamily.builder().name("IT-Fam-" + System.nanoTime()).build();
+        em.persist(family);
+        em.flush();
+        imageService.attach(ImageOwnerType.PRODUCT_FAMILY, family.getId(), request(file()));
+        FileMetadata second = file();
+        imageService.attach(ImageOwnerType.PRODUCT_FAMILY, family.getId(), request(second));
+        assertThat(imageService.list(ImageOwnerType.PRODUCT_FAMILY, family.getId()))
+                .singleElement().satisfies(image -> assertThat(image.getFileId()).isEqualTo(second.getId()));
+    }
+
+    @Test
     @DisplayName("a type left with several photos from before ends up with the new one alone")
     void severalFromBefore() {
         ProductType type = type();

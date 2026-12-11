@@ -16,6 +16,9 @@ public interface ProductTypeRepository
 
     List<ProductType> findByFamily_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(Long familyId);
 
+    /** Every type of a family, archived included. */
+    List<ProductType> findByFamily_IdOrderBySortOrderAscNameAsc(Long familyId);
+
     /*
      * "Does anybody ELSE in THIS family already carry this code" — the uniqueness
      * is per family (uq_product_types_code_ci is on (family_id, lower(code))), so
