@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.product_type;
 
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
+import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
@@ -38,6 +41,7 @@ public class ProductTypeService {
     private final ProductFamilyRepository familyRepository;
     private final ProductTypeMapper mapper;
     private final PasswordConfirmationService passwordConfirmation;
+    private final ArchiveEventService archiveEventService;
 
     @Transactional
     public ProductTypeDto create(ProductTypeCreateRequest request) {
@@ -166,15 +170,25 @@ public class ProductTypeService {
     public void deactivate(Long id, String password, org.springframework.security.core.Authentication authentication) {
         passwordConfirmation.confirm(authentication, password);
         ProductType type = load(id);
+        if (Boolean.FALSE.equals(type.getIsActive())) {
+            return;
+        }
         type.setIsActive(false);
         repository.save(type);
+        archiveEventService.record(ArchiveEntityType.PRODUCT_TYPE, id,
+                ArchiveEvent.Action.ARCHIVE, null);
     }
 
     @Transactional
     public void restore(Long id) {
         ProductType type = load(id);
+        if (Boolean.TRUE.equals(type.getIsActive())) {
+            return;
+        }
         type.setIsActive(true);
         repository.save(type);
+        archiveEventService.record(ArchiveEntityType.PRODUCT_TYPE, id,
+                ArchiveEvent.Action.RESTORE, null);
     }
 
     private ProductType load(Long id) {
