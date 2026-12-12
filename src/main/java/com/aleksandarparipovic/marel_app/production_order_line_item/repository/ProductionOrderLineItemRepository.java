@@ -33,6 +33,7 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
     @Query("""
             select li from ProductionOrderLineItem li
             join fetch li.product
+            left join fetch li.productVariant
             where li.productionOrder.id in :productionOrderIds
               and li.isActive = true
               and li.archivedAt is null

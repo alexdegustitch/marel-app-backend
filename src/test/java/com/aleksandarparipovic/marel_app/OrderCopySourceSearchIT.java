@@ -10,6 +10,8 @@ import com.aleksandarparipovic.marel_app.production_order.dto.OrderCopySourceLin
 import com.aleksandarparipovic.marel_app.production_order.dto.OrderCopySourceRow;
 import com.aleksandarparipovic.marel_app.production_order.dto.ProductionOrderCreateRequest;
 import com.aleksandarparipovic.marel_app.production_order.dto.ProductionOrderDetailDto;
+import com.aleksandarparipovic.marel_app.product_variant.ProductVariant;
+import com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,7 @@ class OrderCopySourceSearchIT extends AbstractIntegrationTest {
     @Autowired private CustomerService customerService;
     @Autowired private ProductionOrderService productionOrderService;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
 
     /** A token only this test's orders carry, so a search can be scoped to them. */
     private final String tag = "kopija" + COUNTER.incrementAndGet();
@@ -234,7 +237,35 @@ class OrderCopySourceSearchIT extends AbstractIntegrationTest {
             assertThat(quantity.deliveryDeadline()).isEqualTo(LocalDate.of(2026, 9, 1));
         });
 
+        // A line ordered without a variant says so with nulls, not an empty label.
+        assertThat(line.productVariantId()).isNull();
+        assertThat(line.productVariantLabel()).isNull();
+        assertThat(line.productVariantAttributes()).isNull();
+
         assertThat(order.code()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("a line ordered in a variant names that variant, so same-product lines can be told apart")
+    void lineNamesItsVariant() {
+        Product product = aProduct("Varijantni " + tag, null);
+        ProductVariant variant = variantRepository.save(ProductVariant.builder()
+                .product(product)
+                .label("Prohrom")
+                .signature("test-" + tag + "-" + System.nanoTime())
+                .build());
+        anOrder("Nalog sa varijantom " + tag, null, null, LocalDate.of(2026, 3, 2),
+                List.of(new ProductionOrderCreateRequest.LineItemRequest(
+                        product.getId(), variant.getId(), null, null, null, 1, null,
+                        List.of(new ProductionOrderCreateRequest.QuantityRequest(5, null)))));
+
+        OrderCopySourceLineItemRow line =
+                find("nalog sa varijantom " + tag).getContent().getFirst().lineItems().getFirst();
+
+        assertThat(line.productVariantId()).isEqualTo(variant.getId());
+        assertThat(line.productVariantLabel()).isEqualTo("Prohrom");
+        // No attribute values on this variant, so nothing to spell out.
+        assertThat(line.productVariantAttributes()).isNull();
     }
 
     // ── The three narrowings ────────────────────────────────────────────────

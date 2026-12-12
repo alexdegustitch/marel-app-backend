@@ -27,6 +27,7 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
     @Query("""
             select li from SampleOrderLineItem li
             join fetch li.product
+            left join fetch li.productVariant
             where li.sampleOrder.id in :orderIds
               and li.isActive = true
               and li.archivedAt is null

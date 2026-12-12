@@ -16,6 +16,15 @@ public record SampleOrderCopySourceLineItemRow(
         Long productId,
         String productName,
         String productCode,
+        /**
+         * The variant the line was ordered in (V78); all three null on a product
+         * without variants. Shown so two lines of the same product can be told
+         * apart — the copy itself does not carry it, the variant is chosen anew.
+         */
+        Long productVariantId,
+        String productVariantLabel,
+        /** The same variant spelled out attribute by attribute ("Ploča: Hrast · Noge: Čelik"). */
+        String productVariantAttributes,
         /** The description the shop floor works from — "opis za radnike". */
         String productDescription,
         String note,
