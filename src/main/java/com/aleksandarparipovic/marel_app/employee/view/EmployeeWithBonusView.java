@@ -88,6 +88,14 @@ public class EmployeeWithBonusView {
     private java.math.BigDecimal currentHourlyRate;
 
     /**
+     * V101 — the stored file of the employee's profile photo, null when there
+     * is none. Filled by the enricher (one query per page) so the list can show
+     * the photo in place of the initials; the bytes come from /api/files/{id}/content.
+     */
+    @lombok.Setter
+    private Long photoFileId;
+
+    /**
      * The projection contract, written out rather than generated.
      *
      * <p>Explicit because {@code departmentHead} is NOT part of it — it is

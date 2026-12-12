@@ -19,6 +19,8 @@ public interface ImageRepository extends JpaRepository<Image, Long> {
 
     List<Image> findByProductVariant_IdOrderBySortOrderAscIdAsc(Long productVariantId);
 
+    List<Image> findByEmployee_IdOrderBySortOrderAscIdAsc(Long employeeId);
+
     /** How many image links still point at a file — 0 after a detach means the file is now an orphan. */
     long countByFile_Id(Long fileId);
 
@@ -35,6 +37,20 @@ public interface ImageRepository extends JpaRepository<Image, Long> {
             order by i.isPrimary desc, i.sortOrder asc, i.id asc
             """)
     List<ProductImageRow> findProductImagesBestFirst(@Param("productIds") Collection<Long> productIds);
+
+    interface EmployeeImageRow {
+        Long getEmployeeId();
+        Long getFileId();
+    }
+
+    /** V101 — the employees' profile photos, each employee's best first. */
+    @Query("""
+            select i.employee.id as employeeId, i.file.id as fileId
+            from Image i
+            where i.employee.id in :employeeIds
+            order by i.isPrimary desc, i.sortOrder asc, i.id asc
+            """)
+    List<EmployeeImageRow> findEmployeeImagesBestFirst(@Param("employeeIds") Collection<Long> employeeIds);
 
     interface TypeImageRow {
         Long getProductTypeId();

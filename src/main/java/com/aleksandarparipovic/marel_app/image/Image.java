@@ -50,6 +50,11 @@ public class Image {
     @JoinColumn(name = "product_variant_id")
     private com.aleksandarparipovic.marel_app.product_variant.ProductVariant productVariant;
 
+    /** V101 — the fifth owner kind: an employee's profile photo (one per employee). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "employee_id")
+    private com.aleksandarparipovic.marel_app.employee.Employee employee;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "file_id", nullable = false)
     private FileMetadata file;

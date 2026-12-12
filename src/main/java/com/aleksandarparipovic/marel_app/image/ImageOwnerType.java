@@ -11,7 +11,9 @@ public enum ImageOwnerType {
     PRODUCT_TYPE("product-types"),
     PRODUCT("products"),
     /** V95 — a photo of one concrete combination ("PA izgleda drugačije od Prohroma"). */
-    PRODUCT_VARIANT("product-variants");
+    PRODUCT_VARIANT("product-variants"),
+    /** V101 — an employee's profile photo. One per employee; a new one replaces it. */
+    EMPLOYEE("employees");
 
     private final String pathSegment;
 

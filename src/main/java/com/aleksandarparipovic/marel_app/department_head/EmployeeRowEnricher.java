@@ -34,6 +34,9 @@ import java.util.Set;
  * the value that is actually paid comes from the dated
  * {@code employee_payroll_value_history}. Resolving it here keeps the table and
  * the payslip reading the same number.
+ *
+ * <p>The profile photo (V101) joined it so the list can show the face in place
+ * of the initials — one more query per page, never one per row.
  */
 @Component
 @RequiredArgsConstructor
@@ -41,6 +44,7 @@ public class EmployeeRowEnricher {
 
     private final DepartmentHeadPeriodRepository repository;
     private final EmployeePayrollValueService payrollValueService;
+    private final com.aleksandarparipovic.marel_app.image.ImageRepository imageRepository;
 
     public Page<EmployeeWithBonusView> enrich(Page<EmployeeWithBonusView> page) {
         enrich(page.getContent());
@@ -71,9 +75,14 @@ public class EmployeeRowEnricher {
 
         Set<Long> heads = Set.copyOf(repository.findEmployeeIdsHeadingOn(employeeIds, today));
         Map<Long, Map<String, BigDecimal>> values = payrollValueService.numericValuesOn(employeeIds, today);
+        // Best first, so the first file seen per employee is the one shown.
+        Map<Long, Long> photos = new java.util.HashMap<>();
+        imageRepository.findEmployeeImagesBestFirst(employeeIds)
+                .forEach(r -> photos.putIfAbsent(r.getEmployeeId(), r.getFileId()));
 
         rows.forEach(row -> {
             row.setDepartmentHead(heads.contains(row.getEmployeeId()));
+            row.setPhotoFileId(photos.get(row.getEmployeeId()));
 
             // Same precedence as PayrollRunItemService.hourlyRateFor: the dated
             // value wins, the column is only what is left when there is none.

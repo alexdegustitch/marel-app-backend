@@ -48,6 +48,9 @@ public class ImageAccess {
         return switch (ownerType) {
             case PRODUCT_FAMILY, PRODUCT_TYPE -> AppPermission.APP_SETTING_MANAGE;
             case PRODUCT, PRODUCT_VARIANT -> AppPermission.PRODUCT_MANAGE;
+            // The worker's page is one door: whoever may open it edits it
+            // (SecurityConfig puts /api/employees/** behind EMPLOYEE_VIEW).
+            case EMPLOYEE -> AppPermission.EMPLOYEE_VIEW;
         };
     }
 
@@ -55,6 +58,7 @@ public class ImageAccess {
         if (image.getProductFamily() != null) return ImageOwnerType.PRODUCT_FAMILY;
         if (image.getProductType() != null) return ImageOwnerType.PRODUCT_TYPE;
         if (image.getProductVariant() != null) return ImageOwnerType.PRODUCT_VARIANT;
+        if (image.getEmployee() != null) return ImageOwnerType.EMPLOYEE;
         return ImageOwnerType.PRODUCT;
     }
 }

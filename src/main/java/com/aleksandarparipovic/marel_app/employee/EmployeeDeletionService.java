@@ -55,6 +55,8 @@ public class EmployeeDeletionService {
     private final PasswordEncoder passwordEncoder;
     private final CurrentUserService currentUserService;
     private final EntityManager entityManager;
+    private final com.aleksandarparipovic.marel_app.image.ImageRepository imageRepository;
+    private final com.aleksandarparipovic.marel_app.image.ImageService imageService;
 
     /**
      * What a delete would refuse on and what it would take with it, so the
@@ -172,6 +174,11 @@ public class EmployeeDeletionService {
         exec("DELETE FROM employee_leave_periods WHERE employee_id = :id", employeeId);
         exec("DELETE FROM employee_shift_time_periods WHERE employee_id = :id", employeeId);
         exec("DELETE FROM employee_shift_break_periods WHERE employee_id = :id", employeeId);
+
+        // The profile photo (V101) — detached through the service so the stored
+        // file goes with it; the FK cascade alone would leave the file orphaned.
+        imageRepository.findByEmployee_IdOrderBySortOrderAscIdAsc(employeeId)
+                .forEach(image -> imageService.detach(image.getId()));
 
         // A linked login stays; only the link goes.
         exec("UPDATE users SET employee_id = NULL WHERE employee_id = :id", employeeId);
