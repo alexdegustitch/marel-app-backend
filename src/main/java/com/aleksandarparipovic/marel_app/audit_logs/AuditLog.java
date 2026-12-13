@@ -21,7 +21,8 @@ import java.time.OffsetDateTime;
                 @Index(name = "idx_audit_logs_table_record", columnList = "table_id, record_id"),
                 @Index(name = "idx_audit_logs_table_time", columnList = "table_id, change_time"),
                 @Index(name = "idx_audit_logs_user_id", columnList = "user_id"),
-                @Index(name = "idx_audit_logs_user_table_time", columnList = "user_id, table_id, change_time")
+                @Index(name = "idx_audit_logs_user_table_time", columnList = "user_id, table_id, change_time"),
+                @Index(name = "idx_audit_logs_user_time", columnList = "user_id, change_time DESC, id DESC")
         }
 )
 @Getter

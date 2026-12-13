@@ -143,6 +143,12 @@ public class SecurityConfig {
                          */
                         .requestMatchers(HttpMethod.GET, "/api/users/id/*/mailing-lists").authenticated()
                         /*
+                         * What a colleague did ("Aktivnost"). Authenticated here; the
+                         * service decides how much: the Direktor and the Administrator
+                         * see everything, everyone else only orders and requests.
+                         */
+                        .requestMatchers(HttpMethod.GET, "/api/users/id/*/activity").authenticated()
+                        /*
                          * Linking an account to a worker. Authenticated here and
                          * decided by @PreAuthorize on the method, which asks for
                          * USER_EMPLOYEE_LINK — held by admins and supervisors.

@@ -9,6 +9,8 @@ import com.aleksandarparipovic.marel_app.user.dto.UserDto;
 import com.aleksandarparipovic.marel_app.user.dto.UserOptionDto;
 import com.aleksandarparipovic.marel_app.user.dto.UserUpdateRequest;
 import com.aleksandarparipovic.marel_app.user.dto.UserWorkContextDto;
+import com.aleksandarparipovic.marel_app.user.activity.ActivityPageDto;
+import com.aleksandarparipovic.marel_app.user.activity.UserActivityService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -28,6 +30,7 @@ public class UserController {
     private final UserWorkContextService userWorkContextService;
     private final MailingListService mailingListService;
     private final CurrentUserService currentUserService;
+    private final UserActivityService userActivityService;
 
     @GetMapping("/me")
     public ResponseEntity<UserDto> getCurrentUser() {
@@ -144,6 +147,21 @@ public class UserController {
     public ResponseEntity<List<UserMailingListDto>> getMailingLists(@PathVariable Long id) {
         return ResponseEntity.ok(
                 mailingListService.listsUserBelongsTo(id, currentUserService.getCurrentUserId()));
+    }
+
+    /**
+     * What this colleague did, newest first — read from {@code audit_logs}, one
+     * event per save. Opened to everyone signed in; the service narrows what a
+     * reader who is neither Direktor nor Administrator sees to orders and
+     * requests. {@code before} is the previous page's {@code nextCursor}.
+     */
+    @GetMapping("/id/{id}/activity")
+    public ResponseEntity<ActivityPageDto> getActivity(
+            @PathVariable Long id,
+            @RequestParam(required = false) String before,
+            @RequestParam(required = false) Integer size
+    ) {
+        return ResponseEntity.ok(userActivityService.activity(id, before, size));
     }
 
     /**
