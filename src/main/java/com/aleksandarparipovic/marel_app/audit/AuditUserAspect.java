@@ -44,7 +44,6 @@ public class AuditUserAspect {
 
         Object principal = authentication.getPrincipal();
         if (principal instanceof CustomUserDetails user) {
-            System.out.println("USER: " + user.getId() + ", " + user.getUsername());
             return user.getId();
         }
 
@@ -52,7 +51,6 @@ public class AuditUserAspect {
             return null;
         }
 
-        System.out.println("Unsupported principal type: " + principal.getClass().getName());
         return null;
     }
 }
