@@ -393,6 +393,74 @@ public interface WorkLogRepository extends JpaRepository<WorkLog, Long>, JpaSpec
         Long getScrap();
     }
 
+    /**
+     * How much of this operation was done in each of the windows the operation
+     * page shows side by side — today, yesterday, the last 7 and 30 days, six
+     * months, a year and all time — in ONE round trip. The windows overlap on
+     * purpose (today is inside "7 dana"), so they are separate sums over the
+     * same rows rather than one GROUP BY. Every window answers, worked or not:
+     * an aggregate without GROUP BY always yields its row.
+     */
+    @Query(value = """
+        WITH w AS (
+            SELECT ws.work_date AS d,
+                   ws.employee_id AS employee_id,
+                   COALESCE(wl.quantity, 0) AS q,
+                   COALESCE(wl.scrap, 0) AS s
+            FROM work_logs wl
+            JOIN work_shifts ws ON ws.id = wl.work_shift_id
+            WHERE wl.operation_id = :operationId
+              AND wl.is_active = true
+              AND wl.archived_at IS NULL
+        )
+        SELECT 'TODAY' AS windowKey, COALESCE(SUM(q), 0) AS quantity, COALESCE(SUM(s), 0) AS scrap,
+               COUNT(*) AS entries, COUNT(DISTINCT employee_id) AS workers
+          FROM w WHERE d = CURRENT_DATE
+        UNION ALL
+        SELECT 'YESTERDAY', COALESCE(SUM(q), 0), COALESCE(SUM(s), 0), COUNT(*), COUNT(DISTINCT employee_id)
+          FROM w WHERE d = CURRENT_DATE - 1
+        UNION ALL
+        SELECT 'DAYS_7', COALESCE(SUM(q), 0), COALESCE(SUM(s), 0), COUNT(*), COUNT(DISTINCT employee_id)
+          FROM w WHERE d > CURRENT_DATE - 7 AND d <= CURRENT_DATE
+        UNION ALL
+        SELECT 'DAYS_30', COALESCE(SUM(q), 0), COALESCE(SUM(s), 0), COUNT(*), COUNT(DISTINCT employee_id)
+          FROM w WHERE d > CURRENT_DATE - 30 AND d <= CURRENT_DATE
+        UNION ALL
+        SELECT 'MONTHS_6', COALESCE(SUM(q), 0), COALESCE(SUM(s), 0), COUNT(*), COUNT(DISTINCT employee_id)
+          FROM w WHERE d > CURRENT_DATE - INTERVAL '6 months' AND d <= CURRENT_DATE
+        UNION ALL
+        SELECT 'YEAR', COALESCE(SUM(q), 0), COALESCE(SUM(s), 0), COUNT(*), COUNT(DISTINCT employee_id)
+          FROM w WHERE d > CURRENT_DATE - INTERVAL '1 year' AND d <= CURRENT_DATE
+        UNION ALL
+        SELECT 'ALL', COALESCE(SUM(q), 0), COALESCE(SUM(s), 0), COUNT(*), COUNT(DISTINCT employee_id)
+          FROM w
+        """, nativeQuery = true)
+    List<OperationWindowOutputProjection> outputWindowsForOperation(@Param("operationId") Long operationId);
+
+    /** The first and the last day this operation was worked; both null when never. */
+    @Query(value = """
+        SELECT MIN(ws.work_date) AS firstDay, MAX(ws.work_date) AS lastDay
+        FROM work_logs wl
+        JOIN work_shifts ws ON ws.id = wl.work_shift_id
+        WHERE wl.operation_id = :operationId
+          AND wl.is_active = true
+          AND wl.archived_at IS NULL
+        """, nativeQuery = true)
+    OperationWorkSpanProjection workSpanForOperation(@Param("operationId") Long operationId);
+
+    interface OperationWindowOutputProjection {
+        String getWindowKey();
+        Long getQuantity();
+        Long getScrap();
+        Long getEntries();
+        Long getWorkers();
+    }
+
+    interface OperationWorkSpanProjection {
+        java.time.LocalDate getFirstDay();
+        java.time.LocalDate getLastDay();
+    }
+
     interface OperationPeriodOutputProjection {
         String getPeriod();
         Long getQuantity();

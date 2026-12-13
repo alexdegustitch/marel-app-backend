@@ -33,6 +33,10 @@ public record OperationOrderUsageRow(
         /** True when requiredPieces came from the order's razrada, not the catalogue. */
         boolean requirementFromScope,
         /** The customer the order is for; null when it is for none. */
-        String customerName
+        String customerName,
+        /** The LINE's own note — with the variant, what tells two lines of one order apart. */
+        String lineNote,
+        /** The variant ordered on this line; null when the line names none. */
+        Long productVariantId
 ) {
 }

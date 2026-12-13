@@ -360,6 +360,13 @@ public class OperationDetailService {
      * whole reason it is written down: it is the floor saying what THIS order's
      * variant actually needs, which is not always what the catalogue lists. When
      * neither can say, the requirement stays null rather than being guessed.
+     *
+     * <p>Only the LINES the operation applies to (its V77 binding) — the same
+     * rows the page lists: a line ordering a variant the operation is not
+     * bound to never asks for a piece of it, so it does not count here and
+     * does not hold the operation's archiving back. A line with no variant
+     * stays. Read page by page through the same query the screen uses, so the
+     * two can never disagree.
      */
     @Transactional(readOnly = true)
     public List<OperationOrderUsageRow> getProductionOrders(Long operationId) {
@@ -368,13 +375,20 @@ public class OperationDetailService {
             // Standalone: no product, so no order can carry it.
             return List.of();
         }
-        return productionOrderLineItemRepository
-                .findOrderRowsByProductId(operation.getProduct().getId(), null,
-                        JpaSort.unsafe(Sort.Direction.DESC, "po.orderDate")
-                                .and(JpaSort.unsafe(Sort.Direction.DESC, "po.id")))
-                .stream()
-                .map(usageMapper(operation))
-                .toList();
+        var mapper = usageMapper(operation);
+        Sort sort = JpaSort.unsafe(Sort.Direction.DESC, "po.orderDate")
+                .and(JpaSort.unsafe(Sort.Direction.DESC, "po.id"))
+                .and(JpaSort.unsafe(Sort.Direction.ASC, "li.id"));
+        List<OperationOrderUsageRow> rows = new ArrayList<>();
+        int page = 0;
+        Page<com.aleksandarparipovic.marel_app.product.dto.ProductProductionOrderRow> chunk;
+        do {
+            chunk = productionOrderLineItemRepository.findOrderPageByProductId(
+                    operation.getProduct().getId(), null, false, operation.getId(),
+                    PageRequest.of(page++, 500, sort));
+            chunk.forEach(row -> rows.add(mapper.apply(row)));
+        } while (chunk.hasNext());
+        return rows;
     }
 
     /**
@@ -414,6 +428,17 @@ public class OperationDetailService {
     @Transactional(readOnly = true)
     public Page<OperationOrderUsageRow> getProductionOrders(
             Long operationId, String query, String sortBy, String direction, int page, int size) {
+        return getProductionOrders(operationId, query, sortBy, direction, page, size, false);
+    }
+
+    /**
+     * The same page, optionally only the ACTIVE orders (status CREATED — not
+     * yet delivered nor cancelled). What the operation page opens with.
+     */
+    @Transactional(readOnly = true)
+    public Page<OperationOrderUsageRow> getProductionOrders(
+            Long operationId, String query, String sortBy, String direction, int page, int size,
+            boolean activeOnly) {
         Operation operation = requireOperation(operationId);
         if (operation.getProduct() == null) {
             return Page.empty(PageRequest.of(Math.max(0, page), clampSize(size)));
@@ -422,6 +447,8 @@ public class OperationDetailService {
                 productionOrderLineItemRepository.findOrderPageByProductId(
                         operation.getProduct().getId(),
                         toPattern(query),
+                        activeOnly,
+                        operation.getId(),
                         PageRequest.of(Math.max(0, page), clampSize(size),
                                 orderSort(PRODUCTION_ORDER_SORTS, sortBy, direction, "po.orderDate", "po.id")));
         return rows.map(usageMapper(operation));
@@ -459,7 +486,9 @@ public class OperationDetailService {
                             : requiredPieces(row.quantity(), unitsPerProduct),
                     Math.toIntExact(doneByOrder.getOrDefault(row.orderId(), 0L)),
                     fromScope != null,
-                    row.customerName());
+                    row.customerName(),
+                    row.lineNote(),
+                    row.productVariantId());
         };
     }
 
@@ -473,6 +502,14 @@ public class OperationDetailService {
     @Transactional(readOnly = true)
     public Page<ProductSampleOrderRow> getSampleOrders(
             Long operationId, String query, String sortBy, String direction, int page, int size) {
+        return getSampleOrders(operationId, query, sortBy, direction, page, size, false);
+    }
+
+    /** The same page, optionally only the OPEN sample orders (not closed, not cancelled). */
+    @Transactional(readOnly = true)
+    public Page<ProductSampleOrderRow> getSampleOrders(
+            Long operationId, String query, String sortBy, String direction, int page, int size,
+            boolean activeOnly) {
         Operation operation = requireOperation(operationId);
         if (operation.getProduct() == null) {
             return Page.empty(PageRequest.of(Math.max(0, page), clampSize(size)));
@@ -480,8 +517,25 @@ public class OperationDetailService {
         return sampleOrderLineItemRepository.findOrderPageByProductId(
                 operation.getProduct().getId(),
                 toPattern(query),
+                activeOnly,
+                operation.getId(),
                 PageRequest.of(Math.max(0, page), clampSize(size),
                         orderSort(SAMPLE_ORDER_SORTS, sortBy, direction, "so.creationDate", "so.id")));
+    }
+
+    /** How many distinct orders (not lines) carry the operation's product. */
+    @Transactional(readOnly = true)
+    public com.aleksandarparipovic.marel_app.operation.dto.OperationOrderCountsDto getOrderCounts(Long operationId) {
+        Operation operation = requireOperation(operationId);
+        if (operation.getProduct() == null) {
+            return new com.aleksandarparipovic.marel_app.operation.dto.OperationOrderCountsDto(0, 0, 0, 0);
+        }
+        Long productId = operation.getProduct().getId();
+        return new com.aleksandarparipovic.marel_app.operation.dto.OperationOrderCountsDto(
+                productionOrderLineItemRepository.countOrdersByProductId(productId, true, operationId),
+                productionOrderLineItemRepository.countOrdersByProductId(productId, false, operationId),
+                sampleOrderLineItemRepository.countOrdersByProductId(productId, true, operationId),
+                sampleOrderLineItemRepository.countOrdersByProductId(productId, false, operationId));
     }
 
     /** The full, unpaged list — what the archive check reads. */
@@ -603,6 +657,33 @@ public class OperationDetailService {
         return points;
     }
 
+    /**
+     * How much of this operation was done in each window the page shows side by
+     * side. Only ACTIVE, non-archived logs count — the same rule as the chart.
+     */
+    @Transactional(readOnly = true)
+    public com.aleksandarparipovic.marel_app.operation.dto.OperationOutputSummaryDto getOutputSummary(Long operationId) {
+        requireOperation(operationId);
+        List<com.aleksandarparipovic.marel_app.operation.dto.OperationOutputSummaryDto.Window> windows =
+                workLogRepository.outputWindowsForOperation(operationId).stream()
+                        .map(row -> new com.aleksandarparipovic.marel_app.operation.dto.OperationOutputSummaryDto.Window(
+                                row.getWindowKey(),
+                                nz(row.getQuantity()),
+                                nz(row.getScrap()),
+                                nz(row.getEntries()),
+                                nz(row.getWorkers())))
+                        .toList();
+        var span = workLogRepository.workSpanForOperation(operationId);
+        return new com.aleksandarparipovic.marel_app.operation.dto.OperationOutputSummaryDto(
+                windows,
+                span == null ? null : span.getFirstDay(),
+                span == null ? null : span.getLastDay());
+    }
+
+    private static long nz(Long value) {
+        return value == null ? 0L : value;
+    }
+
     // ── May this operation be archived? ─────────────────────────────────────
 
     /**
@@ -646,7 +727,8 @@ public class OperationDetailService {
             }
         }
 
-        return blockers;
+        // One order on several lines would otherwise say the same thing twice.
+        return new ArrayList<>(new java.util.LinkedHashSet<>(blockers));
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

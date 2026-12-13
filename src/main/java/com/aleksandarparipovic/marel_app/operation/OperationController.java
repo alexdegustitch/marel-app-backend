@@ -376,10 +376,11 @@ public class OperationController {
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String direction,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "false") boolean activeOnly
     ) {
         return ResponseEntity.ok(operationDetailService.getProductionOrders(
-                id, query, sortBy, direction, page, size));
+                id, query, sortBy, direction, page, size, activeOnly));
     }
 
     /** One PAGE of the sample orders the operation's product appears on. */
@@ -390,10 +391,11 @@ public class OperationController {
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String direction,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "false") boolean activeOnly
     ) {
         return ResponseEntity.ok(operationDetailService.getSampleOrders(
-                id, query, sortBy, direction, page, size));
+                id, query, sortBy, direction, page, size, activeOnly));
     }
 
     @GetMapping("/{id}/work-logs")
@@ -402,6 +404,22 @@ public class OperationController {
             @RequestParam(defaultValue = "10") int limit
     ) {
         return ResponseEntity.ok(operationDetailService.getRecentWorkLogs(id, limit));
+    }
+
+    /** How many distinct orders (not lines) carry the operation's product — active and all. */
+    @GetMapping("/{id}/order-counts")
+    public ResponseEntity<com.aleksandarparipovic.marel_app.operation.dto.OperationOrderCountsDto> getOrderCounts(
+            @PathVariable Long id
+    ) {
+        return ResponseEntity.ok(operationDetailService.getOrderCounts(id));
+    }
+
+    /** How much was done today, yesterday, in 7 / 30 days, 6 months, a year and ever. */
+    @GetMapping("/{id}/output-summary")
+    public ResponseEntity<com.aleksandarparipovic.marel_app.operation.dto.OperationOutputSummaryDto> getOutputSummary(
+            @PathVariable Long id
+    ) {
+        return ResponseEntity.ok(operationDetailService.getOutputSummary(id));
     }
 
     @GetMapping("/{id}/output")

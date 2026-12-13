@@ -89,6 +89,10 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
      * The same rows as {@link #findOrderRowsByProductId}, one PAGE at a time —
      * the operation page shows ten orders and pages through the rest on the
      * server, so an operation on a thousand orders never ships a thousand rows.
+     *
+     * <p>Only the lines {@code :operationId} applies to (its V77 binding): a
+     * line whose variant lacks a value the operation is bound to is not one of
+     * that operation's lines. A line with no variant stays.
      */
     @Query(value = """
             select new com.aleksandarparipovic.marel_app.product.dto.ProductProductionOrderRow(
@@ -103,6 +107,16 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
               and li.archivedAt is null
               and po.isActive = true
               and po.archivedAt is null
+              and (:activeOnly = false
+                   or po.status = com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus.CREATED)
+              and not exists (
+                   select 1 from com.aleksandarparipovic.marel_app.operation.OperationVariantOption ovo
+                   where ovo.operation.id = :operationId
+                     and pv.id is not null
+                     and not exists (
+                         select 1 from com.aleksandarparipovic.marel_app.product_variant.ProductVariantValue pvv
+                         where pvv.variant.id = pv.id
+                           and pvv.option.id = ovo.option.id))
               and (:pattern is null
                    or lower(po.code) like :pattern
                    or lower(po.name) like :pattern
@@ -113,12 +127,23 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
             select count(li)
             from ProductionOrderLineItem li
             join li.productionOrder po
+            left join li.productVariant pv
             left join po.customer cust
             where li.product.id = :productId
               and li.isActive = true
               and li.archivedAt is null
               and po.isActive = true
               and po.archivedAt is null
+              and (:activeOnly = false
+                   or po.status = com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus.CREATED)
+              and not exists (
+                   select 1 from com.aleksandarparipovic.marel_app.operation.OperationVariantOption ovo
+                   where ovo.operation.id = :operationId
+                     and pv.id is not null
+                     and not exists (
+                         select 1 from com.aleksandarparipovic.marel_app.product_variant.ProductVariantValue pvv
+                         where pvv.variant.id = pv.id
+                           and pvv.option.id = ovo.option.id))
               and (:pattern is null
                    or lower(po.code) like :pattern
                    or lower(po.name) like :pattern
@@ -127,7 +152,40 @@ public interface ProductionOrderLineItemRepository extends JpaRepository<Product
             """)
     Page<ProductProductionOrderRow> findOrderPageByProductId(@Param("productId") Long productId,
                                                              @Param("pattern") String pattern,
+                                                             @Param("activeOnly") boolean activeOnly,
+                                                             @Param("operationId") Long operationId,
                                                              Pageable pageable);
+
+    /**
+     * How many live ORDERS (not lines) carry the product — a product on three
+     * lines of one order counts once. {@code activeOnly} keeps the CREATED
+     * ones, the same narrowing as {@link #findOrderPageByProductId}.
+     *
+     * Counted over the lines {@code :operationId} applies to, as the page.
+     */
+    @Query("""
+            select count(distinct po.id)
+            from ProductionOrderLineItem li
+            join li.productionOrder po
+            left join li.productVariant pv
+            where li.product.id = :productId
+              and li.isActive = true
+              and li.archivedAt is null
+              and po.isActive = true
+              and po.archivedAt is null
+              and (:activeOnly = false
+                   or po.status = com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus.CREATED)
+              and not exists (
+                   select 1 from com.aleksandarparipovic.marel_app.operation.OperationVariantOption ovo
+                   where ovo.operation.id = :operationId
+                     and pv.id is not null
+                     and not exists (
+                         select 1 from com.aleksandarparipovic.marel_app.product_variant.ProductVariantValue pvv
+                         where pvv.variant.id = pv.id
+                           and pvv.option.id = ovo.option.id))
+            """)
+    long countOrdersByProductId(@Param("productId") Long productId, @Param("activeOnly") boolean activeOnly,
+                                @Param("operationId") Long operationId);
 
     /** The codes of the live orders in {@code status} a product is on. */
     @Query("""

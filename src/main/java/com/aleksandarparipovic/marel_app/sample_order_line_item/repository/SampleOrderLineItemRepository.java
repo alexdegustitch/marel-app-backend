@@ -78,6 +78,10 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
      * The same rows as {@link #findOrderRowsByProductId}, one PAGE at a time —
      * for the operation page, which shows ten sample orders and asks the server
      * for the next ten rather than shipping them all.
+     *
+     * <p>Only the lines {@code :operationId} applies to (its V77 binding): a
+     * line whose variant lacks a value the operation is bound to is not one of
+     * that operation's lines. A line with no variant stays.
      */
     @Query(value = """
             select new com.aleksandarparipovic.marel_app.product.dto.ProductSampleOrderRow(
@@ -92,6 +96,16 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
               and li.archivedAt is null
               and so.isActive = true
               and so.archivedAt is null
+              and (:activeOnly = false
+                   or lower(trim(coalesce(so.status, ''))) not in ('closed', 'cancelled'))
+              and not exists (
+                   select 1 from com.aleksandarparipovic.marel_app.operation.OperationVariantOption ovo
+                   where ovo.operation.id = :operationId
+                     and pv.id is not null
+                     and not exists (
+                         select 1 from com.aleksandarparipovic.marel_app.product_variant.ProductVariantValue pvv
+                         where pvv.variant.id = pv.id
+                           and pvv.option.id = ovo.option.id))
               and (:pattern is null
                    or lower(so.name) like :pattern
                    or lower(li.catalogNo) like :pattern
@@ -101,12 +115,23 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
             select count(li)
             from SampleOrderLineItem li
             join li.sampleOrder so
+            left join li.productVariant pv
             left join so.customer cust
             where li.product.id = :productId
               and li.isActive = true
               and li.archivedAt is null
               and so.isActive = true
               and so.archivedAt is null
+              and (:activeOnly = false
+                   or lower(trim(coalesce(so.status, ''))) not in ('closed', 'cancelled'))
+              and not exists (
+                   select 1 from com.aleksandarparipovic.marel_app.operation.OperationVariantOption ovo
+                   where ovo.operation.id = :operationId
+                     and pv.id is not null
+                     and not exists (
+                         select 1 from com.aleksandarparipovic.marel_app.product_variant.ProductVariantValue pvv
+                         where pvv.variant.id = pv.id
+                           and pvv.option.id = ovo.option.id))
               and (:pattern is null
                    or lower(so.name) like :pattern
                    or lower(li.catalogNo) like :pattern
@@ -114,5 +139,37 @@ public interface SampleOrderLineItemRepository extends JpaRepository<SampleOrder
             """)
     Page<ProductSampleOrderRow> findOrderPageByProductId(@Param("productId") Long productId,
                                                          @Param("pattern") String pattern,
+                                                         @Param("activeOnly") boolean activeOnly,
+                                                         @Param("operationId") Long operationId,
                                                          Pageable pageable);
+
+    /**
+     * How many live sample ORDERS (not lines) carry the product. {@code activeOnly}
+     * keeps the open ones (not closed, not cancelled), as the paged read does.
+     *
+     * Counted over the lines {@code :operationId} applies to, as the page.
+     */
+    @Query("""
+            select count(distinct so.id)
+            from SampleOrderLineItem li
+            join li.sampleOrder so
+            left join li.productVariant pv
+            where li.product.id = :productId
+              and li.isActive = true
+              and li.archivedAt is null
+              and so.isActive = true
+              and so.archivedAt is null
+              and (:activeOnly = false
+                   or lower(trim(coalesce(so.status, ''))) not in ('closed', 'cancelled'))
+              and not exists (
+                   select 1 from com.aleksandarparipovic.marel_app.operation.OperationVariantOption ovo
+                   where ovo.operation.id = :operationId
+                     and pv.id is not null
+                     and not exists (
+                         select 1 from com.aleksandarparipovic.marel_app.product_variant.ProductVariantValue pvv
+                         where pvv.variant.id = pv.id
+                           and pvv.option.id = ovo.option.id))
+            """)
+    long countOrdersByProductId(@Param("productId") Long productId, @Param("activeOnly") boolean activeOnly,
+                                @Param("operationId") Long operationId);
 }
