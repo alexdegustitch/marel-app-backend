@@ -10,5 +10,11 @@ package com.aleksandarparipovic.marel_app.customer.dto;
 public record CustomerOptionDto(
         Long id,
         String name,
-        String code
+        String code,
+        /**
+         * The customer's default GLOBAL mailing list, carried here so the order
+         * form can preselect it the moment the customer is picked, without a
+         * second request. Null = nothing to preselect.
+         */
+        Long defaultMailingListId
 ) {}

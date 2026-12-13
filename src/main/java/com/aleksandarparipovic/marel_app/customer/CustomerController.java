@@ -2,15 +2,19 @@ package com.aleksandarparipovic.marel_app.customer;
 
 import com.aleksandarparipovic.marel_app.common.ArchiveConfirmationRequest;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerCreateRequest;
+import com.aleksandarparipovic.marel_app.customer.dto.CustomerDeletePreview;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerDetailStatsDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerListRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerOptionDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerOrderRow;
+import com.aleksandarparipovic.marel_app.customer.dto.CustomerProductTotalRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerSampleOrderRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerStatsDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerTopProductRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerUpdateRequest;
+import com.aleksandarparipovic.marel_app.customer.dto.CustomerVariantTotalRow;
+import com.aleksandarparipovic.marel_app.customer.dto.SetDefaultMailingListRequest;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderService;
 import com.aleksandarparipovic.marel_app.sample_order.SampleOrderService;
 import jakarta.validation.Valid;
@@ -38,6 +42,7 @@ import java.util.List;
 public class CustomerController {
 
     private final CustomerService customerService;
+    private final CustomerDeletionService customerDeletionService;
 
     /*
      * The customer's page lists the orders made for them. The orders are the
@@ -150,6 +155,43 @@ public class CustomerController {
         return ResponseEntity.ok(customerService.topProducts(id));
     }
 
+    /**
+     * Everything this customer has ordered, one row per product — searched and
+     * paged BY THE SERVER. {@code query} matches the product's name, code and
+     * catalogue number.
+     */
+    @GetMapping("/{id}/product-totals")
+    public ResponseEntity<Page<CustomerProductTotalRow>> productTotals(
+            @PathVariable Long id,
+            @RequestParam(required = false) String query,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size
+    ) {
+        return ResponseEntity.ok(customerService.productTotals(id, query, page, size));
+    }
+
+    /** One product's total for this customer, unfolded by variant. */
+    @GetMapping("/{id}/product-totals/{productId}/variants")
+    public ResponseEntity<List<CustomerVariantTotalRow>> variantTotals(
+            @PathVariable Long id,
+            @PathVariable Long productId
+    ) {
+        return ResponseEntity.ok(customerService.variantTotals(id, productId));
+    }
+
+    /**
+     * Set or clear the GLOBAL list the order form preselects for this
+     * customer. Its own endpoint, not a PATCH field — there null already
+     * means "leave it", and this value has to be clearable.
+     */
+    @PutMapping("/{id}/default-mailing-list")
+    public ResponseEntity<CustomerDto> setDefaultMailingList(
+            @PathVariable Long id,
+            @RequestBody SetDefaultMailingListRequest request
+    ) {
+        return ResponseEntity.ok(customerService.setDefaultMailingList(id, request));
+    }
+
     @PatchMapping("/{id}")
     public ResponseEntity<CustomerDto> update(
             @PathVariable Long id,
@@ -186,6 +228,26 @@ public class CustomerController {
     @PutMapping("/{id}/restore")
     public ResponseEntity<Void> restore(@PathVariable Long id) {
         customerService.restore(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * What stands in the way of deleting this customer — the dialog reads
+     * this before asking anything. Empty blockers means it may be deleted.
+     */
+    @GetMapping("/{id}/delete-blockers")
+    public ResponseEntity<CustomerDeletePreview> deleteBlockers(@PathVariable Long id) {
+        return ResponseEntity.ok(customerDeletionService.preview(id));
+    }
+
+    /**
+     * Delete outright — allowed only for a customer no order of any kind ever
+     * named; everyone else is archived instead. {@code /permanent} because the
+     * bare DELETE above already means "deactivate".
+     */
+    @DeleteMapping("/{id}/permanent")
+    public ResponseEntity<Void> deletePermanently(@PathVariable Long id) {
+        customerDeletionService.delete(id);
         return ResponseEntity.noContent().build();
     }
 }

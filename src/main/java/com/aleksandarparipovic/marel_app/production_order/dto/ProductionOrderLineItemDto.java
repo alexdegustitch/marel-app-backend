@@ -6,6 +6,13 @@ public record ProductionOrderLineItemDto(
         Long id,
         Long productId,
         String productName,
+        /**
+         * The product's own code and catalogue number, so the page can print
+         * the identity next to the name — when the line names a substitute,
+         * the substitute's pair below is the one actually ordered.
+         */
+        String productCode,
+        String productCatalogNumber,
         /** The ordered variant (V78); both null on a product without variants. */
         Long productVariantId,
         String productVariantLabel,

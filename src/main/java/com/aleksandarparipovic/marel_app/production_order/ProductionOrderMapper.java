@@ -68,6 +68,8 @@ public class ProductionOrderMapper {
                 lineItem.getId(),
                 lineItem.getProduct().getId(),
                 displayNameService.productName(lineItem.getProduct().getId(), lineItem.getProduct().getProductName()),
+                lineItem.getProduct().getProductCode(),
+                lineItem.getProduct().getCatalogNumber(),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().getId(),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().displayLabel(),
                 lineItem.getProductVariant() == null ? null : lineItem.getProductVariant().attributesLabel(),

@@ -12,9 +12,17 @@ import com.aleksandarparipovic.marel_app.customer.dto.CustomerDetailStatsDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerListRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerOptionDto;
+import com.aleksandarparipovic.marel_app.customer.dto.CustomerProductTotalRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerStatsDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerTopProductRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerUpdateRequest;
+import com.aleksandarparipovic.marel_app.customer.dto.CustomerVariantTotalRow;
+import com.aleksandarparipovic.marel_app.customer.dto.SetDefaultMailingListRequest;
+import com.aleksandarparipovic.marel_app.mailing_list.MailingList;
+import com.aleksandarparipovic.marel_app.mailing_list.MailingListRepository;
+import com.aleksandarparipovic.marel_app.mailing_list.MailingListVisibility;
+import com.aleksandarparipovic.marel_app.product_variant.ProductVariant;
+import com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -67,6 +75,8 @@ public class CustomerService {
     private final CustomerInsightsQueryRepository insights;
     private final CustomerMapper mapper;
     private final PasswordConfirmationService passwordConfirmation;
+    private final MailingListRepository mailingListRepository;
+    private final ProductVariantRepository productVariantRepository;
 
     @Transactional
     public CustomerDto create(CustomerCreateRequest request) {
@@ -212,6 +222,83 @@ public class CustomerService {
     }
 
     /**
+     * Everything this customer orders, one row per product — the panel's
+     * top-products grown into a searched, paged table.
+     */
+    @Transactional(readOnly = true)
+    public Page<CustomerProductTotalRow> productTotals(Long id, String query, int page, int size) {
+        requireExists(id);
+        String q = query == null ? "" : query.trim();
+        Pageable pageable = PageRequest.of(
+                Math.max(0, page),
+                Math.min(Math.max(1, size), MAX_PAGE_SIZE));
+        return insights.productTotals(id, q, pageable);
+    }
+
+    /**
+     * One product's total for this customer, unfolded by variant. The query
+     * answers in ids; the labels are printed from the variants themselves,
+     * fetched once — null id is the lines that named no variant.
+     */
+    @Transactional(readOnly = true)
+    public List<CustomerVariantTotalRow> variantTotals(Long id, Long productId) {
+        requireExists(id);
+        List<CustomerInsightsQueryRepository.VariantTotals> rows =
+                insights.variantTotals(id, productId);
+
+        List<Long> variantIds = rows.stream()
+                .map(CustomerInsightsQueryRepository.VariantTotals::getVariantId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        Map<Long, ProductVariant> variants = productVariantRepository.findAllById(variantIds)
+                .stream()
+                .collect(Collectors.toMap(ProductVariant::getId, v -> v));
+
+        return rows.stream()
+                .map(row -> {
+                    ProductVariant variant = row.getVariantId() == null
+                            ? null : variants.get(row.getVariantId());
+                    return new CustomerVariantTotalRow(
+                            row.getVariantId(),
+                            variant == null ? null : variant.displayLabel(),
+                            variant == null ? null : variant.attributesLabel(),
+                            row.getTotalQuantity(),
+                            row.getOrderCount(),
+                            row.getLastOrderDate());
+                })
+                .toList();
+    }
+
+    /**
+     * Set or clear the list the order form preselects for this customer.
+     * GLOBAL lists only: a default somebody cannot use is a trap, and the
+     * picker offers private lists to nobody but their owner.
+     */
+    @Transactional
+    public CustomerDto setDefaultMailingList(Long id, SetDefaultMailingListRequest request) {
+        Customer customer = load(id);
+
+        if (request.mailingListId() == null) {
+            customer.setDefaultMailingList(null);
+            return mapper.toDto(customerRepository.save(customer));
+        }
+
+        MailingList list = mailingListRepository.findById(request.mailingListId())
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "Mejling lista nije pronađena: " + request.mailingListId()));
+        if (list.isArchived()) {
+            throw new ConflictException("Arhivirana lista ne može biti podrazumevana za kupca.");
+        }
+        if (list.getVisibility() != MailingListVisibility.GLOBAL) {
+            throw new ConflictException(
+                    "Samo globalna (zajednička) lista može biti podrazumevana za kupca.");
+        }
+
+        customer.setDefaultMailingList(list);
+        return mapper.toDto(customerRepository.save(customer));
+    }
+
+    /**
      * What a picker offers: the active ones, by name.
      *
      * <p>Deactivated customers are left out on purpose — they are not somebody
@@ -273,6 +360,9 @@ public class CustomerService {
         // archived_at follows on its own — the triggers set it on deactivation
         // and clear it on the way back.
         if (request.getActive() != null) {
+            if (!request.getActive() && Boolean.TRUE.equals(customer.getIsActive())) {
+                requireNoActiveOrders(id);
+            }
             customer.setIsActive(request.getActive());
         }
 
@@ -283,8 +373,39 @@ public class CustomerService {
     @Transactional
     public void deactivate(Long id) {
         Customer customer = load(id);
+        requireNoActiveOrders(id);
         customer.setIsActive(false);
         customerRepository.save(customer);
+    }
+
+    /**
+     * Archiving a customer with live work in the house would hide the very
+     * row those orders are being worked for — so it waits until the orders
+     * are done (vlasnik 2026-12-13). Finished history never blocks: counted
+     * are open production orders and open sample orders only.
+     */
+    private void requireNoActiveOrders(Long id) {
+        long activeOrders = insights.productionOrderCounts(List.of(id), ProductionOrderStatus.CREATED)
+                .stream()
+                .mapToLong(ProductionOrderCounts::getActive)
+                .sum();
+        long openSamples = insights.sampleOrderCounts(List.of(id))
+                .stream()
+                .mapToLong(SampleOrderCounts::getOpen)
+                .sum();
+        if (activeOrders > 0 || openSamples > 0) {
+            StringBuilder what = new StringBuilder();
+            if (activeOrders > 0) {
+                what.append("aktivnih proizvodnih naloga: ").append(activeOrders);
+            }
+            if (openSamples > 0) {
+                if (what.length() > 0) what.append(", ");
+                what.append("otvorenih naloga za uzorke: ").append(openSamples);
+            }
+            throw new ConflictException(
+                    "Kupac ne može da se arhivira dok ima aktivne naloge (" + what
+                            + "). Završite ili arhivirajte te naloge pa pokušajte ponovo.");
+        }
     }
 
     /**

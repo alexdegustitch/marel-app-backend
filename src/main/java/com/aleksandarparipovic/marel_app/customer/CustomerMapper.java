@@ -20,11 +20,16 @@ public class CustomerMapper {
                 .phone(c.getPhone())
                 .active(c.getIsActive())
                 .archivedAt(c.getArchivedAt())
+                .defaultMailingListId(
+                        c.getDefaultMailingList() == null ? null : c.getDefaultMailingList().getId())
+                .defaultMailingListName(
+                        c.getDefaultMailingList() == null ? null : c.getDefaultMailingList().getName())
                 .build();
     }
 
     public CustomerOptionDto toOptionDto(Customer c) {
         if (c == null) return null;
-        return new CustomerOptionDto(c.getId(), c.getName(), c.getCode());
+        return new CustomerOptionDto(c.getId(), c.getName(), c.getCode(),
+                c.getDefaultMailingList() == null ? null : c.getDefaultMailingList().getId());
     }
 }

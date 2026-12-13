@@ -1,7 +1,9 @@
 package com.aleksandarparipovic.marel_app.customer;
 
+import com.aleksandarparipovic.marel_app.customer.dto.CustomerProductTotalRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerTopProductRow;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -82,6 +84,86 @@ public interface CustomerInsightsQueryRepository extends Repository<Customer, Lo
         order by sum(li.quantity) desc, max(o.orderDate) desc, p.id asc
         """)
     List<CustomerTopProductRow> topProducts(@Param("customerId") Long customerId, Pageable pageable);
+
+    /**
+     * Everything this customer has ordered, one row per product, searched and
+     * paged BY THE SERVER — {@link #topProducts} grown into a table. {@code q}
+     * is matched against the product's name, code and catalogue number;
+     * callers pass "" for "no search", never null, so the parameter keeps a
+     * type the database can see.
+     *
+     * <p>The variant join is LEFT and explicit: an implicit
+     * {@code li.productVariant.id} in the count would inner-join and silently
+     * drop every line ordered without a variant from the sums.
+     */
+    @Query(value = """
+        select new com.aleksandarparipovic.marel_app.customer.dto.CustomerProductTotalRow(
+               p.id, p.productName, p.productCode, p.catalogNumber,
+               sum(li.quantity), count(distinct o.id),
+               count(distinct v.id), max(o.orderDate))
+        from ProductionOrderLineItem li
+        join li.productionOrder o
+        join li.product p
+        left join li.productVariant v
+        where o.customer.id = :customerId
+          and o.archivedAt is null
+          and li.isActive = true
+          and li.archivedAt is null
+          and (lower(p.productName) like lower(concat('%', :q, '%'))
+            or lower(coalesce(p.productCode, '')) like lower(concat('%', :q, '%'))
+            or lower(coalesce(p.catalogNumber, '')) like lower(concat('%', :q, '%')))
+        group by p.id, p.productName, p.productCode, p.catalogNumber
+        order by sum(li.quantity) desc, max(o.orderDate) desc, p.id asc
+        """, countQuery = """
+        select count(distinct p.id)
+        from ProductionOrderLineItem li
+        join li.productionOrder o
+        join li.product p
+        where o.customer.id = :customerId
+          and o.archivedAt is null
+          and li.isActive = true
+          and li.archivedAt is null
+          and (lower(p.productName) like lower(concat('%', :q, '%'))
+            or lower(coalesce(p.productCode, '')) like lower(concat('%', :q, '%'))
+            or lower(coalesce(p.catalogNumber, '')) like lower(concat('%', :q, '%')))
+        """)
+    Page<CustomerProductTotalRow> productTotals(
+            @Param("customerId") Long customerId,
+            @Param("q") String q,
+            Pageable pageable);
+
+    /**
+     * One product's total, unfolded by variant, for one customer. The null
+     * group collects the lines that named no variant. Labels are the
+     * entities' to print, so this returns ids and the service looks the
+     * variants up.
+     */
+    @Query("""
+        select v.id as variantId,
+               sum(li.quantity) as totalQuantity,
+               count(distinct o.id) as orderCount,
+               max(o.orderDate) as lastOrderDate
+        from ProductionOrderLineItem li
+        join li.productionOrder o
+        left join li.productVariant v
+        where o.customer.id = :customerId
+          and li.product.id = :productId
+          and o.archivedAt is null
+          and li.isActive = true
+          and li.archivedAt is null
+        group by v.id
+        order by sum(li.quantity) desc, max(o.orderDate) desc
+        """)
+    List<VariantTotals> variantTotals(
+            @Param("customerId") Long customerId,
+            @Param("productId") Long productId);
+
+    interface VariantTotals {
+        Long getVariantId();
+        long getTotalQuantity();
+        long getOrderCount();
+        LocalDate getLastOrderDate();
+    }
 
     interface ProductionOrderCounts {
         Long getCustomerId();
