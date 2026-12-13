@@ -25,6 +25,7 @@ public final class CustomerFrequentVariantDtos {
             String variantLabel,
             String variantAttributes,
             String note,
+            boolean primary,
             OffsetDateTime createdAt
     ) {
     }
@@ -32,14 +33,19 @@ public final class CustomerFrequentVariantDtos {
     public record CreateRequest(
             @NotNull(message = "Proizvod je obavezan.")
             Long productId,
-            @NotNull(message = "Varijanta je obavezna.")
+            /** Optional (V105): without it the row is a note-only habit. */
             Long productVariantId,
             @Size(max = 2000, message = "Napomena je predugačka.")
-            String note
+            String note,
+            /** Null = primary only if the product has no primary yet. */
+            Boolean primary
     ) {
     }
 
-    /** Only the note can change; a different variant is a different row. */
+    /**
+     * Only the note can change; a different variant is a different row, and
+     * "primary" moves through its own endpoint (PUT .../{id}/primary).
+     */
     public record UpdateRequest(
             @Size(max = 2000, message = "Napomena je predugačka.")
             String note

@@ -48,6 +48,15 @@ public class CustomerFrequentVariantController {
         return ResponseEntity.ok(service.updateNote(customerId, id, request));
     }
 
+    /**
+     * Makes this row the one the order form fills in by itself for its
+     * product; the product's previous primary row stays, just not primary.
+     */
+    @PutMapping("/{id}/primary")
+    public ResponseEntity<Row> makePrimary(@PathVariable Long customerId, @PathVariable Long id) {
+        return ResponseEntity.ok(service.makePrimary(customerId, id));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long customerId, @PathVariable Long id) {
         service.delete(customerId, id);
