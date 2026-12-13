@@ -23,28 +23,20 @@ public class PayrollRunController {
 
     private final PayrollRunService payrollRunService;
     private final com.aleksandarparipovic.marel_app.payroll_run_item.PayrollRunItemService payrollRunItemService;
-    /** The password question belongs to the HTTP boundary, as on lock. */
-    private final com.aleksandarparipovic.marel_app.auth.StepUpVerificationService stepUp;
 
     /**
      * Hand the whole month over to payroll: every APPROVED obračun → SENT.
      *
      * <p>Offered to the supervisors once the month is complete — no drafts, and
-     * no employed worker without an obračun — and taken under the sender's own
-     * password. One act, one notification to payroll.
+     * no employed worker without an obračun. No password asked: the
+     * PAYROLL_HANDOVER permission is enough. One act, one notification to payroll.
      */
     @org.springframework.web.bind.annotation.PostMapping("/{year}/{month}/send")
     @org.springframework.security.access.prepost.PreAuthorize("@perm.has('PAYROLL_HANDOVER')")
     public ResponseEntity<SendMonthResponse> sendMonth(
             @PathVariable int year,
-            @PathVariable int month,
-            @RequestBody(required = false) SendMonthRequest request) {
-        stepUp.requireCurrentPassword(request == null ? null : request.password());
+            @PathVariable int month) {
         return ResponseEntity.ok(new SendMonthResponse(payrollRunItemService.sendMonth(year, month)));
-    }
-
-    /** The password of the account pressing the button, nobody else's. */
-    public record SendMonthRequest(String password) {
     }
 
     /** How many obračuna actually moved to SENT by this press. */

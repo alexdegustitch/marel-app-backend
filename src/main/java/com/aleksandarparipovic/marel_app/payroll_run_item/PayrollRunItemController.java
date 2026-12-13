@@ -277,22 +277,20 @@ public class PayrollRunItemController {
      * Hand ONE payroll over to payroll — "predat" — out of turn.
      *
      * <p>The month normally goes over as a whole (send on the payroll-runs
-     * endpoint); one payroll alone is the exception, so it asks for the sender's
-     * password AND a reason. Password verified first, so a wrong one costs no
-     * work and changes nothing.
+     * endpoint); one payroll alone is the exception, so it asks for a reason.
+     * No password: the PAYROLL_HANDOVER permission is enough.
      */
     @PostMapping("/{id}/send")
     @PreAuthorize("@perm.has('PAYROLL_HANDOVER')")
     public ResponseEntity<PayrollRunItemResponse> send(
             @PathVariable Long id,
             @RequestBody(required = false) SendRequest request) {
-        stepUp.requireCurrentPassword(request == null ? null : request.password());
         return ResponseEntity.ok(new PayrollRunItemResponse(
                 payrollRunItemService.sendOne(id, request == null ? null : request.note())));
     }
 
-    /** The sender's own password, and why this payroll travels alone. */
-    public record SendRequest(String password, String note) {
+    /** Why this payroll travels alone. */
+    public record SendRequest(String note) {
     }
 
     /**

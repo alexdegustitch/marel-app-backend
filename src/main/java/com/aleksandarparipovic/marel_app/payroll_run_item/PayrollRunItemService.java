@@ -81,7 +81,7 @@ public class PayrollRunItemService {
     private static final String STATUS_DRAFT = "DRAFT";
     /** "Odobren" — the supervisor finished the month; payroll does not see it yet. */
     private static final String STATUS_APPROVED = "APPROVED";
-    /** "Predat" — handed over to payroll under a password; what the director works from. */
+    /** "Predat" — handed over to payroll; what the director works from. */
     private static final String STATUS_SENT = "SENT";
     private static final String DEFAULT_CURRENCY = "RSD";
     private static final int DEFAULT_CALC_VERSION = 1;
@@ -489,7 +489,7 @@ public class PayrollRunItemService {
      * The supervisor finishes the month: DRAFT → APPROVED, "odobren".
      *
      * <p>Not yet the handover — payroll does not see an APPROVED month. The
-     * handover is {@link #sendOne} / {@link #sendMonth}, taken under a password
+     * handover is {@link #sendOne} / {@link #sendMonth}, taken
      * once every payroll of the month is approved.
      *
      * <p>Recalculates and checks required inputs FIRST, for the same reason
@@ -542,7 +542,6 @@ public class PayrollRunItemService {
      *
      * <p>The exception to the month-at-once rule, so it carries a mandatory
      * reason — the director reading one payroll arriving alone is owed the why.
-     * The caller's password is verified in the controller before this runs.
      */
     @Transactional
     public PayrollRunItem sendOne(Long id, String note) {
@@ -578,8 +577,7 @@ public class PayrollRunItemService {
      * which re-initialises the month idempotently.
      *
      * <p>Payrolls already SENT (sent one by one earlier) are skipped, so the
-     * button stays pressable on a partially sent month. The caller's password is
-     * verified in the controller.
+     * button stays pressable on a partially sent month. No password asked.
      */
     @Transactional
     public int sendMonth(int year, int month) {

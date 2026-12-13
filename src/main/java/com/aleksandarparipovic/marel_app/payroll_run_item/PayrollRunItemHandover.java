@@ -55,7 +55,7 @@ public class PayrollRunItemHandover {
      */
     public static final String EVENT_APPROVED = "APPROVED";
 
-    /** The handover to payroll: APPROVED → SENT, under the sender's password. */
+    /** The handover to payroll: APPROVED → SENT, no password asked. */
     public static final String EVENT_SENT = "SENT";
 
     public static final String EVENT_SUBMITTED = "SUBMITTED";

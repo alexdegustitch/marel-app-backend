@@ -27,8 +27,8 @@ public class PayrollRunItemPermissionsDto {
 
     /**
      * Whether THIS reader may hand THIS payroll over right now: the sender's
-     * permission on an APPROVED payroll. The send itself still asks for the
-     * password and, alone, a reason.
+     * permission on an APPROVED payroll. Sent alone, it asks for a reason
+     * (no password).
      */
     private final boolean canSend;
 
