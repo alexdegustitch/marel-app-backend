@@ -15,6 +15,16 @@ public interface ActivityLookups {
      */
     Long column(String table, long id, String column);
 
+    /**
+     * The last whole row the audit kept of a thing — its insert, or the row
+     * deleted. How a thing that no longer exists is still named when the event
+     * in hand is an update (which records only what changed). Null when the
+     * audit never saw it whole.
+     */
+    default com.fasterxml.jackson.databind.JsonNode lastKnownRow(String table, long id) {
+        return null;
+    }
+
     record Described(String label, String path) {
     }
 }

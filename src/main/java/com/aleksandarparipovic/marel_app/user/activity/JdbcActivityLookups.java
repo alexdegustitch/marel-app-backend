@@ -1,5 +1,7 @@
 package com.aleksandarparipovic.marel_app.user.activity;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
@@ -39,6 +41,8 @@ final class JdbcActivityLookups implements ActivityLookups {
     private final NamedParameterJdbcTemplate jdbc;
     private final Map<String, Optional<Described>> described = new HashMap<>();
     private final Map<String, Optional<Long>> columns = new HashMap<>();
+    private final Map<String, Optional<JsonNode>> lastRows = new HashMap<>();
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     JdbcActivityLookups(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -56,6 +60,28 @@ final class JdbcActivityLookups implements ActivityLookups {
             List<Long> found = jdbc.query("SELECT " + column + " FROM " + table + " WHERE id = :id",
                     new MapSqlParameterSource("id", id), (rs, i) -> (Long) rs.getObject(1, Long.class));
             return found.isEmpty() ? Optional.empty() : Optional.ofNullable(found.get(0));
+        }).orElse(null);
+    }
+
+    /** Served by idx_audit_logs_record_latest (table_id, record_id, change_time DESC). */
+    @Override
+    public JsonNode lastKnownRow(String table, long id) {
+        return lastRows.computeIfAbsent(table + "#" + id, k -> {
+            List<String> found = jdbc.query("""
+                    SELECT l.changes::text
+                    FROM audit_logs l
+                    JOIN audit_tables t ON t.id = l.table_id
+                    JOIN audit_actions a ON a.id = l.action_id
+                    WHERE t.table_name = :table AND l.record_id = :id AND a.action_name IN ('insert', 'delete')
+                    ORDER BY l.change_time DESC, l.id DESC
+                    LIMIT 1""", new MapSqlParameterSource("table", table).addValue("id", id),
+                    (rs, i) -> rs.getString(1));
+            if (found.isEmpty() || found.get(0) == null) return Optional.empty();
+            try {
+                return Optional.of(JSON.readTree(found.get(0)));
+            } catch (Exception e) {
+                return Optional.empty();
+            }
         }).orElse(null);
     }
 
@@ -145,8 +171,80 @@ final class JdbcActivityLookups implements ActivityLookups {
                         return new Described(orElse(join(day == null ? null : day.format(DATE), text(r.get("label"))), "#" + id),
                                 "/app/settings/work-calendar");
                     });
+            case DEPARTMENT -> named("SELECT name FROM departments WHERE id = :id", id, SIFARNICI);
+            case SHIFT_TYPE -> one("SELECT name, shift_code FROM shifts WHERE id = :id", id,
+                    r -> new Described(orElse(join(r.get("shift_code"), r.get("name")), "#" + id), SIFARNICI));
+            case WORK_CATEGORY -> one("SELECT category_no, category_name FROM work_code_categories WHERE id = :id", id,
+                    r -> new Described(orElse(join(r.get("category_no"), r.get("category_name")), "#" + id), SIFARNICI));
+            case WORK_CATEGORY_MAPPING_TYPE ->
+                    named("SELECT name FROM work_code_category_mapping_types WHERE id = :id", id, SIFARNICI);
+            case BONUS_CATEGORY -> named("SELECT category_name AS name FROM bonus_categories WHERE id = :id", id, SIFARNICI);
+            case MONTHLY_BONUS_RULE -> one("SELECT period FROM bonus_eligibility_rules WHERE id = :id", id,
+                    r -> new Described(orElse(month(date(r.get("period"))), "#" + id), "/app/settings/monthly-bonuses"));
+            case COMPENSATION_SCHEME -> named("SELECT name FROM compensation_schemes WHERE id = :id", id, SIFARNICI);
+            case PAYROLL_CATEGORY -> named("SELECT name FROM payroll_adjustment_categories WHERE id = :id", id, SIFARNICI);
+            case PAYROLL_SECTION -> named("SELECT name FROM payroll_adjustment_sections WHERE id = :id", id, null);
+            case TIME_ADJUSTMENT_CATEGORY ->
+                    named("SELECT name FROM payroll_time_adjustment_categories WHERE id = :id", id, null);
+            case PAYROLL_VALUE_DEFINITION ->
+                    named("SELECT name FROM employee_payroll_value_definitions WHERE id = :id", id, null);
+            case PAYROLL_CHANGE_REQUEST -> one("SELECT " + EMPLOYEE_NAME + " AS name, i.period "
+                            + "FROM payroll_change_requests q JOIN payroll_run_items i ON i.id = q.payroll_run_item_id "
+                            + "JOIN employees e ON e.id = i.employee_id WHERE q.id = :id", id,
+                    r -> new Described(orElse(join(text(r.get("name")), month(date(r.get("period")))), "Zahtev #" + id),
+                            "/app/requests?payrollChangeRequestId=" + id));
+            case PAYROLL_ACCESS -> one("SELECT a.field_code, coalesce(r.display_name, a.role_name) AS role "
+                            + "FROM payroll_field_access a LEFT JOIN roles r ON r.role_name = a.role_name WHERE a.id = :id", id,
+                    r -> new Described(orElse(join(r.get("field_code"), r.get("role")), "#" + id),
+                            "/app/settings/payroll-access"));
+            case PERFORMANCE_MARK -> named("SELECT mark AS name FROM performance_marks WHERE id = :id", id, SIFARNICI);
+            case ROLE -> named("SELECT coalesce(display_name, role_name) AS name FROM roles WHERE id = :id", id, SIFARNICI);
+            case USER_ACCOUNT -> named("SELECT coalesce(nullif(display_name, ''), nullif(full_name, ''), username) AS name "
+                    + "FROM users WHERE id = :id", id, "/app/users/" + id);
+            case REGISTRATION -> one("SELECT coalesce(nullif(u.full_name, ''), u.username) AS name "
+                            + "FROM user_registration_requests q LEFT JOIN users u ON u.id = q.user_id WHERE q.id = :id", id,
+                    r -> new Described(orElse(text(r.get("name")), "Zahtev #" + id),
+                            "/app/requests?registrationRequestId=" + id));
+            /* Mailing lists are personal (the owner's screen is their profile); no page to open someone else's. */
+            case MAILING_LIST -> named("SELECT name FROM mailing_lists WHERE id = :id", id, null);
+            case ADMIN_SCHEDULE -> one("SELECT coalesce(nullif(u.full_name, ''), u.username) AS name, a.work_date "
+                            + "FROM admin_schedule_entries a LEFT JOIN users u ON u.id = a.user_id WHERE a.id = :id", id,
+                    r -> {
+                        LocalDate day = date(r.get("work_date"));
+                        return new Described(orElse(join(text(r.get("name")), day == null ? null : day.format(DATE)), "#" + id),
+                                "/app/settings/admin-schedule");
+                    });
+            case MONTHLY_SCRAP -> one("SELECT o.op_name, s.period FROM monthly_scraps s "
+                            + "LEFT JOIN operations o ON o.id = s.operation_id WHERE s.id = :id", id,
+                    r -> {
+                        LocalDate period = date(r.get("period"));
+                        String path = period == null ? null
+                                : "/app/monthly-records?month=" + period.getMonthValue() + "&year=" + period.getYear() + "&scrap=1";
+                        return new Described(orElse(join(text(r.get("op_name")), month(period)), "#" + id), path);
+                    });
+            case DISPLAY_NAME -> one("SELECT display_name, role_name, entity_type, entity_id FROM display_name_overrides "
+                            + "WHERE id = :id", id,
+                    r -> {
+                        String type = text(r.get("entity_type"));
+                        Object target = r.get("entity_id");
+                        String path = target == null ? null
+                                : "PRODUCT".equals(type) ? "/app/products/" + target
+                                : "OPERATION".equals(type) ? "/app/operations/" + target
+                                : null;
+                        return new Described(orElse(text(r.get("display_name")), "#" + id), path);
+                    });
+            case VARIANT_ATTRIBUTE -> one("SELECT name, product_type_id FROM variant_attributes WHERE id = :id", id,
+                    r -> new Described(orElse(text(r.get("name")), "#" + id),
+                            r.get("product_type_id") == null ? SIFARNICI : "/app/product-types/" + r.get("product_type_id")));
             case RECORD -> null;
         };
+    }
+
+    private static final String SIFARNICI = "/app/settings/sifarnici";
+
+    /** A thing whose name is one column and whose page is fixed. */
+    private Described named(String sql, long id, String path) {
+        return one(sql, id, r -> new Described(orElse(text(r.get("name")), "#" + id), path));
     }
 
     private interface RowMapper {

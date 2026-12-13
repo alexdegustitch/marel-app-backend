@@ -26,7 +26,7 @@ final class ActivityFields {
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
     /** Shown as changed, never with their values. */
-    private static final Set<String> MASKED = Set.of("jmbg", "bank_account");
+    private static final Set<String> MASKED = Set.of("jmbg", "bank_account", "password_hash", "google_subject");
 
     private static final Map<String, Map<String, String>> LABELS = new LinkedHashMap<>();
 
@@ -85,10 +85,61 @@ final class ActivityFields {
                 "setting_value_boolean", "Vrednost", "valid_from", "Važi od", "description", "Opis");
         labels("work_calendar_days", "day_type", "Vrsta dana", "label", "Naziv");
         labels("order_notes", "body_text", "Beleška");
+        labels("departments", "name", "Naziv", "description", "Opis", "color", "Boja");
+        labels("shifts", "shift_code", "Oznaka", "name", "Naziv", "start_time", "Početak", "end_time", "Kraj");
+        labels("work_code_categories",
+                "category_no", "Broj", "category_name", "Naziv", "norm_multiplier", "Koeficijent",
+                "hourly_rate", "Satnica", "fixed_hourly_rate", "Fiksna satnica", "is_paid", "Plaćeno",
+                "affects_norm", "Utiče na normu", "affects_bonus", "Utiče na bonus", "valid_from", "Važi od",
+                "color", "Boja", "pattern", "Šara", "note", "Napomena");
+        labels("work_code_category_mapping_types",
+                "name", "Naziv", "applies_during_probation", "Važi tokom probnog rada", "note", "Napomena");
+        labels("bonus_categories",
+                "category_no", "Broj", "category_name", "Naziv", "bonus_amount", "Iznos", "min_hours", "Min. sati",
+                "description", "Opis");
+        labels("bonus_eligibility_rules",
+                "period", "Mesec", "min_num_hours", "Min. sati", "saturday_count", "Broj subota",
+                "bonus_value", "Iznos", "note", "Napomena");
+        labels("compensation_schemes",
+                "code", "Šifra", "name", "Naziv", "allows_performance_bonus", "Bonus za učinak",
+                "credits_full_performance", "Pun učinak", "allows_shift_bonuses", "Dodaci za smene", "note", "Napomena");
+        labels("payroll_adjustment_categories",
+                "code", "Šifra", "name", "Naziv", "sort_order", "Redosled", "is_manual", "Ručni unos",
+                "visible_in_ui", "Vidljivo u aplikaciji", "visible_in_pdf", "Vidljivo u PDF-u");
+        labels("payroll_adjustment_sections", "code", "Šifra", "name", "Naziv", "sort_order", "Redosled");
+        labels("payroll_time_adjustment_categories",
+                "code", "Šifra", "name", "Naziv", "description", "Opis", "sort_order", "Redosled");
+        labels("employee_payroll_value_definitions",
+                "code", "Šifra", "name", "Naziv", "description", "Opis", "unit_code", "Jedinica");
+        labels("payroll_change_requests", "status", "Status", "reason", "Razlog", "decision_note", "Odgovor");
+        labels("payroll_field_access", "can_view", "Može da vidi", "can_edit", "Može da menja");
+        labels("performance_marks", "mark", "Ocena", "amount", "Iznos", "valid_from", "Važi od", "note", "Napomena");
+        labels("roles", "display_name", "Naziv");
+        labels("users",
+                "first_name", "Ime", "last_name", "Prezime", "display_name", "Prikazno ime",
+                "username", "Korisničko ime", "email_address", "Email", "mobile_phone", "Telefon",
+                "account_status", "Status naloga", "google_email", "Google nalog", "password_hash", "Lozinka");
+        labels("user_registration_requests", "status", "Status", "review_note", "Napomena");
+        labels("mailing_lists", "name", "Naziv", "description", "Opis", "visibility", "Vidljivost");
+        labels("admin_schedule_entries",
+                "work_date", "Datum", "start_time", "Početak", "end_time", "Kraj", "note", "Napomena");
+        labels("monthly_scraps", "quantity", "Količina", "note", "Napomena");
+        labels("display_name_overrides", "display_name", "Naziv", "role_name", "Uloga");
+        labels("variant_attributes", "name", "Naziv", "is_required", "Obavezan", "sort_order", "Redosled");
     }
 
     /** Words for stored codes, keyed by column. Statuses are upper-cased before the lookup. */
+    private static final Map<String, String> ROLES = Map.of(
+            "ADMIN", "Direktor", "SUPERVISOR", "Administrator", "COMMERCIAL", "Komercijalista",
+            "DEVELOPER", "Programer", "PRODUCTION_COORDINATOR", "Koordinator proizvodnje",
+            "ACCOUNTANT", "Knjigovođa");
+
     private static final Map<String, Map<String, String>> VALUES = Map.of(
+            "account_status", Map.of(
+                    "PENDING_APPROVAL", "Čeka odobrenje", "ACTIVE", "Aktivan", "DECLINED", "Odbijen",
+                    "SUSPENDED", "Suspendovan", "ARCHIVED", "Arhiviran"),
+            "visibility", Map.of("PRIVATE", "Samo moja", "SHARED", "Deljena", "GLOBAL", "Zajednička"),
+            "role_name", ROLES,
             "status", Map.ofEntries(
                     Map.entry("CREATED", "U radu"),
                     Map.entry("DELIVERED", "Završeno"),
@@ -101,7 +152,8 @@ final class ActivityFields {
                     Map.entry("DRAFT", "U pripremi"),
                     Map.entry("APPROVED", "Odobreno"),
                     Map.entry("SENT", "Predato"),
-                    Map.entry("LOCKED", "Zaključano")),
+                    Map.entry("LOCKED", "Zaključano"),
+                    Map.entry("ACCEPTED", "Prihvaćeno")),
             "transport_allowance_mode", Map.of(
                     "FIXED", "Fiksni iznos", "AUTO", "Automatski", "NONE", "Bez prevoza"),
             "day_type", Map.of(
@@ -152,6 +204,10 @@ final class ActivityFields {
     }
 
     private static String asDate(String text) {
+        /* A time of day, "06:00:00" → "06:00". */
+        if (text.length() == 8 && text.charAt(2) == ':' && text.charAt(5) == ':') {
+            return text.substring(0, 5);
+        }
         if (text.length() == 10 && text.charAt(4) == '-') {
             try {
                 return LocalDate.parse(text).format(DATE);

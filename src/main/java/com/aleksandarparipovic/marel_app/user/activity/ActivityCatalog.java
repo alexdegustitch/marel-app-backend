@@ -147,6 +147,43 @@ public final class ActivityCatalog {
         /* Settings. */
         direct("app_settings", SETTING, 30, false);
         direct("work_calendar_days", CALENDAR_DAY, 30, false);
+
+        /* Šifarnici and the rest of the settings — Direktor and Administrator only. */
+        direct("departments", DEPARTMENT, 40, false);
+        direct("shifts", SHIFT_TYPE, 40, false);
+        direct("work_code_categories", WORK_CATEGORY, 40, false);
+        direct("work_code_category_mapping_types", WORK_CATEGORY_MAPPING_TYPE, 40, false);
+        part("work_code_category_mappings", "Pravila kategorija", false,
+                Parent.of("source_category_id", WORK_CATEGORY));
+        part("work_code_category_translations", "Prevodi", false,
+                Parent.of("work_code_category_id", WORK_CATEGORY));
+        direct("bonus_categories", BONUS_CATEGORY, 40, false);
+        part("bonus_category_amount_periods", "Iznos", false, Parent.of("bonus_category_id", BONUS_CATEGORY));
+        direct("bonus_eligibility_rules", MONTHLY_BONUS_RULE, 40, false);
+        direct("compensation_schemes", COMPENSATION_SCHEME, 40, false);
+        part("work_code_category_scheme_rules", "Pravila kategorija rada", false,
+                Parent.of("compensation_scheme_id", COMPENSATION_SCHEME));
+        part("payroll_adjustment_category_scheme_rules", "Pravila stavki obračuna", false,
+                Parent.of("compensation_scheme_id", COMPENSATION_SCHEME));
+        direct("payroll_adjustment_categories", PAYROLL_CATEGORY, 40, false);
+        part("payroll_adjustment_category_translations", "Prevodi", false,
+                Parent.of("payroll_adjustment_category_id", PAYROLL_CATEGORY));
+        direct("payroll_adjustment_sections", PAYROLL_SECTION, 40, false);
+        direct("payroll_time_adjustment_categories", TIME_ADJUSTMENT_CATEGORY, 40, false);
+        direct("employee_payroll_value_definitions", PAYROLL_VALUE_DEFINITION, 40, false);
+        direct("payroll_change_requests", PAYROLL_CHANGE_REQUEST, 6, false);
+        direct("payroll_field_access", PAYROLL_ACCESS, 40, false);
+        direct("performance_marks", PERFORMANCE_MARK, 40, false);
+        direct("roles", ROLE, 40, false);
+        direct("users", USER_ACCOUNT, 35, false);
+        direct("user_registration_requests", REGISTRATION, 6, false);
+        direct("mailing_lists", MAILING_LIST, 40, false);
+        part("mailing_list_members", "Članovi", false, Parent.of("mailing_list_id", MAILING_LIST));
+        direct("admin_schedule_entries", ADMIN_SCHEDULE, 40, false);
+        direct("monthly_scraps", MONTHLY_SCRAP, 40, false);
+        direct("display_name_overrides", DISPLAY_NAME, 45, false);
+        direct("variant_attributes", VARIANT_ATTRIBUTE, 38, false);
+        part("variant_attribute_options", "Vrednosti", false, Parent.of("variant_attribute_id", VARIANT_ATTRIBUTE));
     }
 
     /**
@@ -166,38 +203,20 @@ public final class ActivityCatalog {
             "manufacturing_time_requests_legacy"
     );
 
-    /** Words for tables the first round shows only as "Izmenjen zapis · …". */
-    private static final Map<String, String> RECORD_NAMES = Map.ofEntries(
-            Map.entry("departments", "Sektori"),
-            Map.entry("shifts", "Smene"),
-            Map.entry("work_code_categories", "Kategorije rada"),
-            Map.entry("work_code_category_mappings", "Pravila kategorija rada"),
-            Map.entry("bonus_categories", "Kategorije bonusa"),
-            Map.entry("bonus_category_amount_periods", "Iznosi bonusa"),
-            Map.entry("bonus_eligibility_rules", "Pravila bonusa"),
-            Map.entry("compensation_schemes", "Tipovi obračuna"),
-            Map.entry("mailing_lists", "Mailing liste"),
-            Map.entry("mailing_list_members", "Članovi mailing liste"),
-            Map.entry("users", "Korisnici"),
-            Map.entry("roles", "Uloge"),
-            Map.entry("user_registration_requests", "Zahtevi za registraciju"),
-            Map.entry("performance_marks", "Ocene"),
-            Map.entry("display_name_overrides", "Nazivi po ulozi"),
-            Map.entry("variant_attributes", "Atributi varijanti"),
-            Map.entry("variant_attribute_options", "Vrednosti atributa"),
-            Map.entry("admin_schedule_entries", "Raspored administracije"),
-            Map.entry("payroll_adjustment_categories", "Kategorije dodataka"),
-            Map.entry("payroll_change_requests", "Zahtevi za izmenu obračuna"),
-            Map.entry("payroll_field_access", "Pristup obračunu"),
-            Map.entry("monthly_scraps", "Mesečni škart"),
-            Map.entry("employee_payroll_value_definitions", "Vrednosti za obračun")
-    );
-
     private ActivityCatalog() {
     }
 
     public static TableSpec spec(String table) {
         return SPECS.get(table);
+    }
+
+    /** The table a thing in its own right lives in; null for {@link ActivityEntity#RECORD}. */
+    public static String tableOf(ActivityEntity entity) {
+        return SPECS.values().stream()
+                .filter(spec -> spec.entity() == entity)
+                .map(TableSpec::table)
+                .findFirst()
+                .orElse(null);
     }
 
     public static boolean hidden(String table) {
@@ -220,10 +239,8 @@ public final class ActivityCatalog {
         return spec.rank();
     }
 
-    /** "departments" → "Sektori"; an unnamed table → its name, spaced. */
+    /** A table audited after this catalogue was written: its name, spaced ("new_table" → "New table"). */
     public static String recordName(String table) {
-        String name = RECORD_NAMES.get(table);
-        if (name != null) return name;
         String spaced = table.replace('_', ' ');
         return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
     }

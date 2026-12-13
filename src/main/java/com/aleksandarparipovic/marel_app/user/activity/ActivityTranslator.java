@@ -316,6 +316,17 @@ public final class ActivityTranslator {
                 case "LOCKED" -> "zaključan";
                 default -> null;
             };
+            case PAYROLL_CHANGE_REQUEST -> switch (s) {
+                case "ACCEPTED" -> "prihvaćen";
+                case "DECLINED" -> "odbijen";
+                default -> null;
+            };
+            case REGISTRATION -> switch (s) {
+                case "APPROVED" -> "odobren";
+                case "DECLINED" -> "odbijen";
+                case "CANCELLED" -> "otkazan";
+                default -> null;
+            };
             default -> null;
         };
         if (verb != null) return cap(e.agree(verb)) + " " + e.noun();
@@ -339,7 +350,18 @@ public final class ActivityTranslator {
         ActivityLookups.Described d = lookups.describe(e, id);
         if (d != null) return new EntityRef(id, d.label(), d.path());
         String label = row == null ? null : fallbackLabel(e, row.changes());
-        return new EntityRef(id, label != null ? label : "#" + id, null);
+        if (label == null) {
+            /* An update carries no name: ask the audit for the last whole row it kept. */
+            String table = ActivityCatalog.tableOf(e);
+            JsonNode known = table == null ? null : lookups.lastKnownRow(table, id);
+            label = fallbackLabel(e, known);
+            if (label == null && e == ActivityEntity.SCOPE_REQUEST && known != null) {
+                Long order = foreignKey(known, "production_order_id");
+                if (order != null) label = ref(ActivityEntity.PRODUCTION_ORDER, order, null).label();
+            }
+        }
+        /* Gone without a trace (deleted while the audit was switched off): say so. */
+        return new EntityRef(id, label != null ? label : "#" + id + " (" + e.agree("obrisan") + ")", null);
     }
 
     /** A thing that no longer exists is named from the row the audit kept of it. */
@@ -364,8 +386,42 @@ public final class ActivityTranslator {
                 String t = newText(c, "title");
                 yield t != null ? t : newText(c, "product_name");
             }
-            default -> null;
+            case SHIFT -> ActivityFields.format("work_date", c.get("work_date"));
+            case KARTON -> ActivityFields.format("start_date", c.get("start_date"));
+            case LEAVE -> join(ActivityFields.format("date_from", c.get("date_from")),
+                    ActivityFields.format("date_to", c.get("date_to")), " – ");
+            case MONTHLY_BONUS_RULE -> monthOf(newText(c, "period"));
+            case WORK_CATEGORY, BONUS_CATEGORY -> newText(c, "category_name");
+            case PERFORMANCE_MARK -> newText(c, "mark");
+            case USER_ACCOUNT -> firstOf(c, "display_name", "full_name", "username");
+            case ROLE, DISPLAY_NAME -> firstOf(c, "display_name", "role_name");
+            default -> firstOf(c, "name", "code");
         };
+    }
+
+    private static final String[] MONTHS = {
+            "januar", "februar", "mart", "april", "maj", "jun",
+            "jul", "avgust", "septembar", "oktobar", "novembar", "decembar"
+    };
+
+    /** "2026-12-01" → "decembar 2026". */
+    static String monthOf(String isoDate) {
+        if (isoDate == null || isoDate.length() < 7) return null;
+        try {
+            int year = Integer.parseInt(isoDate.substring(0, 4));
+            int month = Integer.parseInt(isoDate.substring(5, 7));
+            return month >= 1 && month <= 12 ? MONTHS[month - 1] + " " + year : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String firstOf(JsonNode c, String... columns) {
+        for (String column : columns) {
+            String value = newText(c, column);
+            if (value != null) return value;
+        }
+        return null;
     }
 
     /* ------------------------------------------------------------------ */
