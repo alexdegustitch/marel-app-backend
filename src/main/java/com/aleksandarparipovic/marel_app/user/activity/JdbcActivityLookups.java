@@ -1,0 +1,192 @@
+package com.aleksandarparipovic.marel_app.user.activity;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * {@link ActivityLookups} over the live tables, remembered for one page.
+ *
+ * <p>One small query per distinct thing a page names (a page names at most a few
+ * dozen), cached, so twenty edits of one order cost one lookup. Created per
+ * request, never shared: the cache must not outlive the page it serves.
+ *
+ * <p>The links are the routes the frontend already reads — {@code src/ui/Router.tsx}
+ * and its deep-link helpers ({@code requestHref}, {@code kartonHref},
+ * {@code payrollHref}); nothing new is invented here.
+ */
+final class JdbcActivityLookups implements ActivityLookups {
+
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final DateTimeFormatter DAY_MONTH = DateTimeFormatter.ofPattern("dd.MM.");
+    private static final String[] MONTHS = {
+            "januar", "februar", "mart", "april", "maj", "jun",
+            "jul", "avgust", "septembar", "oktobar", "novembar", "decembar"
+    };
+    /** Table and column names reach SQL only from {@link ActivityCatalog}; this is a second guard. */
+    private static final Pattern IDENTIFIER = Pattern.compile("[a-z_]+");
+    private static final String EMPLOYEE_NAME =
+            "coalesce(nullif(e.full_name, ''), trim(coalesce(e.first_name, '') || ' ' || coalesce(e.last_name, '')))";
+
+    private final NamedParameterJdbcTemplate jdbc;
+    private final Map<String, Optional<Described>> described = new HashMap<>();
+    private final Map<String, Optional<Long>> columns = new HashMap<>();
+
+    JdbcActivityLookups(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public Described describe(ActivityEntity entity, long id) {
+        return described.computeIfAbsent(entity + "#" + id, k -> Optional.ofNullable(load(entity, id))).orElse(null);
+    }
+
+    @Override
+    public Long column(String table, long id, String column) {
+        if (!IDENTIFIER.matcher(table).matches() || !IDENTIFIER.matcher(column).matches()) return null;
+        return columns.computeIfAbsent(table + "#" + id + "#" + column, k -> {
+            List<Long> found = jdbc.query("SELECT " + column + " FROM " + table + " WHERE id = :id",
+                    new MapSqlParameterSource("id", id), (rs, i) -> (Long) rs.getObject(1, Long.class));
+            return found.isEmpty() ? Optional.empty() : Optional.ofNullable(found.get(0));
+        }).orElse(null);
+    }
+
+    private Described load(ActivityEntity entity, long id) {
+        return switch (entity) {
+            case PRODUCTION_ORDER -> one("SELECT code, name FROM production_orders WHERE id = :id", id,
+                    r -> new Described(join(r.get("code"), r.get("name")), "/app/production-orders/" + id));
+            case SAMPLE_ORDER -> one("SELECT code, name FROM sample_orders WHERE id = :id", id,
+                    r -> new Described(join(r.get("code"), r.get("name")), "/app/sample-orders/" + id));
+            case SCOPE_REQUEST -> one("""
+                    SELECT po.code, po.name FROM production_order_scope_requests r
+                    LEFT JOIN production_orders po ON po.id = r.production_order_id
+                    WHERE r.id = :id""", id,
+                    r -> new Described(orElse(join(r.get("code"), r.get("name")), "Zahtev #" + id),
+                            "/app/requests?scopeRequestId=" + id));
+            case TIME_REQUEST -> one("""
+                    SELECT p.product_name FROM manufacturing_time_requests r
+                    LEFT JOIN products p ON p.id = r.product_id
+                    WHERE r.id = :id""", id,
+                    r -> new Described(orElse(text(r.get("product_name")), "Zahtev #" + id),
+                            "/app/requests?requestId=" + id));
+            case MANUFACTURING_TIME -> one("""
+                    SELECT coalesce(m.product_name, p.product_name) AS name, m.product_id
+                    FROM product_manufacturing_times m LEFT JOIN products p ON p.id = m.product_id
+                    WHERE m.id = :id""", id,
+                    r -> new Described(orElse(text(r.get("name")), "Vreme izrade #" + id),
+                            r.get("product_id") == null ? null : "/app/products/" + r.get("product_id")));
+            case PRODUCT -> one("SELECT product_name FROM products WHERE id = :id", id,
+                    r -> new Described(orElse(text(r.get("product_name")), "#" + id), "/app/products/" + id));
+            case PRODUCT_TYPE -> one("SELECT name FROM product_types WHERE id = :id", id,
+                    r -> new Described(orElse(text(r.get("name")), "#" + id), "/app/product-types/" + id));
+            case PRODUCT_FAMILY -> one("SELECT name FROM product_families WHERE id = :id", id,
+                    r -> new Described(orElse(text(r.get("name")), "#" + id), "/app/product-families/" + id));
+            case OPERATION -> one("SELECT op_name FROM operations WHERE id = :id", id,
+                    r -> new Described(orElse(text(r.get("op_name")), "#" + id), "/app/operations/" + id));
+            case CUSTOMER -> one("SELECT name FROM customers WHERE id = :id", id,
+                    r -> new Described(orElse(text(r.get("name")), "#" + id), "/app/customers/" + id));
+            case EMPLOYEE -> one("SELECT " + EMPLOYEE_NAME + " AS name FROM employees e WHERE e.id = :id", id,
+                    r -> new Described(orElse(text(r.get("name")), "#" + id), "/app/employees/" + id));
+            case KARTON -> one("SELECT " + EMPLOYEE_NAME + " AS name, k.start_date FROM employee_records k "
+                            + "JOIN employees e ON e.id = k.employee_id WHERE k.id = :id", id,
+                    r -> new Described(join(text(r.get("name")), month(date(r.get("start_date")))),
+                            "/app/employee-records?employeeRecordId=" + id));
+            case SHIFT -> one("SELECT " + EMPLOYEE_NAME + " AS name, s.work_date, s.employee_record_id "
+                            + "FROM work_shifts s JOIN employees e ON e.id = s.employee_id WHERE s.id = :id", id,
+                    r -> {
+                        LocalDate day = date(r.get("work_date"));
+                        Object record = r.get("employee_record_id");
+                        String path = record == null ? null
+                                : "/app/employee-records?employeeRecordId=" + record
+                                + (day == null ? "" : "&date=" + day) + "&shift=" + id;
+                        return new Described(join(text(r.get("name")), day == null ? null : day.format(DATE)), path);
+                    });
+            case LEAVE -> one("SELECT " + EMPLOYEE_NAME + " AS name, l.date_from, l.date_to, l.employee_id "
+                            + "FROM employee_leave_periods l JOIN employees e ON e.id = l.employee_id WHERE l.id = :id", id,
+                    r -> {
+                        LocalDate from = date(r.get("date_from"));
+                        LocalDate to = date(r.get("date_to"));
+                        String span = from == null ? null
+                                : to == null || to.equals(from) ? from.format(DATE)
+                                : from.format(DAY_MONTH) + " – " + to.format(DATE);
+                        return new Described(join(text(r.get("name")), span),
+                                "/app/employees-calendars/" + r.get("employee_id"));
+                    });
+            case PAYROLL_RUN -> one("SELECT report_month, report_year FROM payroll_runs WHERE id = :id", id,
+                    r -> {
+                        Integer m = number(r.get("report_month"));
+                        Integer y = number(r.get("report_year"));
+                        String label = m == null || y == null ? "Obračun #" + id : "Obračun · " + MONTHS[m - 1] + " " + y;
+                        String path = m == null || y == null ? null
+                                : "/app/monthly-payroll-records?month=" + m + "&year=" + y;
+                        return new Described(label, path);
+                    });
+            case PAYROLL_ITEM -> one("SELECT " + EMPLOYEE_NAME + " AS name, i.period, i.monthly_report_id, i.employee_id "
+                            + "FROM payroll_run_items i JOIN employees e ON e.id = i.employee_id WHERE i.id = :id", id,
+                    r -> {
+                        Object report = r.get("monthly_report_id");
+                        String path = report == null ? null
+                                : "/app/employee-payroll?monthlyReportId=" + report + "&employeeId=" + r.get("employee_id");
+                        return new Described(join(text(r.get("name")), month(date(r.get("period")))), path);
+                    });
+            case SETTING -> one("SELECT coalesce(nullif(description, ''), setting_key) AS name FROM app_settings WHERE id = :id",
+                    id, r -> new Described(orElse(text(r.get("name")), "#" + id), "/app/settings/parameters"));
+            case CALENDAR_DAY -> one("SELECT calendar_date, label FROM work_calendar_days WHERE id = :id", id,
+                    r -> {
+                        LocalDate day = date(r.get("calendar_date"));
+                        return new Described(orElse(join(day == null ? null : day.format(DATE), text(r.get("label"))), "#" + id),
+                                "/app/settings/work-calendar");
+                    });
+            case RECORD -> null;
+        };
+    }
+
+    private interface RowMapper {
+        Described map(Map<String, Object> row);
+    }
+
+    private Described one(String sql, long id, RowMapper mapper) {
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, new MapSqlParameterSource("id", id));
+        return rows.isEmpty() ? null : mapper.map(rows.get(0));
+    }
+
+    private static String text(Object value) {
+        if (value == null) return null;
+        String s = value.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static String join(Object a, Object b) {
+        String x = text(a);
+        String y = text(b);
+        if (x == null) return y;
+        if (y == null) return x;
+        return x + " · " + y;
+    }
+
+    private static String orElse(String value, String fallback) {
+        return value != null ? value : fallback;
+    }
+
+    private static LocalDate date(Object value) {
+        if (value instanceof Date d) return d.toLocalDate();
+        if (value instanceof LocalDate d) return d;
+        return null;
+    }
+
+    private static Integer number(Object value) {
+        return value instanceof Number n ? n.intValue() : null;
+    }
+
+    private static String month(LocalDate day) {
+        return day == null ? null : MONTHS[day.getMonthValue() - 1] + " " + day.getYear();
+    }
+}
