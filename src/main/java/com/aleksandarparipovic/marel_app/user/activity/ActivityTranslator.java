@@ -251,8 +251,10 @@ public final class ActivityTranslator {
             if (ActivityFields.masked(col)) {
                 out.add(new Detail(label, null, "izmenjeno"));
             } else {
-                out.add(new Detail(label,
-                        ActivityFields.format(col, change.get("old")),
+                /* An empty side reads as a dash, so a field that was filled in
+                   still reads as a change ("— → 4000"), not as a plain fact. */
+                String from = ActivityFields.format(col, change.get("old"));
+                out.add(new Detail(label, from != null ? from : "—",
                         ActivityFields.format(col, change.get("new"))));
             }
         }

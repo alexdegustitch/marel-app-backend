@@ -137,7 +137,7 @@ class UserActivityTranslatorTest {
         ActivityEventDto e = events.get(0);
         assertThat(e.title()).isEqualTo("Izmenjen radnik");
         assertThat(e.details()).containsExactly(
-                new Detail("Prevoz (RSD)", null, "4000"),
+                new Detail("Prevoz (RSD)", "—", "4000"),
                 new Detail("Prevoz", "Automatski", "Fiksni iznos"),
                 new Detail("JMBG", null, "izmenjeno"));
         assertThat(e.moreDetails()).isEqualTo(1); // "Vrednosti za obračun: dodato 1"
@@ -220,7 +220,7 @@ class UserActivityTranslatorTest {
         assertThat(events).hasSize(1);
         assertThat(events.get(0).details()).containsExactly(
                 new Detail("Naziv", "A", "C"),
-                new Detail("Napomena", null, "n"));
+                new Detail("Napomena", "—", "n"));
     }
 
     @Test
