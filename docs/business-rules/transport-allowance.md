@@ -27,6 +27,15 @@ Having the value **is** the mode. There is no separate flag that could fall out
 of step with it. Where an employee somehow carries both, the fixed amount wins,
 so a data mistake cannot pay somebody twice.
 
+**Entering one mode ends the other (2026-12-13).** Until then the profile let
+both be entered side by side — "Prevoz po danu: Da" next to a fixed amount. Now
+`EmployeePayrollValueService.endOtherTransportMode` runs in the same save: a fixed
+amount from date D (0 included) ends per-arrival "Da" on D−1, and per-arrival
+"Da" from D ends a fixed amount on D−1. A period of the other mode that starts on
+or after D is archived; months before D keep what they had. "Ne" ends nothing.
+The change dialog says which mode will end before saving. Data entered before
+this: `scripts/2026-12-13-transport-both-modes-check.sql` (read-only list).
+
 The two are modes, not two rates for the same thing, which is why neither is a
 fallback for the other: a fixed employee is not paid more for coming in more
 often, and a per-arrival employee has no monthly figure to fall back to.

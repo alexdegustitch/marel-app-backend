@@ -182,6 +182,7 @@ public class EmployeePayrollValueService {
         }
         EmployeePayrollValueHistory changed = changePeriod(employeeId, code, "NUMERIC", numericValue, null,
                 effectiveFrom, note, changedBy);
+        endOtherTransportMode(changed, changedBy);
 
         // These values PRICE work: a rate or an entitlement changed from a past
         // date leaves the old numbers on payslips already calculated. Locked
@@ -217,6 +218,7 @@ public class EmployeePayrollValueService {
                                                   Long changedBy) {
         EmployeePayrollValueHistory changed = changePeriod(employeeId, code, "BOOLEAN", null, value,
                 effectiveFrom, note, changedBy);
+        endOtherTransportMode(changed, changedBy);
 
         // An entitlement prices work exactly as a rate does — transport is paid or
         // it is not — so a dated change to one has the same consequence for months
@@ -281,6 +283,10 @@ public class EmployeePayrollValueService {
                         .note(note != null ? note : period.getNote())
                         .createdBy(changedBy)
                         .build());
+
+        // Correcting "Ne" to "Da" turns per-arrival on for these dates, which must
+        // end a fixed amount over them just as a fresh "Da" would.
+        endOtherTransportMode(corrected, changedBy);
 
         log.info("Employee {} value {} corrected for [{} .. {}] (archived {}, new {})",
                 employeeId, period.getDefinition().getCode(), from,
@@ -398,6 +404,93 @@ public class EmployeePayrollValueService {
             employee.setTransportAllowanceRsd(null);
         }
         employeeRepository.save(employee);
+    }
+
+    /**
+     * Transport is paid ONE way at a time (business-rules/transport-allowance.md §1).
+     * When a period puts an employee on one mode, the other mode ends over that
+     * period's dates, in the same transaction.
+     *
+     * <p>Without this both could be entered side by side — "Prevoz po danu: Da"
+     * next to a fixed amount. The calculator already paid only the fixed amount,
+     * so nobody was paid twice, but the profile said two contradictory things and
+     * removing the fixed amount later would have silently switched per-arrival on.
+     *
+     * <p>What "ends" means, for every live period of the OTHER mode that overlaps
+     * the new period {@code [from .. until]}:
+     * <ul>
+     *   <li>starting before {@code from}: closed on the day before — the months it
+     *       already priced keep it;</li>
+     *   <li>starting inside the new period: archived (never deleted), because from
+     *       that date the new mode is in force;</li>
+     *   <li>reaching past a BOUNDED new period: whatever lies after {@code until}
+     *       is kept as its own period, since the new mode stops there.</li>
+     * </ul>
+     * A per-arrival period saying "Ne" is not a mode and is left alone; any fixed
+     * period is a mode, 0 included.
+     *
+     * <p>The months touched are already queued for recalculation by the caller,
+     * which recalculates from {@code from} onward.
+     */
+    private void endOtherTransportMode(EmployeePayrollValueHistory changed, Long changedBy) {
+        String code = changed.getDefinition().getCode();
+        String other;
+        if (EmployeePayrollValueCodes.TRANSPORT_FIXED_MONTHLY.equals(code)) {
+            other = EmployeePayrollValueCodes.TRANSPORT_PER_DAY;
+        } else if (EmployeePayrollValueCodes.TRANSPORT_PER_DAY.equals(code)
+                && Boolean.TRUE.equals(changed.getBooleanValue())) {
+            other = EmployeePayrollValueCodes.TRANSPORT_FIXED_MONTHLY;
+        } else {
+            return;
+        }
+
+        Long employeeId = changed.getEmployee().getId();
+        LocalDate from = changed.getValidFrom();
+        LocalDate until = changed.getValidUntil();
+
+        for (EmployeePayrollValueHistory p : livePeriodsFor(employeeId, other)) {
+            boolean isMode = EmployeePayrollValueCodes.TRANSPORT_FIXED_MONTHLY.equals(other)
+                    || Boolean.TRUE.equals(p.getBooleanValue());
+            if (!isMode) {
+                continue;
+            }
+            boolean endsBeforeFrom = p.getValidUntil() != null && p.getValidUntil().isBefore(from);
+            boolean startsAfterUntil = until != null && p.getValidFrom().isAfter(until);
+            if (endsBeforeFrom || startsAfterUntil) {
+                continue;
+            }
+
+            // The part after a bounded new period survives as its own period.
+            boolean reachesPastUntil = until != null
+                    && (p.getValidUntil() == null || p.getValidUntil().isAfter(until));
+            LocalDate tailUntil = p.getValidUntil();
+
+            if (p.getValidFrom().isBefore(from)) {
+                p.setValidUntil(from.minusDays(1));
+            } else {
+                p.setArchivedAt(OffsetDateTime.now());
+            }
+            // Flushed before any insert: ex_epvh_no_overlap counts the row until
+            // its shortened dates reach the database (see changePeriod).
+            historyRepository.saveAndFlush(p);
+
+            if (reachesPastUntil) {
+                historyRepository.saveAndFlush(EmployeePayrollValueHistory.builder()
+                        .employee(p.getEmployee())
+                        .definition(p.getDefinition())
+                        .valueType(p.getValueType())
+                        .numericValue(p.getNumericValue())
+                        .booleanValue(p.getBooleanValue())
+                        .validFrom(until.plusDays(1))
+                        .validUntil(tailUntil)
+                        .note(p.getNote())
+                        .createdBy(changedBy)
+                        .build());
+            }
+
+            log.info("Employee {} transport mode {} ended from {} because {} took over (history id {})",
+                    employeeId, other, from, code, p.getId());
+        }
     }
 
     private List<EmployeePayrollValueHistory> livePeriodsFor(Long employeeId, String code) {

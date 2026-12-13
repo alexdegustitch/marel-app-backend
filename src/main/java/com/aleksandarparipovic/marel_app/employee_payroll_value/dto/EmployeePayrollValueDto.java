@@ -29,6 +29,11 @@ public class EmployeePayrollValueDto {
     private final LocalDate validFrom;
     private final LocalDate validUntil;
     private final boolean current;
+    /**
+     * Taken out (removed, corrected, or ended because the other transport mode
+     * took over). Kept in the list for the audit trail; it applies to nothing.
+     */
+    private final boolean archived;
     private final String note;
     private final OffsetDateTime createdAt;
 
@@ -43,6 +48,7 @@ public class EmployeePayrollValueDto {
         this.validFrom = h.getValidFrom();
         this.validUntil = h.getValidUntil();
         this.current = h.getValidUntil() == null && h.getArchivedAt() == null;
+        this.archived = h.getArchivedAt() != null;
         this.note = h.getNote();
         this.createdAt = h.getCreatedAt();
     }
