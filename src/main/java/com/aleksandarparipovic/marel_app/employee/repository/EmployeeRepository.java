@@ -21,6 +21,12 @@ public interface EmployeeRepository
 
     boolean existsByEmployeeNo(String employeeNo);
 
+    /**
+     * Who holds this šifra, case ignored — the same reading the unique index
+     * {@code uq_employees_employee_no_ci} takes, archived workers included.
+     */
+    java.util.Optional<Employee> findFirstByEmployeeNoIgnoreCase(String employeeNo);
+
     List<Employee> findAllByActiveTrueAndArchivedAtIsNull();
 
     /**

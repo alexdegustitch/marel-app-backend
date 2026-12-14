@@ -122,8 +122,11 @@ public class EmployeeService {
                     "Za fiksnu naknadu za prevoz unesite iznos (0 ako se prevoz ne plaća).");
         }
 
+        String employeeNo = request.getEmployeeNo() == null ? null : request.getEmployeeNo().trim();
+        assertEmployeeNoFree(employeeNo, null);
+
         Employee employee = new Employee();
-        employee.setEmployeeNo(request.getEmployeeNo());
+        employee.setEmployeeNo(employeeNo);
         employee.setFirstName(request.getFirstName());
         employee.setLastName(request.getLastName());
 
@@ -371,6 +374,12 @@ public class EmployeeService {
         Employee employee = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen."));
 
+        if (request.getEmployeeNo() != null) {
+            request.setEmployeeNo(request.getEmployeeNo().trim());
+            if (!request.getEmployeeNo().equals(employee.getEmployeeNo())) {
+                assertEmployeeNoFree(request.getEmployeeNo(), employee.getId());
+            }
+        }
         employee.updateFrom(request); // ONLY scalar fields
 
         // The start date goes to the period like every other path; unchanged
@@ -583,6 +592,27 @@ public class EmployeeService {
         return new EmployeeDetailDto(employee, employmentPeriodService.canEditEmploymentStart(id));
     }
 
+    /**
+     * A šifra is free when no OTHER worker holds it, case ignored and archived
+     * workers counted — the reading of {@code uq_employees_employee_no_ci}. Asked
+     * here so the refusal names the holder instead of a constraint.
+     */
+    private void assertEmployeeNoFree(String employeeNo, Long ownId) {
+        if (employeeNo == null || employeeNo.isEmpty()) {
+            throw new IllegalArgumentException("Šifra radnika je obavezna.");
+        }
+        if (employeeNo.length() > 255) {
+            throw new IllegalArgumentException("Šifra radnika može imati najviše 255 znakova.");
+        }
+        repository.findFirstByEmployeeNoIgnoreCase(employeeNo)
+                .filter(holder -> !holder.getId().equals(ownId))
+                .ifPresent(holder -> {
+                    throw new com.aleksandarparipovic.marel_app.common.ConflictException(
+                            "Šifra „" + employeeNo + "” je već dodeljena radniku " + holder.getFullName()
+                                    + (holder.isArchived() ? " (arhiviran)" : "") + ".");
+                });
+    }
+
     @Transactional
     public EmployeeWithBonusView patchEmployee(Long id, EmployeePatchRequest req) {
         Employee employee = repository.findById(id)
@@ -598,14 +628,16 @@ public class EmployeeService {
          */
         boolean wasInactive = !employee.isActive();
 
-        // Assigned once, at creation. It is the identifier the shifts, records and
-        // payroll of this employee are filed under, and the screens print it as
-        // the thing you look somebody up by — so it is not a field that gets
-        // corrected later. Unchanged is still accepted: the employee screen
-        // sends the whole form on every save.
-        if (req.getEmployeeNo() != null && !req.getEmployeeNo().equals(employee.getEmployeeNo())) {
-            throw new IllegalArgumentException(
-                    "Šifra radnika se ne menja — dodeljuje se pri kreiranju radnika.");
+        // The šifra may be changed (owner, 2026-12-14). It is not a key: nothing
+        // refers to a worker by it — shifts, records and payroll point at the id
+        // and read the šifra through a join. What it must stay is unique among
+        // ALL workers, archived included, as the index already holds.
+        if (req.getEmployeeNo() != null) {
+            String employeeNo = req.getEmployeeNo().trim();
+            if (!employeeNo.equals(employee.getEmployeeNo())) {
+                assertEmployeeNoFree(employeeNo, employee.getId());
+                employee.setEmployeeNo(employeeNo);
+            }
         }
         if (req.getFirstName() != null) employee.setFirstName(req.getFirstName());
         if (req.getLastName() != null) employee.setLastName(req.getLastName());

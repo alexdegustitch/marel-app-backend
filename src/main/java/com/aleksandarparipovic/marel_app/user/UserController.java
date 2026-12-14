@@ -31,6 +31,7 @@ public class UserController {
     private final MailingListService mailingListService;
     private final CurrentUserService currentUserService;
     private final UserActivityService userActivityService;
+    private final com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService passwordConfirmationService;
 
     @GetMapping("/me")
     public ResponseEntity<UserDto> getCurrentUser() {
@@ -206,15 +207,31 @@ public class UserController {
         return ResponseEntity.ok(userService.linkEmployee(id, request.employeeId()));
     }
 
-    /** Cut the link. The account stays; it simply stops being a worker's. */
-    @DeleteMapping("/{id}/employee")
+    /**
+     * Cut the link. The account stays; it simply stops being a worker's.
+     *
+     * <p>Signed with the caller's password (owner, 2026-12-14): the link is what
+     * decides whose payslips an account sees, and a worker gets a different
+     * account only after this one has been let go of on purpose. POST rather
+     * than DELETE so the password travels in an ordinary body.
+     */
+    @PostMapping("/{id}/employee/unlink")
     @PreAuthorize("@perm.has('USER_EMPLOYEE_LINK')")
-    public ResponseEntity<UserDto> unlinkEmployee(@PathVariable Long id) {
+    public ResponseEntity<UserDto> unlinkEmployee(
+            @PathVariable Long id,
+            @RequestBody @Valid EmployeeUnlinkRequest request,
+            org.springframework.security.core.Authentication authentication
+    ) {
+        passwordConfirmationService.confirm(authentication, request.password());
         return ResponseEntity.ok(userService.unlinkEmployee(id));
     }
 
-    /** Which worker. Never null — removing the link is the DELETE above. */
+    /** Which worker. Never null — removing the link is the unlink route above. */
     public record EmployeeLinkRequest(@jakarta.validation.constraints.NotNull Long employeeId) {
+    }
+
+    public record EmployeeUnlinkRequest(
+            @jakarta.validation.constraints.NotBlank(message = "Lozinka je obavezna.") String password) {
     }
 
     @DeleteMapping("/{id}")

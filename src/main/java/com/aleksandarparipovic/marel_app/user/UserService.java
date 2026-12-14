@@ -425,7 +425,10 @@ public class UserService {
         return UserMapper.toDto(userRepository.save(user));
     }
 
-    /** Cut the link. The account stays; it simply stops being a worker's. */
+    /**
+     * Cut the link. The account stays; it simply stops being a worker's.
+     * The password was already confirmed at the controller.
+     */
     @Transactional
     public UserDto unlinkEmployee(Long userId) {
         User user = userRepository.findById(userId)
@@ -452,8 +455,16 @@ public class UserService {
      *   <li>a worker who does not exist;
      *   <li>a worker who already has a different account. The database enforces
      *       this too (uq_users_employee_id); this is so the person doing it is
-     *       told whose account is in the way.
+     *       told whose account is in the way;
+     *   <li>an account that already belongs to a DIFFERENT worker. Moving it
+     *       would silently cut the old link, and cutting a link is signed with a
+     *       password (owner, 2026-12-14) — so the old one is let go of first,
+     *       on purpose, and only then is the account free.
      * </ul>
+     *
+     * <p>Unlinking is not done here at all: it goes through
+     * {@link #unlinkEmployee}, behind the route that asks for the password.
+     * The general account PATCH refuses it rather than becoming the way around.
      */
     private void applyEmployeeLink(User user, UserUpdateRequest request) {
         boolean unlink = Boolean.TRUE.equals(request.getUnlinkEmployee());
@@ -464,8 +475,8 @@ public class UserService {
         }
 
         if (unlink) {
-            user.setEmployee(null);
-            return;
+            throw new IllegalArgumentException(
+                    "Veza sa radnikom se raskida na stranici radnika, uz potvrdu lozinkom.");
         }
 
         if (request.getEmployeeId() == null) {
@@ -480,8 +491,16 @@ public class UserService {
                 .filter(existing -> !existing.getId().equals(user.getId()))
                 .ifPresent(existing -> {
                     throw new ConflictException("Radnik " + employee.getFullName()
-                            + " je već povezan sa nalogom „" + existing.getUsername() + "”.");
+                            + " je već povezan sa nalogom „" + existing.getUsername()
+                            + "”. Prvo raskinite tu vezu.");
                 });
+
+        Employee current = user.getEmployee();
+        if (current != null && !current.getId().equals(employee.getId())) {
+            throw new ConflictException("Nalog „" + user.getUsername()
+                    + "” je već povezan sa radnikom " + current.getFullName()
+                    + ". Prvo raskinite tu vezu.");
+        }
 
         user.setEmployee(employee);
     }

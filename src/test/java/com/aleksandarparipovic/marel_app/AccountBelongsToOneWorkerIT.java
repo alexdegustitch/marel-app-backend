@@ -139,12 +139,33 @@ class AccountBelongsToOneWorkerIT extends AbstractIntegrationTest {
         assertThat(userService.update(account.getId(), renameOnly).getEmployeeId())
                 .isEqualTo(worker.getId());
 
+        // Cutting it is its own route, signed with a password — the general
+        // PATCH refuses rather than being the way around it.
         UserUpdateRequest unlink = new UserUpdateRequest();
         unlink.setUnlinkEmployee(true);
-        UserDto cutLoose = userService.update(account.getId(), unlink);
+        assertThatThrownBy(() -> userService.update(account.getId(), unlink))
+                .isInstanceOf(IllegalArgumentException.class);
 
+        UserDto cutLoose = userService.unlinkEmployee(account.getId());
         assertThat(cutLoose.getEmployeeId()).isNull();
         assertThat(cutLoose.getEmployeeName()).isNull();
+    }
+
+    @Test
+    @DisplayName("an account linked to one worker is not moved to another")
+    void linkedAccountIsNotMoved() {
+        Employee first = aWorker();
+        Employee second = aWorker();
+        UserDto account = anAccount();
+        userService.update(account.getId(), linkTo(first.getId()));
+
+        assertThatThrownBy(() -> userService.linkEmployee(account.getId(), second.getId()))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining(first.getFullName());
+
+        userService.unlinkEmployee(account.getId());
+        assertThat(userService.linkEmployee(account.getId(), second.getId()).getEmployeeId())
+                .isEqualTo(second.getId());
     }
 
     @Test
@@ -201,8 +222,12 @@ class AccountBelongsToOneWorkerIT extends AbstractIntegrationTest {
     }
 
     private void signedInAs(String roleName) {
+        signedInAs(roleName, "u");
+    }
+
+    private void signedInAs(String roleName, String username) {
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken("u", "p",
+                new UsernamePasswordAuthenticationToken(username, "p",
                         java.util.List.of(new SimpleGrantedAuthority("ROLE_" + roleName))));
     }
 
@@ -240,9 +265,17 @@ class AccountBelongsToOneWorkerIT extends AbstractIntegrationTest {
         UserDto account = anAccount();
         userService.update(account.getId(), linkTo(worker.getId()));
 
-        signedInAs("supervisor");
+        // The caller signs it with their own password; a wrong one is refused.
+        UserDto caller = anAccount();
+        signedInAs("supervisor", caller.getUsername());
 
-        assertThat(userController.unlinkEmployee(account.getId()).getBody().getEmployeeId()).isNull();
+        assertThatThrownBy(() -> userController.unlinkEmployee(account.getId(),
+                new UserController.EmployeeUnlinkRequest("pogresna"), SecurityContextHolder.getContext().getAuthentication()))
+                .isInstanceOf(com.aleksandarparipovic.marel_app.common.WrongPasswordException.class);
+
+        assertThat(userController.unlinkEmployee(account.getId(),
+                new UserController.EmployeeUnlinkRequest("Test1234"),
+                SecurityContextHolder.getContext().getAuthentication()).getBody().getEmployeeId()).isNull();
     }
 
     @Test
