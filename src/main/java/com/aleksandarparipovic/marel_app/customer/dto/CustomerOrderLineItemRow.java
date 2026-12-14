@@ -17,6 +17,8 @@ public record CustomerOrderLineItemRow(
         String productName,
         String productCode,
         String productDescription,
+        /** The line's variant as its option values only ("Prohrom / Al"); null without one. */
+        String variantValues,
         Integer quantity,
         String note,
         boolean matched,

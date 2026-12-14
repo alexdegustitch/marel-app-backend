@@ -74,6 +74,15 @@ public class ProductVariant {
         if (label != null && !label.isBlank()) {
             return label;
         }
+        return valuesLabel();
+    }
+
+    /**
+     * Only the option values, in attribute order: "Prohrom / Al". Never the
+     * hand-given label and never the attribute names — for places with room
+     * for nothing more than a parenthesis after the product's name.
+     */
+    public String valuesLabel() {
         return values.stream()
                 .sorted(java.util.Comparator
                         .comparing((ProductVariantValue v) -> v.getAttribute().getSortOrder())

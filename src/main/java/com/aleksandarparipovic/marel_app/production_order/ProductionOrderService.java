@@ -1684,11 +1684,22 @@ public class ProductionOrderService {
                 productName,
                 product.getProductCode(),
                 lineItem.getProductDescription(),
+                variantValues(lineItem),
                 lineItem.getQuantity(),
                 lineItem.getNote(),
                 matched,
                 notes
         );
+    }
+
+    /** The line's variant as values only; null for a line without one (or a variant without values). */
+    private static String variantValues(ProductionOrderLineItem lineItem) {
+        var variant = lineItem.getProductVariant();
+        if (variant == null) {
+            return null;
+        }
+        String values = variant.valuesLabel();
+        return values.isBlank() ? null : values;
     }
 
     /**
