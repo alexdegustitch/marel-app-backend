@@ -31,4 +31,10 @@ public interface EmployeeRecordInfo {
 
     /** When the karton was withdrawn, or null while it is live. See V73. */
     Instant getArchivedAt();
+
+    /**
+     * V101 — the worker's profile photo (best first, as the employee list picks
+     * it), null when there is none; the month list shows it instead of initials.
+     */
+    Long getPhotoFileId();
 }

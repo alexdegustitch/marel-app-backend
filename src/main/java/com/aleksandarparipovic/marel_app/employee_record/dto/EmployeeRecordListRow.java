@@ -24,7 +24,9 @@ public record EmployeeRecordListRow(
         BigDecimal approvedPerformanceRate,
         /** Set only on the archived view; null for a live karton. */
         Instant archivedAt,
-        List<ShiftGlance> recentShifts
+        List<ShiftGlance> recentShifts,
+        /** V101 — the worker's profile photo; null when there is none. */
+        Long photoFileId
 ) {
 
     public record ShiftGlance(
@@ -58,6 +60,7 @@ public record EmployeeRecordListRow(
                 info.getTotalWeightedNormMinutes(),
                 info.getApprovedPerformanceRate(),
                 info.getArchivedAt(),
-                recentShifts);
+                recentShifts,
+                info.getPhotoFileId());
     }
 }

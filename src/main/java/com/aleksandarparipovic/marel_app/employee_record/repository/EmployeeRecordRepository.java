@@ -82,7 +82,12 @@ public interface EmployeeRecordRepository extends JpaRepository<EmployeeRecord, 
             mr.total_shift_minutes AS totalShiftMinutes,
             mr.total_weighted_norm_minutes AS totalWeightedNormMinutes,
             mr.approved_performance_rate AS approvedPerformanceRate,
-            er.archived_at               AS archivedAt
+            er.archived_at               AS archivedAt,
+            (SELECT i.file_id
+               FROM images i
+              WHERE i.employee_id = e.id
+              ORDER BY i.is_primary DESC, i.sort_order ASC, i.id ASC
+              LIMIT 1) AS photoFileId
         FROM employee_records er
         JOIN employees e ON e.id = er.employee_id
         JOIN departments d ON d.id = e.department_id
@@ -332,7 +337,12 @@ public interface EmployeeRecordRepository extends JpaRepository<EmployeeRecord, 
                (SELECT cs.code FROM employee_compensation_scheme_history h
                          JOIN compensation_schemes cs ON cs.id = h.compensation_scheme_id
                         WHERE h.employee_id = e.id AND h.valid_until IS NULL AND h.archived_at IS NULL
-                        LIMIT 1) AS employeeSchemeCode
+                        LIMIT 1) AS employeeSchemeCode,
+               (SELECT i.file_id
+                  FROM images i
+                 WHERE i.employee_id = e.id
+                 ORDER BY i.is_primary DESC, i.sort_order ASC, i.id ASC
+                 LIMIT 1) AS photoFileId
         FROM employees e
         JOIN departments d ON d.id = e.department_id
         LEFT JOIN employees_bonus_history eb

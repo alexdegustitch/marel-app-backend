@@ -22,4 +22,10 @@ public interface EmployeeWithoutRecord {
     String getEmployeeBonus();
 
     String getEmployeeSchemeCode();
+
+    /**
+     * V101 — the worker's profile photo (best first, as the employee list picks
+     * it), null when there is none; the month list shows it instead of initials.
+     */
+    Long getPhotoFileId();
 }
