@@ -6,6 +6,7 @@ import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
 import com.aleksandarparipovic.marel_app.bonus.BonusCategory;
 import com.aleksandarparipovic.marel_app.compensation_scheme.CompensationScheme;
 import com.aleksandarparipovic.marel_app.compensation_scheme.CompensationSchemeRepository;
+import com.aleksandarparipovic.marel_app.compensation_scheme.MonthlyBonusPolicy;
 import com.aleksandarparipovic.marel_app.department_head.EmployeeRowEnricher;
 import com.aleksandarparipovic.marel_app.department_head.DepartmentHeadPeriod;
 import com.aleksandarparipovic.marel_app.department_head.DepartmentHeadPeriodRepository;
@@ -79,6 +80,7 @@ public class EmployeeService {
     private final EmployeePayrollValueService employeePayrollValueService;
     private final CurrentUserService currentUserService;
     private final CompensationSchemeRepository schemeRepository;
+    private final MonthlyBonusPolicy monthlyBonusPolicy;
     private final DepartmentHeadPeriodRepository departmentHeadPeriodRepository;
     private final ShiftRepository shiftRepository;
     private final com.aleksandarparipovic.marel_app.recalc_queue.AffectedMonthsRecalculator employeeRowRecalculator;
@@ -195,9 +197,12 @@ public class EmployeeService {
         // no transport at all, whatever the form said.
         recordInitialTransport(employee);
 
-        // The bonus category is meaningful only under a scheme that earns a
-        // performance bonus. Under one that does not, the form disables the field
-        // and sends nothing.
+        // The bonus category is meaningful only under a scheme that pays the
+        // MONTHLY bonus — its MONTHLY_BONUS line (MonthlyBonusPolicy), not
+        // allows_performance_bonus: a foreign worker in montaža may have the
+        // monthly bonus without the performance bonus (owner, 2026-12-14).
+        // Under a scheme that does not pay it, the form disables the field and
+        // sends nothing.
         //
         // Even under such a scheme it is OPTIONAL (owner's rule, 2026-12-09): the
         // scheme says the worker CAN earn a bonus, the category is what grants
@@ -206,7 +211,8 @@ public class EmployeeService {
         CompensationScheme chosenScheme = schemeRepository.findById(request.getCompensationSchemeId())
                 .orElseThrow(() -> new EntityNotFoundException(
                         "Način obračuna ne postoji: " + request.getCompensationSchemeId()));
-        boolean bonusApplies = Boolean.TRUE.equals(chosenScheme.getAllowsPerformanceBonus());
+        // Asked for today: the category is opened today (startDate below).
+        boolean bonusApplies = monthlyBonusPolicy.paysMonthlyBonus(chosenScheme.getId(), LocalDate.now());
 
         if (bonusApplies && request.getCategoryId() != null && request.getCategoryId() > 0) {
             BonusCategory category = bonusCategoryRepository.findById(request.getCategoryId())
@@ -589,7 +595,16 @@ public class EmployeeService {
     public EmployeeDetailDto getEmployeeDetail(Long id) {
         Employee employee = repository.findByIdWithDetails(id)
                 .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen (id: " + id + ")."));
-        return new EmployeeDetailDto(employee, employmentPeriodService.canEditEmploymentStart(id));
+        Long openSchemeId = employee.getCompensationSchemePeriods() == null ? null
+                : employee.getCompensationSchemePeriods().stream()
+                        .filter(h -> h.getValidUntil() == null && h.getArchivedAt() == null)
+                        .map(h -> h.getCompensationScheme().getId())
+                        .findFirst()
+                        .orElse(null);
+        Boolean paysMonthlyBonus = openSchemeId == null ? null
+                : monthlyBonusPolicy.paysMonthlyBonus(openSchemeId, LocalDate.now());
+        return new EmployeeDetailDto(employee, employmentPeriodService.canEditEmploymentStart(id),
+                paysMonthlyBonus);
     }
 
     /**

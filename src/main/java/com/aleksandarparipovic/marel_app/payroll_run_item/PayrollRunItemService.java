@@ -3316,12 +3316,26 @@ public class PayrollRunItemService {
         // The base bonus and the hours tier are a rule, not a number somebody types
         // in every month. An override still wins: totalBonusAmountOverridden is
         // checked exactly as meal and transport are.
-        boolean bonusAllowed = allowsAdjustmentCode(scope, CAT_CODE_BONUS)
-                && (scope == null || scope.allowsPerformanceBonus());
+        //
+        // WHETHER THE SCHEME PAYS IT is the scheme's MONTHLY_BONUS line in the
+        // adjustment matrix — excluded, or ZERO for commercial staff — and NOT
+        // allows_performance_bonus, which is the bonus on top of each worked
+        // category (§7a). Reading that flag here too is what made it impossible
+        // to give a foreign worker in montaža the monthly bonus without also
+        // giving them the performance bonus (owner, 2026-12-14). Who among the
+        // scheme's workers gets it is still their bonus category.
+        //
+        // bonusAllowed below is false for ZERO as well as for an excluded line —
+        // exactly what it was for commercial staff when this read the flag — so
+        // the line handling after it is unchanged for every existing scheme.
+        EffectiveComponentConfig bonusConfig = scope == null ? null
+                : scope.componentConfigByCode(CAT_CODE_BONUS);
+        boolean bonusForcedZero = bonusConfig != null && bonusConfig.isForcedZero();
+        boolean bonusAllowed = allowsAdjustmentCode(scope, CAT_CODE_BONUS) && !bonusForcedZero;
         ComponentResult bonus = bonusAllowed
                 ? calculatorRegistry.require(CalculationKeys.MONTHLY_BONUS_FROM_RULES)
                         .calculate(calcContext)
-                : ComponentResult.zero(scope != null && !scope.allowsPerformanceBonus()
+                : ComponentResult.zero(bonusForcedZero
                         ? "SCHEME_PAYS_NO_BONUS" : "EXCLUDED_BY_SCHEME");
 
         // THE BONUS HAS TWO NAMED PARTS AND THE LINE CARRIES BOTH.

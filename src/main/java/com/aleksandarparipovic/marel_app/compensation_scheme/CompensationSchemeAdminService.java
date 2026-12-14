@@ -30,14 +30,30 @@ public class CompensationSchemeAdminService {
     private final CompensationSchemeRepository repository;
     private final EmployeeCompensationSchemeHistoryRepository historyRepository;
     private final PasswordConfirmationService passwordConfirmation;
+    private final MonthlyBonusPolicy monthlyBonusPolicy;
 
     /** Every scheme, archived ones included — the catalogue's own listing. */
     @Transactional(readOnly = true)
     public List<CompensationSchemeDto> listAll() {
         return repository.findAll().stream()
                 .sorted((a, b) -> a.getCode().compareToIgnoreCase(b.getCode()))
-                .map(CompensationSchemeDto::from)
+                .map(this::toDto)
                 .toList();
+    }
+
+    /** The schemes the employee pickers offer — active and not archived. */
+    @Transactional(readOnly = true)
+    public List<CompensationSchemeDto> listAssignable() {
+        return repository.findByIsActiveTrueAndArchivedAtIsNullOrderByCodeAsc().stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    /** The DTO with the monthly-bonus answer in force today. */
+    private CompensationSchemeDto toDto(CompensationScheme scheme) {
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Belgrade"));
+        return CompensationSchemeDto.from(scheme,
+                monthlyBonusPolicy.paysMonthlyBonus(scheme.getId(), today));
     }
 
     @Transactional
@@ -46,7 +62,7 @@ public class CompensationSchemeAdminService {
                 .orElseThrow(() -> new IllegalArgumentException("Tip obračuna nije pronađen."));
         String trimmed = note == null ? null : note.trim();
         scheme.setNote(trimmed == null || trimmed.isEmpty() ? null : trimmed);
-        return CompensationSchemeDto.from(repository.save(scheme));
+        return toDto(repository.save(scheme));
     }
 
     /** Archive, signed with the caller's re-typed password. */

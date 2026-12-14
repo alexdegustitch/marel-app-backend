@@ -17,7 +17,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CompensationSchemeController {
 
-    private final CompensationSchemeRepository repository;
     private final CompensationSchemeAdminService adminService;
 
     /**
@@ -33,10 +32,7 @@ public class CompensationSchemeController {
         if (includeArchived) {
             return ResponseEntity.ok(adminService.listAll());
         }
-        return ResponseEntity.ok(
-                repository.findByIsActiveTrueAndArchivedAtIsNullOrderByCodeAsc().stream()
-                        .map(CompensationSchemeDto::from)
-                        .toList());
+        return ResponseEntity.ok(adminService.listAssignable());
     }
 
     /** The note is the one editable field — codes and flags stay seeded constants. */

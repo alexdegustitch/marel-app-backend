@@ -77,6 +77,13 @@ public class EmployeeDetailDto {
     private final String schemeCode;
     private final String schemeName;
     private final Boolean allowsPerformanceBonus;
+    /**
+     * Whether today's scheme pays the MONTHLY bonus (its MONTHLY_BONUS line,
+     * MonthlyBonusPolicy) — separate from allowsPerformanceBonus since a foreign
+     * worker may have the one without the other (2026-12-14). Null when there is
+     * no open scheme or the caller did not ask.
+     */
+    private final Boolean paysMonthlyBonus;
     /** Document language. Never derived from {@code foreigner}. */
     private final String preferredLocale;
 
@@ -117,7 +124,12 @@ public class EmployeeDetailDto {
     }
 
     public EmployeeDetailDto(Employee e, boolean employmentStartEditable) {
+        this(e, employmentStartEditable, null);
+    }
+
+    public EmployeeDetailDto(Employee e, boolean employmentStartEditable, Boolean paysMonthlyBonus) {
         this.employmentStartEditable = employmentStartEditable;
+        this.paysMonthlyBonus = paysMonthlyBonus;
 
         LocalDate today = LocalDate.now();
         LocalDate probationEnd = e.getProbationEndDate();

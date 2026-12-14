@@ -23,7 +23,9 @@ import java.util.Set;
  *                               configuration, keyed by category id. A category
  *                               missing from this map has no rule, which is an
  *                               incomplete configuration rather than a default
- * @param allowsPerformanceBonus whether category bonus amounts are paid
+ * @param allowsPerformanceBonus whether category bonus amounts are paid — the
+ *                               bonus on top of worked categories, NOT the
+ *                               monthly bonus (see {@link #componentConfigByCode})
  */
 public record PayrollSchemeScope(
         Long compensationSchemeId,
@@ -47,6 +49,20 @@ public record PayrollSchemeScope(
     public boolean allowsAdjustmentCategory(Long categoryId) {
         EffectiveComponentConfig config = componentsByCategoryId.get(categoryId);
         return config != null && config.allowed();
+    }
+
+    /**
+     * The resolved configuration for the line with this category code, or
+     * {@code null} when no such line is known to the scope.
+     */
+    public EffectiveComponentConfig componentConfigByCode(String code) {
+        if (code == null) {
+            return null;
+        }
+        return componentsByCategoryId.values().stream()
+                .filter(c -> code.equals(c.categoryCode()))
+                .findFirst()
+                .orElse(null);
     }
 
     /** The resolved configuration for one line, or {@code null} if it has no rule. */

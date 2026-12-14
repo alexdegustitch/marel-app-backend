@@ -435,6 +435,9 @@ class PayrollGoldenSnapshotIT extends AbstractIntegrationTest {
         var scenario = fixture.scenario()
                 .scheme("IT-COMMERCIAL")
                 .build();
+        // Production's commercial row: the line exists and is always zero. Since
+        // 2026-12-14 that ROW, not allows_performance_bonus, is what zeroes it.
+        fixture.forceZero("IT-COMMERCIAL", "MONTHLY_BONUS");
 
         PayrollRunItem item = calculate(scenario);
 
@@ -1613,6 +1616,13 @@ class PayrollGoldenSnapshotIT extends AbstractIntegrationTest {
         fixture.bonusCategory(scenario.employee(), "4000.00");
         fixture.bonusMinHours(YearMonth.of(2026, 9), 100);
 
+        // The line exists (the run was initialised while it was allowed) and is
+        // excluded now, as production's matrix excludes it up to November 2026
+        // (V106). Since 2026-12-14 that rule, not allows_performance_bonus, is
+        // what withholds the monthly bonus.
+        fixture.deny(CompensationSchemeCodes.FOREIGN_FIXED_COEFFICIENT, fixture.catalogue().stream()
+                .filter(c -> "MONTHLY_BONUS".equals(c.getCode())).findFirst().orElseThrow());
+
         // Leave a figure on the line, as a run initialised before the scheme change
         // would have. neutraliseExcludedAdjustments zeroes it at the END of the
         // recalculation — long after the bonus block used to read it.
@@ -1913,10 +1923,11 @@ class PayrollGoldenSnapshotIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("17c. a scheme that pays no hourly bonus zeroes the line, rules or not")
+    @DisplayName("17c. a scheme whose bonus line is forced to zero pays nothing, category or not")
     void aSchemeWithoutBonusPaysNothing() {
         fixture.ensureScheme("IT-COMM-2", "Komercijala", true, false);
         var scenario = fixture.scenario().scheme("IT-COMM-2").build();
+        fixture.forceZero("IT-COMM-2", "MONTHLY_BONUS");
         fixture.bonusCategory(scenario.employee(), "5000.00");
         fixture.bonusMinHours(YearMonth.of(2026, 9), 160);
 
@@ -1927,6 +1938,55 @@ class PayrollGoldenSnapshotIT extends AbstractIntegrationTest {
                 .findByItemIdAndCategoryCode(item.getId(), "MONTHLY_BONUS")
                 .orElseThrow().getCalculationInputs())
                 .containsEntry("reason", "SCHEME_PAYS_NO_BONUS");
+    }
+
+    @Test
+    @DisplayName("17c2. no performance bonus, but the bonus line allowed: a category earns the monthly bonus")
+    void monthlyBonusIsNotThePerformanceBonus() {
+        // A foreign worker in montaža (owner, 2026-12-14): the scheme pays no bonus
+        // on top of worked categories, yet its MONTHLY_BONUS line is allowed, so
+        // the bonus category grants the monthly bonus as it does for anybody.
+        fixture.ensureScheme("IT-FOREIGN-MB", "Strani radnik", true, false);
+        var scenario = fixture.scenario().scheme("IT-FOREIGN-MB").build();
+        fixture.bonusCategory(scenario.employee(), "5000.00");
+        fixture.bonusMinHours(YearMonth.of(2026, 9), 160);
+
+        PayrollRunItem item = calculate(scenario);
+
+        assertThat(bonusBase(item)).isEqualByComparingTo("5000.00");
+        assertThat(categoryRow(item, scenario.workCategory()).getBonusAmount())
+                .as("the performance bonus stays off")
+                .isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    @DisplayName("17c3. same scheme, no bonus category: no monthly bonus at all")
+    void monthlyBonusStillNeedsACategory() {
+        fixture.ensureScheme("IT-FOREIGN-MB2", "Strani radnik", true, false);
+        var scenario = fixture.scenario().scheme("IT-FOREIGN-MB2").build();
+        fixture.bonusMinHours(YearMonth.of(2026, 9), 160);
+
+        PayrollRunItem item = calculate(scenario);
+
+        assertThat(bonusTotal(item)).isEqualByComparingTo("0.00");
+        assertThat(adjustmentRepository
+                .findByItemIdAndCategoryCode(item.getId(), "MONTHLY_BONUS")
+                .orElseThrow().getCalculationInputs())
+                .containsEntry("reason", "NO_BONUS_CATEGORY_FOR_EMPLOYEE");
+    }
+
+    @Test
+    @DisplayName("17c4. a scheme that excludes the bonus line pays nothing, category or not")
+    void anExcludedBonusLinePaysNothing() {
+        fixture.ensureScheme("IT-FOREIGN-NB", "Strani radnik", true, false);
+        var scenario = fixture.scenario().scheme("IT-FOREIGN-NB")
+                .denyAdjustment("MONTHLY_BONUS").build();
+        fixture.bonusCategory(scenario.employee(), "5000.00");
+        fixture.bonusMinHours(YearMonth.of(2026, 9), 160);
+
+        PayrollRunItem item = calculate(scenario);
+
+        assertThat(bonusTotal(item)).isEqualByComparingTo("0.00");
     }
 
     @Test

@@ -15,17 +15,24 @@ public record CompensationSchemeDto(
          * so a scheme added tomorrow behaves correctly with no UI change.
          */
         Boolean allowsPerformanceBonus,
+        /**
+         * Whether the scheme pays the MONTHLY bonus today — its MONTHLY_BONUS line
+         * in the adjustment matrix (MonthlyBonusPolicy), not allowsPerformanceBonus.
+         * The create form enables the bonus category on THIS.
+         */
+        Boolean paysMonthlyBonus,
         String note,
         Boolean isActive,
         OffsetDateTime archivedAt
 ) {
-    public static CompensationSchemeDto from(CompensationScheme scheme) {
+    public static CompensationSchemeDto from(CompensationScheme scheme, boolean paysMonthlyBonus) {
         return new CompensationSchemeDto(
                 scheme.getId(),
                 scheme.getCode(),
                 scheme.getName(),
                 scheme.getAllowUnmappedCategories(),
                 scheme.getAllowsPerformanceBonus(),
+                paysMonthlyBonus,
                 scheme.getNote(),
                 scheme.getIsActive(),
                 scheme.getArchivedAt());
