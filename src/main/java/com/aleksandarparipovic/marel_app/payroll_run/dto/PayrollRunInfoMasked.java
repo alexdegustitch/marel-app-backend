@@ -29,6 +29,7 @@ public class PayrollRunInfoMasked implements PayrollRunInfoDto {
     private final BigDecimal netPayableAmount;
     private final Long monthlyReportId;
     private final Instant updatedAt;
+    private final Long photoFileId;
 
     /** The same row with both amounts withheld and the status made visible. */
     public static PayrollRunInfoMasked withoutAmounts(PayrollRunInfoDto row, String visibleStatus) {
@@ -42,6 +43,7 @@ public class PayrollRunInfoMasked implements PayrollRunInfoDto {
                 null,
                 null,
                 row.getMonthlyReportId(),
-                row.getUpdatedAt());
+                row.getUpdatedAt(),
+                row.getPhotoFileId());
     }
 }

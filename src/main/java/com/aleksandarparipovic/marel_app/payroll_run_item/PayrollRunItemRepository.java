@@ -155,7 +155,12 @@ public interface PayrollRunItemRepository extends JpaRepository<PayrollRunItem, 
             pri.total_net_earnings  AS totalNetEarnings,
             pri.net_payable_amount  AS netPayableAmount,
             pri.monthly_report_id   AS monthlyReportId,
-            MAX(epriu.last_activity_at) AS updatedAt
+            MAX(epriu.last_activity_at) AS updatedAt,
+            (SELECT i.file_id
+               FROM images i
+              WHERE i.employee_id = e.id
+              ORDER BY i.is_primary DESC, i.sort_order ASC, i.id ASC
+              LIMIT 1)          AS photoFileId
         FROM payroll_run_items pri
         JOIN employees e    ON e.id  = pri.employee_id
         JOIN departments d  ON d.id  = e.department_id

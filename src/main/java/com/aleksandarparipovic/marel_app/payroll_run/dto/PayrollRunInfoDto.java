@@ -14,6 +14,13 @@ public interface PayrollRunInfoDto {
     BigDecimal getNetPayableAmount();
     Long getMonthlyReportId();
     Instant getUpdatedAt();
+
+    /**
+     * V101 — the employee's profile photo (best first, as the employee list
+     * picks it), null when there is none. Not payroll data: it is shown to
+     * every reader of the list, the masked one included.
+     */
+    Long getPhotoFileId();
 }
 
 
