@@ -8,6 +8,8 @@ import com.aleksandarparipovic.marel_app.customer.dto.CustomerOrderRow;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderService;
+import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
+import com.aleksandarparipovic.marel_app.production_order.repository.ProductionOrderRepository;
 import com.aleksandarparipovic.marel_app.production_order.dto.ProductionOrderCreateRequest;
 import com.aleksandarparipovic.marel_app.production_order.dto.ProductionOrderDetailDto;
 import com.aleksandarparipovic.marel_app.production_order_line_item.ProductionOrderLineItem;
@@ -67,6 +69,7 @@ class CustomerOrdersPageIT extends AbstractIntegrationTest {
     @Autowired private CustomerService customerService;
     @Autowired private ProductionOrderService productionOrderService;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductionOrderRepository productionOrderRepository;
     @Autowired private ProductionOrderLineItemRepository lineItemRepository;
     @Autowired private ProductionOrderLineItemNoteRepository lineItemNoteRepository;
 
@@ -174,6 +177,23 @@ class CustomerOrdersPageIT extends AbstractIntegrationTest {
         assertThat(codesOf(productionOrderService.getCustomerOrders(
                 customer.getId(), null, Sort.Direction.DESC, "napraviMiGresku", 0, 25)))
                 .containsExactly(newer.code(), older.code());
+    }
+
+    @Test
+    @DisplayName("activeOnly leaves out delivered orders — the list's \"aktivni\" and the panel agree")
+    void activeOnlyLeavesOutDelivered() {
+        CustomerDto customer = aCustomer();
+        ProductionOrderDetailDto running = anOrder(customer.getId(), LocalDate.of(2026, 2, 1), null, null);
+        ProductionOrderDetailDto delivered = anOrder(customer.getId(), LocalDate.of(2026, 3, 1), null, null);
+        var closed = productionOrderRepository.findById(delivered.id()).orElseThrow();
+        closed.setStatus(ProductionOrderStatus.DELIVERED);
+        productionOrderRepository.saveAndFlush(closed);
+
+        assertThat(codesOf(productionOrderService.getCustomerOrders(
+                customer.getId(), null, true, Sort.Direction.DESC, "orderDate", 0, 25)))
+                .containsExactly(running.code());
+        assertThat(codesOf(ordersOf(customer.getId(), null)))
+                .containsExactly(delivered.code(), running.code());
     }
 
     // ── The search ─────────────────────────────────────────────────────

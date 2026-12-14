@@ -1525,6 +1525,23 @@ public class ProductionOrderService {
             int page,
             int size
     ) {
+        return getCustomerOrders(customerId, search, false, direction, sortBy, page, size);
+    }
+
+    /**
+     * As above; {@code activeOnly} narrows to the orders still in CREATED —
+     * the ones the customer list counts as "aktivni".
+     */
+    @Transactional(readOnly = true)
+    public Page<CustomerOrderRow> getCustomerOrders(
+            Long customerId,
+            String search,
+            boolean activeOnly,
+            Sort.Direction direction,
+            String sortBy,
+            int page,
+            int size
+    ) {
         if (!customerRepository.existsById(customerId)) {
             throw new EntityNotFoundException("Kupac nije pronađen (id=" + customerId + ")");
         }
@@ -1533,6 +1550,9 @@ public class ProductionOrderService {
 
         Specification<ProductionOrder> specification = ProductionOrderSpecifications.notArchived()
                 .and(ProductionOrderSpecifications.forCustomer(customerId));
+        if (activeOnly) {
+            specification = specification.and(ProductionOrderSpecifications.stillRunning());
+        }
         if (text != null) {
             specification = specification.and(ProductionOrderSpecifications.matchesText(text));
         }

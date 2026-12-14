@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.production_order.specification;
 import com.aleksandarparipovic.marel_app.customer.Customer;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrder;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderFieldMapper;
+import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
 import com.aleksandarparipovic.marel_app.production_order_line_item.ProductionOrderLineItem;
 import com.aleksandarparipovic.marel_app.production_order_line_item_note.ProductionOrderLineItemNote;
 import com.aleksandarparipovic.marel_app.production_order_line_item_quantity.ProductionOrderLineItemQuantity;
@@ -51,6 +52,14 @@ public final class ProductionOrderSpecifications {
 
     public static Specification<ProductionOrder> notArchived() {
         return (root, query, cb) -> cb.isNull(root.get("archivedAt"));
+    }
+
+    /**
+     * Orders still in CREATED — the work currently running. The same rule the
+     * customer list counts its "aktivni" by, so a count and the list behind it agree.
+     */
+    public static Specification<ProductionOrder> stillRunning() {
+        return (root, query, cb) -> cb.equal(root.get("status"), ProductionOrderStatus.CREATED);
     }
 
     /** The orders booked against one customer. */

@@ -110,18 +110,20 @@ public class CustomerController {
      * @param query     free text; blank or absent means no search
      * @param sortBy    {@code orderDate} (default) or {@code creationDate}
      * @param direction {@code DESC} (default) — newest first
+     * @param activeOnly true = only orders still in CREATED (the list's "aktivni")
      */
     @GetMapping("/{id}/production-orders")
     public ResponseEntity<Page<CustomerOrderRow>> productionOrders(
             @PathVariable Long id,
             @RequestParam(required = false) String query,
+            @RequestParam(defaultValue = "false") boolean activeOnly,
             @RequestParam(defaultValue = "DESC") Sort.Direction direction,
             @RequestParam(defaultValue = "orderDate") String sortBy,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size
     ) {
         return ResponseEntity.ok(
-                productionOrderService.getCustomerOrders(id, query, direction, sortBy, page, size));
+                productionOrderService.getCustomerOrders(id, query, activeOnly, direction, sortBy, page, size));
     }
 
     /**
