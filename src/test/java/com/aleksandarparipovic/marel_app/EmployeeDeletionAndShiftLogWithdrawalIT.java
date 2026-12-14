@@ -295,6 +295,29 @@ class EmployeeDeletionAndShiftLogWithdrawalIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("the worker's automatic-operation assignments go with them; the šifarnik default stays")
+    void autoOperationAssignmentsGoWithTheWorker() {
+        Setup s = setUp();
+        Long defaultId = ((Number) entityManager.createNativeQuery("""
+                INSERT INTO employee_auto_operations (employee_id, operation_id, coverage, duration_min)
+                VALUES (NULL, :op, 'SHIFT_END', 15) RETURNING id""")
+                .setParameter("op", s.operationId()).getSingleResult()).longValue();
+        entityManager.createNativeQuery("""
+                INSERT INTO employee_auto_operations (employee_id, operation_id)
+                VALUES (:e, :op)""")
+                .setParameter("e", s.employeeId()).setParameter("op", s.operationId()).executeUpdate();
+        entityManager.flush();
+        signIn(s.supervisorId());
+
+        deletionService.delete(s.employeeId(), PASSWORD);
+        entityManager.flush();
+
+        assertThat(count("SELECT COUNT(*) FROM employees WHERE id = :id", s.employeeId())).isZero();
+        assertThat(count("SELECT COUNT(*) FROM employee_auto_operations WHERE employee_id = :id", s.employeeId())).isZero();
+        assertThat(count("SELECT COUNT(*) FROM employee_auto_operations WHERE id = :id", defaultId)).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("a payroll handed over refuses the delete, and a wrong password refuses it first")
     void closedPayrollAndWrongPassword() {
         Setup s = setUp();

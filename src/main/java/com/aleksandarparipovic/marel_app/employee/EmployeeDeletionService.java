@@ -174,6 +174,9 @@ public class EmployeeDeletionService {
         exec("DELETE FROM employee_leave_periods WHERE employee_id = :id", employeeId);
         exec("DELETE FROM employee_shift_time_periods WHERE employee_id = :id", employeeId);
         exec("DELETE FROM employee_shift_break_periods WHERE employee_id = :id", employeeId);
+        // The person's automatic-operation assignments (V84). Šifarnik defaults
+        // have employee_id NULL and are untouched.
+        exec("DELETE FROM employee_auto_operations WHERE employee_id = :id", employeeId);
 
         // The profile photo (V101) — detached through the service so the stored
         // file goes with it; the FK cascade alone would leave the file orphaned.
