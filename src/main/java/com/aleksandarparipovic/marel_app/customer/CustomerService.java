@@ -17,10 +17,8 @@ import com.aleksandarparipovic.marel_app.customer.dto.CustomerStatsDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerTopProductRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerUpdateRequest;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerVariantTotalRow;
-import com.aleksandarparipovic.marel_app.customer.dto.SetDefaultMailingListRequest;
-import com.aleksandarparipovic.marel_app.mailing_list.MailingList;
-import com.aleksandarparipovic.marel_app.mailing_list.MailingListRepository;
-import com.aleksandarparipovic.marel_app.mailing_list.MailingListVisibility;
+import com.aleksandarparipovic.marel_app.customer_mailing_list.CustomerMailingList;
+import com.aleksandarparipovic.marel_app.customer_mailing_list.CustomerMailingListRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariant;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderStatus;
@@ -75,7 +73,7 @@ public class CustomerService {
     private final CustomerInsightsQueryRepository insights;
     private final CustomerMapper mapper;
     private final PasswordConfirmationService passwordConfirmation;
-    private final MailingListRepository mailingListRepository;
+    private final CustomerMailingListRepository customerMailingListRepository;
     private final ProductVariantRepository productVariantRepository;
 
     @Transactional
@@ -270,35 +268,6 @@ public class CustomerService {
     }
 
     /**
-     * Set or clear the list the order form preselects for this customer.
-     * GLOBAL lists only: a default somebody cannot use is a trap, and the
-     * picker offers private lists to nobody but their owner.
-     */
-    @Transactional
-    public CustomerDto setDefaultMailingList(Long id, SetDefaultMailingListRequest request) {
-        Customer customer = load(id);
-
-        if (request.mailingListId() == null) {
-            customer.setDefaultMailingList(null);
-            return mapper.toDto(customerRepository.save(customer));
-        }
-
-        MailingList list = mailingListRepository.findById(request.mailingListId())
-                .orElseThrow(() -> new EntityNotFoundException(
-                        "Mejling lista nije pronađena: " + request.mailingListId()));
-        if (list.isArchived()) {
-            throw new ConflictException("Arhivirana lista ne može biti podrazumevana za kupca.");
-        }
-        if (list.getVisibility() != MailingListVisibility.GLOBAL) {
-            throw new ConflictException(
-                    "Samo globalna (zajednička) lista može biti podrazumevana za kupca.");
-        }
-
-        customer.setDefaultMailingList(list);
-        return mapper.toDto(customerRepository.save(customer));
-    }
-
-    /**
      * What a picker offers: the active ones, by name.
      *
      * <p>Deactivated customers are left out on purpose — they are not somebody
@@ -307,9 +276,13 @@ public class CustomerService {
      */
     @Transactional(readOnly = true)
     public List<CustomerOptionDto> options() {
+        // One query for everybody's lists, never one per customer.
+        Map<Long, List<CustomerMailingList>> lists = customerMailingListRepository.findAllOfActiveCustomers()
+                .stream()
+                .collect(Collectors.groupingBy(row -> row.getCustomer().getId()));
         return customerRepository.findByIsActiveTrueOrderByNameAsc()
                 .stream()
-                .map(mapper::toOptionDto)
+                .map(c -> mapper.toOptionDto(c, lists.getOrDefault(c.getId(), List.of())))
                 .toList();
     }
 

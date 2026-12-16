@@ -60,15 +60,6 @@ public class Customer {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive = true;
 
-    /**
-     * The GLOBAL mailing list the order form preselects for this customer when
-     * no list has been chosen yet. A preselection only — attaching lists to an
-     * order still goes through the recipient flow and its access rules.
-     */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "default_mailing_list_id")
-    private com.aleksandarparipovic.marel_app.mailing_list.MailingList defaultMailingList;
-
     @Column(name = "archived_at", insertable = false)
     private OffsetDateTime archivedAt;
 

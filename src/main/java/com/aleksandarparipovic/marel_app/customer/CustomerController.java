@@ -14,7 +14,6 @@ import com.aleksandarparipovic.marel_app.customer.dto.CustomerStatsDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerTopProductRow;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerUpdateRequest;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerVariantTotalRow;
-import com.aleksandarparipovic.marel_app.customer.dto.SetDefaultMailingListRequest;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrderService;
 import com.aleksandarparipovic.marel_app.sample_order.SampleOrderService;
 import jakarta.validation.Valid;
@@ -179,19 +178,6 @@ public class CustomerController {
             @PathVariable Long productId
     ) {
         return ResponseEntity.ok(customerService.variantTotals(id, productId));
-    }
-
-    /**
-     * Set or clear the GLOBAL list the order form preselects for this
-     * customer. Its own endpoint, not a PATCH field — there null already
-     * means "leave it", and this value has to be clearable.
-     */
-    @PutMapping("/{id}/default-mailing-list")
-    public ResponseEntity<CustomerDto> setDefaultMailingList(
-            @PathVariable Long id,
-            @RequestBody SetDefaultMailingListRequest request
-    ) {
-        return ResponseEntity.ok(customerService.setDefaultMailingList(id, request));
     }
 
     @PatchMapping("/{id}")

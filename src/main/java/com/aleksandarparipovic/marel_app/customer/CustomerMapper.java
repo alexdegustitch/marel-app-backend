@@ -2,7 +2,10 @@ package com.aleksandarparipovic.marel_app.customer;
 
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerDto;
 import com.aleksandarparipovic.marel_app.customer.dto.CustomerOptionDto;
+import com.aleksandarparipovic.marel_app.customer_mailing_list.CustomerMailingList;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 @Component
 public class CustomerMapper {
@@ -20,16 +23,17 @@ public class CustomerMapper {
                 .phone(c.getPhone())
                 .active(c.getIsActive())
                 .archivedAt(c.getArchivedAt())
-                .defaultMailingListId(
-                        c.getDefaultMailingList() == null ? null : c.getDefaultMailingList().getId())
-                .defaultMailingListName(
-                        c.getDefaultMailingList() == null ? null : c.getDefaultMailingList().getName())
                 .build();
     }
 
-    public CustomerOptionDto toOptionDto(Customer c) {
+    /** @param mailingLists the customer's lists, the starred one first */
+    public CustomerOptionDto toOptionDto(Customer c, List<CustomerMailingList> mailingLists) {
         if (c == null) return null;
+        // What the form cannot attach is not offered — nor selected by itself.
+        List<CustomerMailingList> usable = mailingLists.stream().filter(CustomerMailingList::isUsable).toList();
         return new CustomerOptionDto(c.getId(), c.getName(), c.getCode(),
-                c.getDefaultMailingList() == null ? null : c.getDefaultMailingList().getId());
+                usable.stream().filter(CustomerMailingList::isPrimary).findFirst()
+                        .map(l -> l.getMailingList().getId()).orElse(null),
+                usable.stream().map(l -> l.getMailingList().getId()).toList());
     }
 }

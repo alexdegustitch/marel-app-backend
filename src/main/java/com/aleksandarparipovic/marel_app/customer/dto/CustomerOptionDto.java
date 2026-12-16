@@ -12,9 +12,15 @@ public record CustomerOptionDto(
         String name,
         String code,
         /**
-         * The customer's default GLOBAL mailing list, carried here so the order
-         * form can preselect it the moment the customer is picked, without a
-         * second request. Null = nothing to preselect.
+         * The customer's starred mailing list, carried here so the order form
+         * can select it the moment the customer is picked, without a second
+         * request. Null = nothing to select.
          */
-        Long defaultMailingListId
+        Long defaultMailingListId,
+        /**
+         * Every list defined for the customer that an order can use, the starred
+         * one first. Ids only: this endpoint is open to everyone signed in, and
+         * the form names the lists its user may read.
+         */
+        java.util.List<Long> mailingListIds
 ) {}
