@@ -17,6 +17,8 @@ public class BonusEligibilityRuleResponse {
     private final BigDecimal bonusValue;
     private final String note;
     private final Boolean isActive;
+    private final Boolean hoursManual;
+    private final Boolean activeManual;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
     private final OffsetDateTime archivedAt;
@@ -29,6 +31,8 @@ public class BonusEligibilityRuleResponse {
         this.bonusValue = entity.getBonusValue();
         this.note = entity.getNote();
         this.isActive = entity.getIsActive();
+        this.hoursManual = entity.getHoursManual();
+        this.activeManual = entity.getActiveManual();
         this.createdAt = entity.getCreatedAt();
         this.updatedAt = entity.getUpdatedAt();
         this.archivedAt = entity.getArchivedAt();

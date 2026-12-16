@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.bonus_eligibility_rules;
 
+import com.aleksandarparipovic.marel_app.bonus_calendar_sync.BonusCalendarSyncService;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.dto.BonusEligibilityRuleBulkUpdateRequest;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.dto.BonusEligibilityRuleRequest;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.dto.BonusEligibilityRuleResponse;
@@ -19,6 +20,7 @@ import java.util.List;
 public class BonusEligibilityRuleController {
 
     private final BonusEligibilityRuleService service;
+    private final BonusCalendarSyncService bonusCalendarSyncService;
 
     @GetMapping("/grouped-by-year")
     public ResponseEntity<List<BonusEligibilityRulesByYearDto>> findGroupedByYear() {
@@ -29,7 +31,15 @@ public class BonusEligibilityRuleController {
     public ResponseEntity<List<BonusEligibilityRuleResponse>> initializeForMonth(
             @RequestParam Integer year,
             @RequestParam Integer month) {
-        return ResponseEntity.ok(service.initializeForMonth(year, month));
+        return ResponseEntity.ok(bonusCalendarSyncService.createEligibilityRules(year, month));
+    }
+
+    /** Puts the month's hours and counted Saturdays back on the work calendar; amounts stay. */
+    @PostMapping("/reset-to-calendar")
+    public ResponseEntity<List<BonusEligibilityRuleResponse>> resetToCalendar(
+            @RequestParam Integer year,
+            @RequestParam Integer month) {
+        return ResponseEntity.ok(bonusCalendarSyncService.resetEligibilityRulesToCalendar(year, month));
     }
 
     @PutMapping("/bulk-update")

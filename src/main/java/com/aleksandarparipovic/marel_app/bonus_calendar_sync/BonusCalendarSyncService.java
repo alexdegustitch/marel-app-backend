@@ -3,6 +3,7 @@ package com.aleksandarparipovic.marel_app.bonus_calendar_sync;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.BonusEligibilityRule;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.BonusEligibilityRuleRepository;
 import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.BonusEligibilityRuleService;
+import com.aleksandarparipovic.marel_app.bonus_eligibility_rules.dto.BonusEligibilityRuleResponse;
 import com.aleksandarparipovic.marel_app.bonus_min_hours_rules.BonusMinHoursHistoryRecorder;
 import com.aleksandarparipovic.marel_app.bonus_min_hours_rules.BonusMinHoursRule;
 import com.aleksandarparipovic.marel_app.bonus_min_hours_rules.BonusMinHoursRuleHistory;
@@ -21,6 +22,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -118,6 +120,66 @@ public class BonusCalendarSyncService {
         return result;
     }
 
+    /**
+     * Creates a month's Saturday tiers with the hours the work calendar gives them, so they
+     * are right from the start instead of waiting at 0 h for the next calendar edit. A month
+     * without a calendar gets them at 0 h and is filled in when the calendar is.
+     *
+     * <p>A month that already has rules is returned as it stands: creating never overwrites
+     * hours or a switched-off Saturday somebody set by hand.
+     */
+    @Transactional
+    public List<BonusEligibilityRuleResponse> createEligibilityRules(int year, int month) {
+        LocalDate period = YearMonth.of(year, month).atDay(1);
+
+        if (!bonusEligibilityRuleRepository.existsByPeriodAndArchivedAtIsNull(period)) {
+            bonusEligibilityRuleService.initializeForMonth(year, month);
+            List<WorkCalendarDay> days = calendarDaysOf(period);
+            if (!days.isEmpty()) {
+                syncEligibilityActiveFlags(year, month, days);
+            }
+        }
+
+        return eligibilityRulesOf(period);
+    }
+
+    /**
+     * Puts a month's tiers back on the work calendar: the hours, and which Saturdays count.
+     * Amounts and notes stay — the calendar has no opinion on those.
+     */
+    @Transactional
+    public List<BonusEligibilityRuleResponse> resetEligibilityRulesToCalendar(int year, int month) {
+        LocalDate period = YearMonth.of(year, month).atDay(1);
+        List<WorkCalendarDay> days = calendarDaysOf(period);
+        if (days.isEmpty()) {
+            throw new IllegalArgumentException("Kalendar rada za " + month + "/" + year + " još nije unet.");
+        }
+
+        for (BonusEligibilityRule rule : bonusEligibilityRuleRepository
+                .findByPeriodAndArchivedAtIsNullOrderByMinNumHoursAsc(period)) {
+            rule.setHoursManual(false);
+            rule.setActiveManual(false);
+            bonusEligibilityRuleRepository.save(rule);
+        }
+        syncEligibilityActiveFlags(year, month, days);
+        payrollRunItemRepository.markNeedsRecalculationByYearAndMonth(year, month);
+
+        return eligibilityRulesOf(period);
+    }
+
+    private List<WorkCalendarDay> calendarDaysOf(LocalDate period) {
+        return workCalendarDayRepository.findByCalendarDateBetweenOrderByCalendarDateAsc(
+                period, period.withDayOfMonth(period.lengthOfMonth()));
+    }
+
+    private List<BonusEligibilityRuleResponse> eligibilityRulesOf(LocalDate period) {
+        return bonusEligibilityRuleRepository.findByPeriodAndArchivedAtIsNullOrderByMinNumHoursAsc(period).stream()
+                .sorted(Comparator.comparing(BonusEligibilityRule::getSaturdayCount,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .map(BonusEligibilityRuleResponse::new)
+                .toList();
+    }
+
     private record MonthWorkStats(int workdays, int workingSaturdays) {
     }
 
@@ -152,6 +214,9 @@ public class BonusCalendarSyncService {
      * (workdays + K) * 8 hours and is only active while the month actually has at least K
      * working Saturdays — so if e.g. only 4 of a month's 5 Saturdays are worked, it's always
      * the trailing row (5) that goes inactive, regardless of which specific Saturday is off.
+     *
+     * <p>Hours or a "counts" a person set are left as they are; only
+     * {@link #resetEligibilityRulesToCalendar} hands them back to the calendar.
      */
     private void syncEligibilityActiveFlags(int year, int month, List<WorkCalendarDay> days) {
         long saturdayCount = days.stream()
@@ -180,11 +245,11 @@ public class BonusCalendarSyncService {
             int minHours = ordinal == 1 ? 0 : (stats.workdays() + ordinal) * 8;
 
             boolean changed = false;
-            if (!Objects.equals(rule.getIsActive(), active)) {
+            if (!Boolean.TRUE.equals(rule.getActiveManual()) && !Objects.equals(rule.getIsActive(), active)) {
                 rule.setIsActive(active);
                 changed = true;
             }
-            if (!Objects.equals(rule.getMinNumHours(), minHours)) {
+            if (!Boolean.TRUE.equals(rule.getHoursManual()) && !Objects.equals(rule.getMinNumHours(), minHours)) {
                 rule.setMinNumHours(minHours);
                 changed = true;
             }

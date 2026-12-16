@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -35,11 +36,11 @@ public class BonusEligibilityRuleService {
                 .map(patch -> {
                     BonusEligibilityRule entity = repository.findByIdAndArchivedAtIsNull(patch.getId())
                             .orElseThrow(() -> new IllegalArgumentException("Pravilo o pravu na bonus nije pronađeno (id: " + patch.getId() + ")."));
-                    if (patch.getMinNumHours() != null)  entity.setMinNumHours(patch.getMinNumHours());
+                    if (patch.getMinNumHours() != null)  setHoursByHand(entity, patch.getMinNumHours());
                     if (patch.getSaturdayCount() != null) entity.setSaturdayCount(patch.getSaturdayCount());
                     if (patch.getBonusValue() != null)   entity.setBonusValue(patch.getBonusValue());
                     if (patch.getNote() != null)         entity.setNote(patch.getNote());
-                    if (patch.getIsActive() != null)     entity.setIsActive(patch.getIsActive());
+                    if (patch.getIsActive() != null)     setActiveByHand(entity, patch.getIsActive());
                     return new BonusEligibilityRuleResponse(repository.save(entity));
                 })
                 .toList();
@@ -180,10 +181,28 @@ public class BonusEligibilityRuleService {
         return count;
     }
 
+    /**
+     * The form sends every field of a row back, so only a value that actually DIFFERS is
+     * somebody's decision. Saving an amount must not freeze hours nobody touched.
+     */
+    private void setHoursByHand(BonusEligibilityRule entity, Integer hours) {
+        if (!Objects.equals(entity.getMinNumHours(), hours)) {
+            entity.setMinNumHours(hours);
+            entity.setHoursManual(true);
+        }
+    }
+
+    private void setActiveByHand(BonusEligibilityRule entity, Boolean active) {
+        if (!Objects.equals(entity.getIsActive(), active)) {
+            entity.setIsActive(active);
+            entity.setActiveManual(true);
+        }
+    }
+
     private void applyRequest(BonusEligibilityRule entity, BonusEligibilityRuleRequest request) {
         // Normalize period to first day of month to satisfy DB month-level constraint.
         entity.setPeriod(YearMonth.from(request.getPeriod()).atDay(1));
-        entity.setMinNumHours(request.getMinNumHours());
+        setHoursByHand(entity, request.getMinNumHours());
         entity.setSaturdayCount(request.getSaturdayCount());
         entity.setBonusValue(request.getBonusValue());
         entity.setNote(request.getNote());

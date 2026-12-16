@@ -44,6 +44,16 @@ public class BonusEligibilityRule {
     @Builder.Default
     private Boolean isActive = true;
 
+    /** A person set the hours; the work calendar no longer overwrites them. */
+    @Column(name = "hours_manual", nullable = false)
+    @Builder.Default
+    private Boolean hoursManual = false;
+
+    /** A person decided whether this tier counts; the work calendar leaves it. */
+    @Column(name = "active_manual", nullable = false)
+    @Builder.Default
+    private Boolean activeManual = false;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
