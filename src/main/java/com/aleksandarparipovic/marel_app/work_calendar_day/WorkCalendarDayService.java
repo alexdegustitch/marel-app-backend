@@ -108,9 +108,14 @@ public class WorkCalendarDayService {
      * Applies the same day type/label to every date in [from, to] (inclusive),
      * creating rows for dates that don't have one yet and overwriting existing ones.
      * Capped at 3 years to guard against an accidental unbounded range.
+     *
+     * <p>With {@code keepHolidays}, days already entered as HOLIDAY stay exactly as they
+     * are — a collective leave laid over Easter does not erase Easter. It has no meaning
+     * when the range itself is being marked as a holiday.
      */
     @Transactional
-    public List<WorkCalendarDayDto> updateRange(LocalDate from, LocalDate to, UpdateWorkCalendarDayRequest request) {
+    public List<WorkCalendarDayDto> updateRange(
+            LocalDate from, LocalDate to, boolean keepHolidays, UpdateWorkCalendarDayRequest request) {
         if (from.isAfter(to)) {
             throw new IllegalArgumentException("Početni datum mora biti pre ili jednak krajnjem datumu.");
         }
@@ -122,10 +127,14 @@ public class WorkCalendarDayService {
         Map<LocalDate, WorkCalendarDay> byDate = new HashMap<>();
         existing.forEach(d -> byDate.put(d.getCalendarDate(), d));
 
+        boolean skipHolidays = keepHolidays && request.dayType() != WorkCalendarDayType.HOLIDAY;
         List<WorkCalendarDay> toSave = new ArrayList<>();
         Set<YearMonth> touchedMonths = new LinkedHashSet<>();
         for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
             WorkCalendarDay day = byDate.getOrDefault(date, WorkCalendarDay.builder().calendarDate(date).build());
+            if (skipHolidays && day.getDayType() == WorkCalendarDayType.HOLIDAY) {
+                continue;
+            }
             day.setDayType(request.dayType());
             day.setLabel(request.label());
             day.setWorkingOverride(request.workingOverride());

@@ -32,9 +32,10 @@ public class WorkCalendarDayController {
     ResponseEntity<List<WorkCalendarDayDto>> updateRange(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "false") boolean keepHolidays,
             @Valid @RequestBody UpdateWorkCalendarDayRequest request
     ) {
-        return ResponseEntity.ok(workCalendarDayService.updateRange(from, to, request));
+        return ResponseEntity.ok(workCalendarDayService.updateRange(from, to, keepHolidays, request));
     }
 
     @PutMapping("/{date}")
