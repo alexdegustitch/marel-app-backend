@@ -219,12 +219,17 @@ public final class RolePermissions {
             "production_coordinator", EnumSet.of(
                     AppPermission.DASHBOARD_PRODUCTION_COORDINATOR_VIEW,
                     AppPermission.ANALYTICS_VIEW,
+                    /*
+                     * Reads every order and writes none (owner's decision,
+                     * 2026-12-17): their board is the state of all the orders,
+                     * and an order they can see there is one they can open.
+                     */
+                    AppPermission.PRODUCTION_ORDER_VIEW,
+                    AppPermission.SAMPLE_ORDER_VIEW,
                     AppPermission.MANUFACTURING_TIME_REQUEST_CREATE,
                     /*
                      * Granted alongside the manufacturing-time one so the two
-                     * request workflows are open to the same people. Reaching an
-                     * order to raise it from is still PRODUCTION_ORDER_VIEW, which
-                     * this role does not hold — this widens nothing on its own.
+                     * request workflows are open to the same people.
                      */
                     AppPermission.ORDER_SCOPE_REQUEST_CREATE),
 

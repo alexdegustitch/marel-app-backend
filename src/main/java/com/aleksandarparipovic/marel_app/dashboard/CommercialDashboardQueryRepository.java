@@ -39,19 +39,18 @@ public class CommercialDashboardQueryRepository {
     /**
      * Production orders delivered within the window, newest first.
      *
-     * <p>{@code updated_at} stands in for the delivery moment — the table keeps
-     * no delivery timestamp, and flipping the status is the last write an order
-     * normally sees. The row DTO's javadoc carries the caveat.
+     * <p>By {@code delivered_at} (V111), so a later correction of a delivered
+     * order does not make it look freshly delivered.
      */
     public List<DeliveredOrderRow> findDeliveredProductionOrders(OffsetDateTime since, int limit) {
         return jdbc.query("""
-                SELECT po.id, po.code, po.name, c.name AS customer_name, po.updated_at
+                SELECT po.id, po.code, po.name, c.name AS customer_name, po.delivered_at
                 FROM production_orders po
                 LEFT JOIN customers c ON c.id = po.customer_id
                 WHERE po.status = 'DELIVERED'
                   AND po.is_active = true AND po.archived_at IS NULL
-                  AND po.updated_at >= :since
-                ORDER BY po.updated_at DESC, po.id DESC
+                  AND po.delivered_at >= :since
+                ORDER BY po.delivered_at DESC, po.id DESC
                 LIMIT :limit
                 """,
                 params(since, limit),
@@ -61,27 +60,27 @@ public class CommercialDashboardQueryRepository {
                         rs.getString("code"),
                         rs.getString("name"),
                         rs.getString("customer_name"),
-                        offsetDateTime(rs, "updated_at")));
+                        offsetDateTime(rs, "delivered_at")));
     }
 
     public long countDeliveredProductionOrders(OffsetDateTime since) {
         return count("""
                 SELECT COUNT(*) FROM production_orders
                 WHERE status = 'DELIVERED' AND is_active = true AND archived_at IS NULL
-                  AND updated_at >= :since
+                  AND delivered_at >= :since
                 """, new MapSqlParameterSource("since", since));
     }
 
-    /** Sample orders closed within the window, newest first. Same timestamp caveat. */
+    /** Sample orders closed within the window, newest first. */
     public List<DeliveredOrderRow> findClosedSampleOrders(OffsetDateTime since, int limit) {
         return jdbc.query("""
-                SELECT so.id, so.code, so.name, c.name AS customer_name, so.updated_at
+                SELECT so.id, so.code, so.name, c.name AS customer_name, so.closed_at
                 FROM sample_orders so
                 LEFT JOIN customers c ON c.id = so.customer_id
                 WHERE LOWER(so.status) = 'closed'
                   AND so.is_active = true AND so.archived_at IS NULL
-                  AND so.updated_at >= :since
-                ORDER BY so.updated_at DESC, so.id DESC
+                  AND so.closed_at >= :since
+                ORDER BY so.closed_at DESC, so.id DESC
                 LIMIT :limit
                 """,
                 params(since, limit),
@@ -91,14 +90,14 @@ public class CommercialDashboardQueryRepository {
                         rs.getString("code"),
                         rs.getString("name"),
                         rs.getString("customer_name"),
-                        offsetDateTime(rs, "updated_at")));
+                        offsetDateTime(rs, "closed_at")));
     }
 
     public long countClosedSampleOrders(OffsetDateTime since) {
         return count("""
                 SELECT COUNT(*) FROM sample_orders
                 WHERE LOWER(status) = 'closed' AND is_active = true AND archived_at IS NULL
-                  AND updated_at >= :since
+                  AND closed_at >= :since
                 """, new MapSqlParameterSource("since", since));
     }
 

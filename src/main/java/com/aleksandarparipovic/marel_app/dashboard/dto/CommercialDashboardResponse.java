@@ -99,10 +99,7 @@ public record CommercialDashboardResponse(
     /**
      * An order delivered (production) or closed (sample) within the window.
      *
-     * <p>{@code deliveredAt} is the row's last change, because neither table
-     * keeps a delivery timestamp — the status flip is the last thing that
-     * happens to an order, so in practice this IS the delivery moment, but an
-     * order edited after delivery will show the edit's date.
+     * <p>{@code deliveredAt} is the moment of the status change itself (V111).
      */
     public record DeliveredOrderRow(
             String kind,

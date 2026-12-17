@@ -984,6 +984,7 @@ public class ProductionOrderService {
             // SPEC odluka 16: the result is frozen WITH the status, same
             // transaction — later catalogue edits must not rewrite history.
             order.setClosedProgressSnapshot(orderProgressService.closingSnapshot(order.getId()));
+            order.setDeliveredAt(OffsetDateTime.now());
         }
         order = productionOrderRepository.save(order);
 

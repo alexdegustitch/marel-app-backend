@@ -236,6 +236,9 @@ public class SampleOrderService {
 
         Long actorId = currentUserService.getCurrentUserId();
         order.setStatus(SampleOrderStatus.CLOSED);
+        if (!alreadyClosed) {
+            order.setClosedAt(OffsetDateTime.now());
+        }
         if (!alreadyClosed && actorId != null) {
             order.setClosedBy(userRepository.findById(actorId).orElse(null));
         }

@@ -101,6 +101,13 @@ public class ProductionOrder {
     @JoinColumn(name = "cancelled_by")
     private User cancelledBy;
 
+    /**
+     * When the order became DELIVERED; null while it is not. Its own column
+     * because {@code updatedAt} moves on every later correction (V111).
+     */
+    @Column(name = "delivered_at")
+    private OffsetDateTime deliveredAt;
+
     // DB managed timestamps
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private OffsetDateTime createdAt;

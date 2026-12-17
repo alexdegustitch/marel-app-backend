@@ -87,6 +87,10 @@ public class SampleOrder {
     @JoinColumn(name = "closed_by")
     private User closedBy;
 
+    /** When the order was closed; null while it is open (V111). */
+    @Column(name = "closed_at")
+    private OffsetDateTime closedAt;
+
     /** When the order was called off; null for an order that never was. */
     @Column(name = "cancelled_at")
     private OffsetDateTime cancelledAt;

@@ -163,9 +163,20 @@ class RolePermissionsTest {
                     AppPermission.EMPLOYEE_VIEW,
                     AppPermission.PAYROLL_VIEW,
                     AppPermission.CUSTOMER_VIEW,
-                    AppPermission.PRODUCTION_ORDER_VIEW,
                     AppPermission.PRODUCT_MANAGE,
                     AppPermission.OPERATION_MANAGE);
+        }
+
+        @Test
+        @DisplayName("reads every order and writes none")
+        void readsOrdersWithoutWriting() {
+            assertThat(RolePermissions.forRole("production_coordinator"))
+                    .contains(AppPermission.PRODUCTION_ORDER_VIEW, AppPermission.SAMPLE_ORDER_VIEW)
+                    .doesNotContain(
+                            AppPermission.PRODUCTION_ORDER_MANAGE,
+                            AppPermission.PRODUCTION_ORDER_RECIPIENT_MANAGE,
+                            AppPermission.SAMPLE_ORDER_MANAGE,
+                            AppPermission.SAMPLE_ORDER_RECIPIENT_MANAGE);
         }
     }
 

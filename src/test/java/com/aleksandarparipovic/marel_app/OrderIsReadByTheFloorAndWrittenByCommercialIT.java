@@ -102,9 +102,13 @@ class OrderIsReadByTheFloorAndWrittenByCommercialIT extends AbstractIntegrationT
 
     @Test
     @WithMockUser(roles = "production_coordinator")
-    @DisplayName("the production coordinator is refused the orders entirely")
-    void coordinatorSeesNoOrders() throws Exception {
+    @DisplayName("the production coordinator lists the orders and is refused when writing one")
+    void coordinatorReadsOrdersOnly() throws Exception {
         mvc.perform(post("/api/production-orders/search-all")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(EMPTY_SEARCH))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/production-orders")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(EMPTY_SEARCH))
                 .andExpect(status().isForbidden());

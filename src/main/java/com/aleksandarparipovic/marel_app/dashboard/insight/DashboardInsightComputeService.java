@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.dashboard.insight;
 
+import com.aleksandarparipovic.marel_app.work_shift.BreakLogWriter;
 import com.aleksandarparipovic.marel_app.app_settings.AppSettingService;
 import com.aleksandarparipovic.marel_app.dashboard.insight.dto.InsightRows.MissingEntryRow;
 import com.aleksandarparipovic.marel_app.dashboard.insight.dto.InsightRows.NoNormRow;
@@ -53,7 +54,7 @@ public class DashboardInsightComputeService {
     public static final int WINDOW_DAYS = 30;
 
     /** Rows kept per card. The board is scanned, not read. */
-    private static final int ROWS = 6;
+    private static final int ROWS = 12;
 
     /** Rows kept for the data-gap card, which is a worklist rather than a highlight. */
     private static final int GAP_ROWS = 12;
@@ -345,7 +346,7 @@ public class DashboardInsightComputeService {
 
     // ----------------------------------------------------------------- volume
 
-    /** Most or least worked operations, ranked by the minutes spent on them. */
+    /** Most or least worked operations, ranked by the minutes spent on them. A pauza is not work. */
     private List<OperationVolumeRow> operationVolume(LocalDate from, LocalDate to, boolean most) {
         String sql = """
                 SELECT f.operation_id,
@@ -357,11 +358,12 @@ public class DashboardInsightComputeService {
                        count(DISTINCT f.employee_id)::int AS employee_count
                 FROM work_log_facts f
                 WHERE f.work_date BETWEEN :from AND :to
+                  AND NOT (f.product_id IS NULL AND f.operation_name = '%s')
                 GROUP BY f.operation_id
                 HAVING sum(f.duration_min) > 0
                 ORDER BY sum(f.duration_min) %s
                 LIMIT :limit
-                """.formatted(most ? "DESC" : "ASC");
+                """.formatted(BreakLogWriter.BREAK_OPERATION_NAME, most ? "DESC" : "ASC");
 
         return jdbc.query(sql, params(from, to), operationVolumeMapper());
     }
