@@ -65,8 +65,8 @@ public class AssistantService {
      */
     public AssistantTextResponse analyze(EmployeeAnalysisRequest request) {
         return gatherFacts(request)
-                .map(f -> new AssistantTextResponse(buildTemplateText(f)))
-                .orElseGet(() -> new AssistantTextResponse(NO_DATA_TEXT));
+                .map(f -> new AssistantTextResponse(buildTemplateText(f), true))
+                .orElseGet(() -> new AssistantTextResponse(NO_DATA_TEXT, false));
     }
 
     /**
@@ -76,8 +76,8 @@ public class AssistantService {
     public AssistantTextResponse analyzeByRecordId(Long employeeRecordId) {
         return monthlyReportRepository
                 .findByEmployeeRecordIdWithEmployeeAndDepartment(employeeRecordId)
-                .map(report -> new AssistantTextResponse(buildTemplateText(toFacts(report))))
-                .orElseGet(() -> new AssistantTextResponse(NO_DATA_TEXT));
+                .map(report -> new AssistantTextResponse(buildTemplateText(toFacts(report)), true))
+                .orElseGet(() -> new AssistantTextResponse(NO_DATA_TEXT, false));
     }
 
     /**

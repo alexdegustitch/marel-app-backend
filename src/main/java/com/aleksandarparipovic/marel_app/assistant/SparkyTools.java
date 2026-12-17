@@ -54,6 +54,8 @@ public class SparkyTools {
     /** Upper bound on rows any single tool returns to the model, to keep the context compact. */
     private static final int MAX_ROWS = 50;
 
+    private static final String NAME_NOT_FOUND = "Nije pronađeno: ";
+
     // ── Tool schema definitions (sent as the `tools` array) ─────────────────
 
     public List<Object> definitions() {
@@ -124,11 +126,21 @@ public class SparkyTools {
 
     // ── Tool dispatch ───────────────────────────────────────────────────────
 
-    /** Execute one tool call and return its result as a JSON string. */
-    public String execute(String name, String argumentsJson) {
+    /**
+     * What a tool call found. NONE: nothing to go by — it looked up no figures, or
+     * a name it was given is unknown, so the rows are not about what was asked.
+     */
+    public enum Lookup {FOUND, EMPTY, FAILED, NONE}
+
+    /** One tool call's result: the JSON the model reads, and what the lookup found. */
+    public record ToolResult(String json, Lookup lookup) {
+    }
+
+    /** Execute one tool call. */
+    public ToolResult execute(String name, String argumentsJson) {
         try {
             Map<String, Object> args = parseArgs(argumentsJson);
-            Object result = switch (name == null ? "" : name) {
+            Map<String, Object> result = switch (name == null ? "" : name) {
                 case "product_operation_analytics" -> productOperationAnalytics(args);
                 case "employee_analytics" -> employeeAnalytics(args);
                 case "operations_with_note" -> operationsWithNote(args);
@@ -136,11 +148,30 @@ public class SparkyTools {
                 case "resolve_options" -> resolveOptions(args);
                 default -> Map.of("error", "Nepoznat alat: " + name);
             };
-            return objectMapper.writeValueAsString(result);
+            return new ToolResult(objectMapper.writeValueAsString(result), lookupOf(result));
         } catch (Exception ex) {
             // Never leak stack traces to the model; give it a readable failure it can phrase.
-            return "{\"error\":\"Greška pri izvršavanju alata.\"}";
+            return new ToolResult("{\"error\":\"Greška pri izvršavanju alata.\"}", Lookup.FAILED);
         }
+    }
+
+    private static Lookup lookupOf(Map<String, Object> result) {
+        if (result.containsKey("error")) {
+            return Lookup.FAILED;
+        }
+        if (result.get("rows") instanceof List<?> rows) {
+            if (rows.isEmpty()) {
+                return Lookup.EMPTY;
+            }
+            boolean unknownName = result.get("warnings") instanceof List<?> warnings
+                    && warnings.stream().anyMatch(w -> w.toString().startsWith(NAME_NOT_FOUND));
+            return unknownName ? Lookup.NONE : Lookup.FOUND;
+        }
+        // A resolved name is not an answer yet; a name that matches nothing is.
+        if (result.get("matches") instanceof List<?> matches && matches.isEmpty()) {
+            return Lookup.EMPTY;
+        }
+        return Lookup.NONE;
     }
 
     // ── Tool implementations ─────────────────────────────────────────────────
@@ -248,7 +279,7 @@ public class SparkyTools {
         List<String> warnings = new ArrayList<>();
         List<Long> productIds = resolveInto(strList(a, "products"), Entity.PRODUCT, warnings);
         if (productIds == null || productIds.isEmpty()) {
-            return Map.of("warning", "Nije pronađen nijedan proizvod za normu.");
+            return Map.of("rows", List.of(), "warning", "Nije pronađen nijedan proizvod za normu.");
         }
         AnalyticsFilterRequest f = new AnalyticsFilterRequest();
         f.setProductIds(productIds);
@@ -306,7 +337,7 @@ public class SparkyTools {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("matches", matches);
         if (matches.isEmpty()) {
-            res.put("warning", "Nije pronađeno: " + text);
+            res.put("warning", NAME_NOT_FOUND + text);
         }
         return res;
     }
@@ -338,7 +369,7 @@ public class SparkyTools {
             if (id != null) {
                 ids.add(id);
             } else {
-                warnings.add("Nije pronađeno: " + name);
+                warnings.add(NAME_NOT_FOUND + name);
             }
         }
         return ids.isEmpty() ? null : ids;
@@ -370,7 +401,7 @@ public class SparkyTools {
             if (id != null) {
                 ids.add(id);
             } else {
-                warnings.add("Nije pronađeno: " + name);
+                warnings.add(NAME_NOT_FOUND + name);
             }
         }
         return ids.isEmpty() ? null : ids;

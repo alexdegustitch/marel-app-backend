@@ -2,7 +2,6 @@ package com.aleksandarparipovic.marel_app.assistant;
 
 import com.aleksandarparipovic.marel_app.assistant.dto.AssistantTextResponse;
 import com.aleksandarparipovic.marel_app.assistant.dto.ChatRequest;
-import com.aleksandarparipovic.marel_app.assistant.dto.ChatResponse;
 import com.aleksandarparipovic.marel_app.assistant.dto.EmployeeAnalysisRequest;
 import com.aleksandarparipovic.marel_app.assistant.dto.EmployeeMonthReport;
 import jakarta.validation.Valid;
@@ -73,7 +72,7 @@ public class AssistantController {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("error", "disabled"));
         }
-        return ResponseEntity.ok(new ChatResponse(sparkyService.chat(request)));
+        return ResponseEntity.ok(sparkyService.chat(request));
     }
 
     /** Body for {@link #recordAnalysis} and {@link #employeeReport}. */

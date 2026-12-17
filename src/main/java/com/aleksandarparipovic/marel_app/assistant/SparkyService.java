@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.assistant;
 
 import com.aleksandarparipovic.marel_app.assistant.dto.ChatRequest;
+import com.aleksandarparipovic.marel_app.assistant.dto.ChatResponse;
 import com.aleksandarparipovic.marel_app.auth.CurrentUserService;
 import com.aleksandarparipovic.marel_app.auth.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
@@ -9,9 +10,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * "Sparky" — a natural-language analytics assistant.
@@ -41,7 +45,13 @@ public class SparkyService {
             malo drugačije ime nego što je korisnik ukucao, koristi ga i to kratko napomeni (npr. „za „Kućište pumpe""). \
             Reci „nema podataka" SAMO kada alat zaista ne vrati nijedan red — nikada zato što ime izgleda drugačije. \
             Ako je ime nejasno ili višeznačno, pozovi `resolve_options` da vidiš kandidate i izaberi najbolji, \
-            umesto da odustaneš. Budi sažet ali potpun; kad ima više redova, izdvoji najvažnije.""";
+            umesto da odustaneš. Budi sažet ali potpun; kad ima više redova, izdvoji najvažnije. \
+            Ako pitanje traži podatak, a ti ga NISI našao (nema redova, ime nije pronađeno ili alati to ne pokrivaju), \
+            završi odgovor oznakom [NEMA]. Ne stavljaj je kad si bar delimično odgovorio brojkama, ni na pozdrav \
+            ili opšte pitanje. Oznaku nikada ne objašnjavaj.""";
+
+    /** The model's own word that it had no answer (see the prompt); never shown to the person. */
+    private static final Pattern NOT_FOUND_MARK = Pattern.compile("\\s*\\[\\s*NEMA\\s*]", Pattern.CASE_INSENSITIVE);
 
     /** After this many tool rounds, force a plain answer with no more tool calls. */
     private static final int MAX_TOOL_ROUNDS = 4;
@@ -58,7 +68,7 @@ public class SparkyService {
      * about to reach the model), then drives the tool loop.
      */
     @Transactional(readOnly = true)
-    public String chat(ChatRequest request) {
+    public ChatResponse chat(ChatRequest request) {
         CustomUserDetails user = currentUserService.getCurrentUser();
         quotaService.consumeOrThrow(user.getId(), dailyLimitFor(user));
 
@@ -68,13 +78,14 @@ public class SparkyService {
         messages.add(message("user", request.message()));
 
         List<Object> toolDefs = tools.definitions();
+        Set<SparkyTools.Lookup> lookups = EnumSet.noneOf(SparkyTools.Lookup.class);
 
         for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
             Map<String, Object> assistantMsg = openAiClient.chatWithTools(messages, toolDefs);
             List<Map<String, Object>> toolCalls = toolCalls(assistantMsg);
 
             if (toolCalls.isEmpty()) {
-                return contentOrFallback(assistantMsg);
+                return answer(assistantMsg, lookups);
             }
 
             // Echo the assistant's tool_calls message verbatim, then one tool result per call.
@@ -85,13 +96,13 @@ public class SparkyService {
             messages.add(echo);
 
             for (Map<String, Object> call : toolCalls) {
-                messages.add(toolResult(call));
+                messages.add(toolResult(call, lookups));
             }
         }
 
         // Rounds exhausted — force a final answer with no tools available.
         Map<String, Object> finalMsg = openAiClient.chatWithTools(messages, null);
-        return contentOrFallback(finalMsg);
+        return answer(finalMsg, lookups);
     }
 
     private void appendHistory(List<Map<String, Object>> messages, List<ChatRequest.Message> history) {
@@ -119,7 +130,7 @@ public class SparkyService {
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> toolResult(Map<String, Object> call) {
+    private Map<String, Object> toolResult(Map<String, Object> call, Set<SparkyTools.Lookup> lookups) {
         String id = (String) call.get("id");
         String name = null;
         String arguments = null;
@@ -129,21 +140,36 @@ public class SparkyService {
             name = n == null ? null : n.toString();
             arguments = args == null ? null : args.toString();
         }
-        String result = tools.execute(name, arguments);
+        SparkyTools.ToolResult result = tools.execute(name, arguments);
+        lookups.add(result.lookup());
 
         Map<String, Object> msg = new HashMap<>();
         msg.put("role", "tool");
         msg.put("tool_call_id", id);
-        msg.put("content", result);
+        msg.put("content", result.json());
         return msg;
     }
 
-    private String contentOrFallback(Map<String, Object> assistantMsg) {
+    private ChatResponse answer(Map<String, Object> assistantMsg, Set<SparkyTools.Lookup> lookups) {
         Object content = assistantMsg.get("content");
         if (content instanceof String s && !s.isBlank()) {
-            return s.strip();
+            String reply = NOT_FOUND_MARK.matcher(s).replaceAll("").strip();
+            if (reply.length() == s.strip().length()) {
+                return new ChatResponse(reply, dataFound(lookups));
+            }
+            return new ChatResponse(reply.isEmpty() ? "Nema podataka." : reply, false);
         }
-        return FALLBACK;
+        return new ChatResponse(FALLBACK, null);
+    }
+
+    /** The model often retries an empty query in other words, so one hit outweighs any misses. */
+    private static Boolean dataFound(Set<SparkyTools.Lookup> lookups) {
+        if (lookups.contains(SparkyTools.Lookup.FOUND)) {
+            return true;
+        }
+        boolean cameBackEmpty = lookups.contains(SparkyTools.Lookup.EMPTY)
+                && !lookups.contains(SparkyTools.Lookup.FAILED);
+        return cameBackEmpty ? false : null;
     }
 
     private Map<String, Object> message(String role, String content) {
