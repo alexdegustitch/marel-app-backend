@@ -30,7 +30,9 @@ public class DepartmentService {
      */
     static final Set<String> ALLOWED_COLORS = Set.of(
             "blue", "indigo", "violet", "grape", "pink", "red", "orange",
-            "yellow", "lime", "green", "teal", "cyan", "gray", "dark");
+            "yellow", "lime", "green", "teal", "cyan", "gray", "dark",
+            // 2026-12-18: six more, drawn by the client from its own shades.
+            "sky", "navy", "brown", "maroon", "olive", "sand");
 
     /** Blank → null (neutral); otherwise must be one of {@link #ALLOWED_COLORS}. */
     static String normalizeColor(String raw) {

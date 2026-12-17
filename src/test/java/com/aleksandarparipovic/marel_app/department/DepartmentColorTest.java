@@ -21,6 +21,14 @@ class DepartmentColorTest {
     }
 
     @Test
+    void theAddedFamiliesAreAccepted() {
+        for (String color : new String[] {"sky", "navy", "brown", "maroon", "olive", "sand"}) {
+            assertThat(DepartmentService.normalizeColor(color)).isEqualTo(color);
+        }
+        assertThat(DepartmentService.ALLOWED_COLORS).hasSize(20);
+    }
+
+    @Test
     void unknownFamilyIsRejected() {
         assertThatThrownBy(() -> DepartmentService.normalizeColor("#ff0000"))
                 .isInstanceOf(IllegalArgumentException.class)
