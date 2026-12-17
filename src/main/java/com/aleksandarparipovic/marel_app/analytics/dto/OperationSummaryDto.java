@@ -26,4 +26,7 @@ public class OperationSummaryDto {
 
     private BigDecimal avgPerformancePct;
     private BigDecimal defectPct;
+
+    private BigDecimal sumWeightedPerformance;
+    private Long sumPerformanceDurationMin;
 }

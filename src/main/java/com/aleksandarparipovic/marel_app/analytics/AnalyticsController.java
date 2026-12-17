@@ -2,6 +2,7 @@ package com.aleksandarparipovic.marel_app.analytics;
 
 import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsFilterRequest;
 import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsOptionDto;
+import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsOverviewDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsPageDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.EmployeeProductOperationDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.NormBasisDto;
@@ -110,6 +111,15 @@ public class AnalyticsController {
     public AnalyticsPageDto<OperationSummaryDto> operationEfficiency(
             @RequestBody AnalyticsFilterRequest filter) {
         return queryRepo.findOperationEfficiencyPage(filter);
+    }
+
+    /**
+     * What a report adds up to: its totals, its subjects along the performance scale, and for
+     * the days report the days themselves. {@code subject} on the filter says which report.
+     */
+    @PostMapping("/overview")
+    public AnalyticsOverviewDto overview(@RequestBody AnalyticsFilterRequest filter) {
+        return queryRepo.findOverview(filter);
     }
 
     /**

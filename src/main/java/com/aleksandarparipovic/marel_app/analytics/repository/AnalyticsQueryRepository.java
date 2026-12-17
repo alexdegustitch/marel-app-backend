@@ -1,7 +1,9 @@
 package com.aleksandarparipovic.marel_app.analytics.repository;
 
+import com.aleksandarparipovic.marel_app.analytics.PerformanceScale;
 import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsFilterRequest;
 import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsOptionDto;
+import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsOverviewDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.AnalyticsPageDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.EmployeeProductOperationDto;
 import com.aleksandarparipovic.marel_app.analytics.dto.NormBasisDto;
@@ -17,10 +19,13 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 // Hand-built native SQL query layer for the 5 analytics report pages, all reading from the
 // denormalized work_log_facts table (see AnalyticsFactSyncService). NamedParameterJdbcTemplate
@@ -146,6 +151,8 @@ public class AnalyticsQueryRepository {
      * value is not between them.
      */
     private void appendAggregateBounds(StringBuilder sql, MapSqlParameterSource params, AnalyticsFilterRequest f) {
+        // Asked about whole subjects, the bounds belong to their totals: see findWholeSubjects.
+        if (ranksWholeSubjects(f)) return;
         List<String> having = new ArrayList<>();
         addBound(having, params, AGG_QUANTITY, ">=", "minQuantity", f.getMinQuantity());
         addBound(having, params, AGG_QUANTITY, "<=", "maxQuantity", f.getMaxQuantity());
@@ -351,6 +358,11 @@ public class AnalyticsQueryRepository {
      * product's whole total and never a part of it that looks like the whole.
      */
     public AnalyticsPageDto<ProductOperationSummaryDto> findProductOperationSummaryPage(AnalyticsFilterRequest filter) {
+        if (ranksWholeSubjects(filter)) {
+            MapSqlParameterSource subjectParams = new MapSqlParameterSource();
+            return findWholeSubjects(filter, buildSummaryAggregate(filter, subjectParams, false), subjectParams,
+                    "product_id", "product_name", "a.operation_name, a.operation_id", summaryRowMapper());
+        }
         boolean byProduct = isProductLevel(filter);
         // Ordering the PRODUCTS is a reordering of the bands, not a ranking that cuts across
         // them, so the bands survive it. Every other sort ranks operations against each other
@@ -509,6 +521,12 @@ public class AnalyticsQueryRepository {
      * operation of one product — and never against a single work log.
      */
     public AnalyticsPageDto<EmployeeProductOperationDto> findEmployeeEfficiencyPage(AnalyticsFilterRequest filter) {
+        if (ranksWholeSubjects(filter)) {
+            MapSqlParameterSource subjectParams = new MapSqlParameterSource();
+            return findWholeSubjects(filter, buildEmployeeTreeAggregate(filter, subjectParams), subjectParams,
+                    "employee_id", "employee_name",
+                    "a.product_name, a.product_id, a.operation_name, a.operation_id", employeeTreeRowMapper());
+        }
         boolean tree = Boolean.TRUE.equals(filter.getGroupByEmployee())
                 && (filter.getSortBy() == null || "employeeName".equals(filter.getSortBy()));
 
@@ -686,7 +704,9 @@ public class AnalyticsQueryRepository {
                     rs.getLong("sum_scrap"),
                     rs.getLong("sum_duration_min"),
                     rs.getBigDecimal("avg_performance_pct"),
-                    rs.getBigDecimal("defect_pct")
+                    rs.getBigDecimal("defect_pct"),
+                    rs.getBigDecimal("sum_weighted_performance"),
+                    (Long) rs.getObject("sum_performance_duration_min")
             );
         });
 
@@ -726,7 +746,9 @@ public class AnalyticsQueryRepository {
                     SUM(f.quantity) / NULLIF(SUM(f.duration_min) / 60.0, 0) AS avg_per_hour,
                     SUM(f.scrap)::numeric / NULLIF(SUM(f.quantity) + SUM(f.scrap), 0) * 100 AS defect_pct,
                     SUM(f.approved_performance_rate * f.duration_min) FILTER (WHERE f.approved_performance_rate IS NOT NULL)
-                        / NULLIF(SUM(f.duration_min) FILTER (WHERE f.approved_performance_rate IS NOT NULL), 0) AS avg_performance_pct
+                        / NULLIF(SUM(f.duration_min) FILTER (WHERE f.approved_performance_rate IS NOT NULL), 0) AS avg_performance_pct,
+                    SUM(f.approved_performance_rate * f.duration_min) FILTER (WHERE f.approved_performance_rate IS NOT NULL) AS sum_weighted_performance,
+                    SUM(f.duration_min) FILTER (WHERE f.approved_performance_rate IS NOT NULL) AS sum_performance_duration_min
                 FROM work_log_facts f
                 JOIN operations o ON o.id = f.operation_id
                 JOIN products p ON p.id = f.product_id
@@ -768,6 +790,14 @@ public class AnalyticsQueryRepository {
      * {@code groupByProduct}, which belong to page 1's product/operation grain.
      */
     public AnalyticsPageDto<ProductDateOperationEmployeeDto> findDateTreePage(AnalyticsFilterRequest filter) {
+        if (ranksWholeSubjects(filter)) {
+            MapSqlParameterSource subjectParams = new MapSqlParameterSource();
+            return findWholeSubjects(filter, buildDateTreeAggregate(filter, subjectParams), subjectParams,
+                    "work_date", "work_date",
+                    "a.shift_start_time, a.shift_code, a.shift_type_id, a.product_name, a.product_id,"
+                            + " a.operation_name, a.operation_id, a.employee_name, a.employee_id",
+                    dateTreeRowMapper());
+        }
         // Ordering the DAYS is a reordering of the bands, not a ranking that cuts across them,
         // so the tree survives it — "najnoviji dan prvo" is still a tree. Every other sort
         // ranks things that live at different depths and flattens it.
@@ -881,6 +911,219 @@ public class AnalyticsQueryRepository {
                     rs.getBigDecimal("sum_weighted_performance"),
                     (Long) rs.getObject("sum_performance_duration_min")
             );
+    }
+
+    // ── Whole subjects: workers, products or days, ranked by their own totals ───────────
+
+    /** The measures over an aggregate's own rows, re-derived from its raw sums. */
+    private static final String SUBJECT_MEASURES = """
+                    SUM(a.sum_quantity) AS sum_quantity,
+                    SUM(a.sum_scrap) AS sum_scrap,
+                    SUM(a.sum_duration_min) AS sum_duration_min,
+                    SUM(a.sum_quantity) / NULLIF(SUM(a.sum_duration_min) / 60.0, 0) AS avg_per_hour,
+                    SUM(a.sum_scrap)::numeric / NULLIF(SUM(a.sum_quantity) + SUM(a.sum_scrap), 0) * 100 AS defect_pct,
+                    SUM(a.sum_weighted_performance) / NULLIF(SUM(a.sum_performance_duration_min), 0) AS avg_performance_pct
+            """;
+
+    private boolean ranksWholeSubjects(AnalyticsFilterRequest f) {
+        return "SUBJECT".equalsIgnoreCase(f.getBoundsLevel())
+                && (Boolean.TRUE.equals(f.getGroupByEmployee())
+                || Boolean.TRUE.equals(f.getGroupByProduct())
+                || Boolean.TRUE.equals(f.getGroupByDate()));
+    }
+
+    /**
+     * One page of whole subjects, each with everything recorded under it.
+     *
+     * <p>"Najslabiji radnici" is a question about workers, not about the rows they are made of:
+     * the order and the bounds read the subject's total, and the rows come along in tree order.
+     * Averages are re-derived from raw sums; averaging the rows' percentages would let ten
+     * minutes weigh as much as a shift.
+     *
+     * @param subjectId   column of the aggregate that tells subjects apart
+     * @param subjectName column they are called by, and ordered by unless a measure is asked for
+     * @param withinOrder order of the rows inside one subject; names carry their ids so equal
+     *                    names never interleave
+     */
+    private <T> AnalyticsPageDto<T> findWholeSubjects(
+            AnalyticsFilterRequest filter, StringBuilder aggregate, MapSqlParameterSource params,
+            String subjectId, String subjectName, String withinOrder, RowMapper<T> mapper) {
+
+        int size = filter.getSize() == null ? 20 : Math.max(1, Math.min(filter.getSize(), 200));
+        int page = filter.getPage() == null ? 0 : Math.max(0, filter.getPage());
+        String direction = "DESC".equalsIgnoreCase(filter.getSortDir()) ? "DESC" : "ASC";
+
+        StringBuilder sql = new StringBuilder("WITH agg AS (\n").append(aggregate).append("\n), subjects AS (\n")
+                .append("SELECT a.").append(subjectId).append(" AS subject_id, MIN(a.").append(subjectName)
+                .append(") AS subject_name,\n").append(SUBJECT_MEASURES)
+                .append(" FROM agg a GROUP BY a.").append(subjectId)
+                .append("\n), page_subjects AS (\n")
+                .append("SELECT s.subject_id, COUNT(*) OVER () AS total_rows, ROW_NUMBER() OVER (ORDER BY s.")
+                .append(subjectSortColumnOf(filter.getSortBy())).append(" ").append(direction)
+                .append(" NULLS LAST, s.subject_name, s.subject_id) AS subject_rank FROM subjects s");
+        appendSubjectBounds(sql, params, filter);
+        sql.append(" ORDER BY subject_rank LIMIT :limit OFFSET :offset\n)\n")
+                .append("SELECT a.*, ps.total_rows FROM agg a JOIN page_subjects ps ON ps.subject_id = a.").append(subjectId)
+                .append(" ORDER BY ps.subject_rank, ").append(withinOrder);
+
+        params.addValue("limit", size);
+        params.addValue("offset", (long) page * size);
+
+        List<Long> total = new ArrayList<>(1);
+        List<T> rows = jdbc.query(sql.toString(), params, (rs, rowNum) -> {
+            if (total.isEmpty()) total.add(rs.getLong("total_rows"));
+            return mapper.mapRow(rs, rowNum);
+        });
+        return AnalyticsPageDto.of(rows, size, page, total.isEmpty() ? 0 : total.get(0));
+    }
+
+    /** A whitelist: the value lands in an ORDER BY, where a parameter cannot stand. */
+    private String subjectSortColumnOf(String sortBy) {
+        return switch (sortBy == null ? "" : sortBy) {
+            case "sumQuantity" -> "sum_quantity";
+            case "sumScrap" -> "sum_scrap";
+            case "avgPerHour" -> "avg_per_hour";
+            case "avgPerformancePct" -> "avg_performance_pct";
+            case "defectPct" -> "defect_pct";
+            case "sumDurationMin" -> "sum_duration_min";
+            default -> "subject_name";
+        };
+    }
+
+    private void appendSubjectBounds(StringBuilder sql, MapSqlParameterSource params, AnalyticsFilterRequest f) {
+        List<String> where = new ArrayList<>();
+        addBound(where, params, "s.sum_quantity", ">=", "minQuantity", f.getMinQuantity());
+        addBound(where, params, "s.sum_quantity", "<=", "maxQuantity", f.getMaxQuantity());
+        addBound(where, params, "s.sum_scrap", ">=", "minScrap", f.getMinScrap());
+        addBound(where, params, "s.sum_scrap", "<=", "maxScrap", f.getMaxScrap());
+        addBound(where, params, "s.avg_per_hour", ">=", "minAvgPerHour", f.getMinAvgPerHour());
+        addBound(where, params, "s.avg_per_hour", "<=", "maxAvgPerHour", f.getMaxAvgPerHour());
+        addBound(where, params, "s.avg_performance_pct", ">=", "minPerformancePct", f.getMinPerformancePct());
+        addBound(where, params, "s.avg_performance_pct", "<=", "maxPerformancePct", f.getMaxPerformancePct());
+        addBound(where, params, "s.defect_pct", ">=", "minDefectPct", f.getMinDefectPct());
+        addBound(where, params, "s.defect_pct", "<=", "maxDefectPct", f.getMaxDefectPct());
+        if (!where.isEmpty()) sql.append(" WHERE ").append(String.join(" AND ", where));
+    }
+
+    // ── Overview ────────────────────────────────────────────────────────────────────────
+
+    /** Past two months of days the picture is told in months; more columns would not be read. */
+    private static final int MAX_DAY_POINTS = 62;
+
+    /**
+     * What a report adds up to. The aggregate bounds are not read: the scale shows every
+     * subject, and choosing a zone in it must not make the others disappear.
+     *
+     * <p>Work without a product is left out, as it is from the reports themselves, so the totals
+     * here are the totals of the table beneath.
+     */
+    public AnalyticsOverviewDto findOverview(AnalyticsFilterRequest filter) {
+        String subject = filter.getSubject() == null ? "employees" : filter.getSubject();
+        boolean days = "days".equals(subject);
+        String idColumn = switch (subject) {
+            case "products" -> "f.product_id";
+            case "operations" -> "f.operation_id";
+            case "days" -> "f.work_date";
+            default -> "f.employee_id";
+        };
+        String nameColumn = switch (subject) {
+            case "products" -> "p.product_name";
+            case "operations" -> "o.op_name";
+            case "days" -> "f.work_date::text";
+            default -> "e.full_name";
+        };
+
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        StringBuilder sql = new StringBuilder("SELECT ").append(idColumn).append(" AS subject_id, ")
+                .append(nameColumn).append(" AS subject_name,").append("""
+                    SUM(f.quantity) AS sum_quantity,
+                    SUM(f.scrap) AS sum_scrap,
+                    SUM(f.duration_min) AS sum_duration_min,
+                    COALESCE(SUM(f.approved_performance_rate * f.duration_min)
+                        FILTER (WHERE f.approved_performance_rate IS NOT NULL), 0) AS weighted,
+                    COALESCE(SUM(f.duration_min)
+                        FILTER (WHERE f.approved_performance_rate IS NOT NULL), 0) AS weighted_minutes
+                FROM work_log_facts f
+                JOIN products p ON p.id = f.product_id
+                JOIN operations o ON o.id = f.operation_id
+                JOIN employees e ON e.id = f.employee_id
+                WHERE 1=1
+                """);
+        appendCommonFilters(sql, params, filter);
+        sql.append(" GROUP BY ").append(idColumn).append(", ").append(nameColumn)
+                .append(" ORDER BY subject_name, subject_id");
+
+        OverviewSums all = new OverviewSums();
+        PerformanceScale scale = new PerformanceScale();
+        Map<String, OverviewSums> byDay = new TreeMap<>();
+        int[] counts = new int[2]; // subjects, without a rate
+
+        jdbc.query(sql.toString(), params, rs -> {
+            OverviewSums own = new OverviewSums();
+            own.add(rs.getLong("sum_quantity"), rs.getLong("sum_scrap"), rs.getLong("sum_duration_min"),
+                    rs.getBigDecimal("weighted"), rs.getLong("weighted_minutes"));
+            all.add(own);
+            counts[0]++;
+            if (own.performancePct() == null) counts[1]++;
+            if (days) {
+                byDay.put(rs.getString("subject_name"), own);
+            } else if (own.performancePct() != null) {
+                scale.add(own.performancePct(), switch (subject) {
+                    case "products" -> displayNames.productName(rs.getLong("subject_id"), rs.getString("subject_name"));
+                    case "operations" -> displayNames.operationName(rs.getLong("subject_id"), rs.getString("subject_name"));
+                    default -> rs.getString("subject_name");
+                });
+            }
+        });
+
+        Map<String, OverviewSums> points = byDay;
+        if (byDay.size() > MAX_DAY_POINTS) {
+            Map<String, OverviewSums> byMonth = new TreeMap<>();
+            byDay.forEach((day, sums) -> byMonth.computeIfAbsent(day.substring(0, 7), key -> new OverviewSums()).add(sums));
+            points = byMonth;
+        }
+        return new AnalyticsOverviewDto(
+                all.toTotals(), counts[0], counts[1], scale.toBins(),
+                points.entrySet().stream()
+                        .map(e -> new AnalyticsOverviewDto.DayPoint(
+                                e.getKey(), e.getValue().minutes, e.getValue().quantity, e.getValue().performancePct()))
+                        .toList());
+    }
+
+    /** Raw sums that can be added up before any percentage is made of them. */
+    private static final class OverviewSums {
+        private long quantity;
+        private long scrap;
+        private long minutes;
+        private BigDecimal weighted = BigDecimal.ZERO;
+        private long weightedMinutes;
+
+        void add(long quantity, long scrap, long minutes, BigDecimal weighted, long weightedMinutes) {
+            this.quantity += quantity;
+            this.scrap += scrap;
+            this.minutes += minutes;
+            this.weighted = this.weighted.add(weighted);
+            this.weightedMinutes += weightedMinutes;
+        }
+
+        void add(OverviewSums other) {
+            add(other.quantity, other.scrap, other.minutes, other.weighted, other.weightedMinutes);
+        }
+
+        BigDecimal performancePct() {
+            return weightedMinutes == 0 ? null : divide(weighted, weightedMinutes);
+        }
+
+        AnalyticsOverviewDto.Totals toTotals() {
+            return new AnalyticsOverviewDto.Totals(quantity, scrap, minutes,
+                    minutes == 0 ? null : divide(BigDecimal.valueOf(quantity * 60), minutes),
+                    quantity + scrap == 0 ? null : divide(BigDecimal.valueOf(scrap * 100), quantity + scrap),
+                    performancePct());
+        }
+
+        private static BigDecimal divide(BigDecimal value, long by) {
+            return value.divide(BigDecimal.valueOf(by), 10, RoundingMode.HALF_UP);
+        }
     }
 
     /**

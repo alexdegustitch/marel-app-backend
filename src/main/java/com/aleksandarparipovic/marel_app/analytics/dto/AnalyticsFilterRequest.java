@@ -97,4 +97,15 @@ public class AnalyticsFilterRequest {
      */
     private Boolean groupByEmployee;
 
+    /**
+     * "SUBJECT" — the report is about whole workers, products or days: with one of the
+     * groupBy flags set, the sort ranks THEM by their own totals and the aggregate bounds are
+     * measured against those totals, while every subject still arrives with everything under it.
+     * Absent, a sort by a measure flattens the tree and the bounds apply to its rows.
+     */
+    private String boundsLevel;
+
+    /** Overview only — what the scale counts: "employees", "products", "operations", "days". */
+    private String subject;
+
 }
