@@ -22,22 +22,29 @@ public class SerbianHolidayCalculator {
 
     /**
      * Returns holiday date -> label for the given year, including the Sunday-shift
-     * substitute non-working day for fixed-date holidays (Article 2 of the law: if a
-     * holiday falls on a Sunday, the first following working day is also non-working).
+     * substitute non-working day for fixed-date holidays (if a holiday falls on a
+     * Sunday, the first following working day is also non-working).
      * The Orthodox Easter block is excluded from the Sunday-shift rule since it
      * already spans Friday-Monday.
+     *
+     * <p>Every holiday of the year goes in before any substitute is looked for. A
+     * substitute has to land on a WORKING day, and that is only known once the other
+     * holidays are: 15 February 2026 is a Sunday and the 16th is itself a holiday, so the
+     * substitute is the 17th; 2 May 2027 is a Sunday followed by Easter Monday, so it is
+     * the 4th.
      */
     public Map<LocalDate, String> getHolidays(int year) {
-        Map<LocalDate, String> holidays = new LinkedHashMap<>();
+        Map<LocalDate, String> fixed = new LinkedHashMap<>();
+        fixed.put(LocalDate.of(year, Month.JANUARY, 1), "Nova godina");
+        fixed.put(LocalDate.of(year, Month.JANUARY, 2), "Nova godina");
+        fixed.put(LocalDate.of(year, Month.JANUARY, 7), "Božić");
+        fixed.put(LocalDate.of(year, Month.FEBRUARY, 15), "Dan državnosti Srbije");
+        fixed.put(LocalDate.of(year, Month.FEBRUARY, 16), "Dan državnosti Srbije");
+        fixed.put(LocalDate.of(year, Month.MAY, 1), "Praznik rada");
+        fixed.put(LocalDate.of(year, Month.MAY, 2), "Praznik rada");
+        fixed.put(LocalDate.of(year, Month.NOVEMBER, 11), "Dan primirja u Prvom svetskom ratu");
 
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.JANUARY, 1), "Nova godina");
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.JANUARY, 2), "Nova godina");
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.JANUARY, 7), "Božić");
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.FEBRUARY, 15), "Dan državnosti Srbije");
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.FEBRUARY, 16), "Dan državnosti Srbije");
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.MAY, 1), "Praznik rada");
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.MAY, 2), "Praznik rada");
-        addFixedHolidayWithShift(holidays, LocalDate.of(year, Month.NOVEMBER, 11), "Dan primirja u Prvom svetskom ratu");
+        Map<LocalDate, String> holidays = new LinkedHashMap<>(fixed);
 
         LocalDate orthodoxEaster = orthodoxEasterSunday(year);
         holidays.putIfAbsent(orthodoxEaster.minusDays(2), "Veliki petak");
@@ -45,21 +52,23 @@ public class SerbianHolidayCalculator {
         holidays.putIfAbsent(orthodoxEaster, "Vaskrs");
         holidays.putIfAbsent(orthodoxEaster.plusDays(1), "Uskršnji ponedeljak");
 
+        fixed.forEach((date, label) -> {
+            if (date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+                holidays.put(firstWorkingDayAfter(date, holidays), "Zamena za praznik (" + label + ")");
+            }
+        });
+
         return holidays;
     }
 
-    private void addFixedHolidayWithShift(Map<LocalDate, String> holidays, LocalDate date, String label) {
-        holidays.putIfAbsent(date, label);
-
-        if (date.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            LocalDate substitute = date.plusDays(1);
-            while (substitute.getDayOfWeek() == DayOfWeek.SATURDAY
-                    || substitute.getDayOfWeek() == DayOfWeek.SUNDAY
-                    || holidays.containsKey(substitute)) {
-                substitute = substitute.plusDays(1);
-            }
-            holidays.putIfAbsent(substitute, "Zamena za praznik (" + label + ")");
+    private LocalDate firstWorkingDayAfter(LocalDate date, Map<LocalDate, String> holidays) {
+        LocalDate next = date.plusDays(1);
+        while (next.getDayOfWeek() == DayOfWeek.SATURDAY
+                || next.getDayOfWeek() == DayOfWeek.SUNDAY
+                || holidays.containsKey(next)) {
+            next = next.plusDays(1);
         }
+        return next;
     }
 
     /**
