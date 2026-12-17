@@ -89,8 +89,11 @@ public class OperationService {
          * even through the filter, whose choices come from this list. The DTO
          * list below keeps the SPEC 5.1 rule for the other screens.
          */
+        // Step order (korak), unplaced last — the karton picker partitions this
+        // list by the order's variants and keeps the order inside each part.
         return operationRepository.findActiveOrArchivedAfterDate(id, date.atStartOfDay().atOffset(ZoneOffset.UTC))
                 .stream()
+                .sorted(STEP_ORDER)
                 .filter(operation -> {
                     List<OperationVariantOption> bindings = operation.getVariantBindings();
                     if (bindings.isEmpty() || attributeOptionId == null) {
