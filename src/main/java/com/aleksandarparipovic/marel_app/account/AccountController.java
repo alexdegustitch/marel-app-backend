@@ -32,12 +32,27 @@ public class AccountController {
     private final EmailChangeService emailChangeService;
     private final GoogleAccountLinkService googleAccountLinkService;
     private final CurrentUserService currentUserService;
+    private final com.aleksandarparipovic.marel_app.user.UserArchiveService userArchiveService;
 
     /** Name, shown-as name and telephone. No administrator involved. */
     @PatchMapping("/profile")
     public ResponseEntity<UserDto> updateProfile(@RequestBody @Valid ProfileUpdateRequest request) {
         return ResponseEntity.ok(
                 accountService.updateOwnProfile(currentUserService.getCurrentUserId(), request));
+    }
+
+    /**
+     * Archive one's own account: access ends at once, on every device, and an
+     * administrator — or a colleague of the same role — is the only way back.
+     * Signed with the password when the account has one.
+     */
+    @PostMapping("/archive")
+    public ResponseEntity<Void> archiveOwnAccount(@RequestBody(required = false) SelfArchiveRequest request) {
+        userArchiveService.archiveSelf(request == null ? null : request.password());
+        return ResponseEntity.noContent().build();
+    }
+
+    public record SelfArchiveRequest(String password) {
     }
 
     /** 204: there is nothing to hand back, and a password response would be a mistake waiting. */

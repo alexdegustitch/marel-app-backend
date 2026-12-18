@@ -21,6 +21,15 @@ public class UserDto {
     private String roleName;
     private Boolean active;
 
+    /** PENDING_APPROVAL, ACTIVE, DECLINED, SUSPENDED or ARCHIVED — the workflow state. */
+    private String accountStatus;
+
+    /**
+     * In the archive: access refused by an administrator. Also true for the
+     * older soft delete, which stamped {@code archived_at} alone.
+     */
+    private boolean archived;
+
     /**
      * Whether this account has a local password at all.
      *

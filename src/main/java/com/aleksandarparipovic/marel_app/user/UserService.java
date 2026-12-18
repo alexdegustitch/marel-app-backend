@@ -383,27 +383,6 @@ public class UserService {
     }
 
 
-    @Transactional
-    public void softDelete(Long id) {
-
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Korisnik nije pronađen."));
-
-        user.setArchivedAt(OffsetDateTime.now());
-
-        userRepository.save(user);
-    }
-
-    @Transactional
-    public void restore(Long id) {
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Korisnik nije pronađen."));
-
-        user.setArchivedAt(null);
-    }
-
-
-
     /**
      * Say which worker an account belongs to.
      *

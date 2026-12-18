@@ -98,13 +98,15 @@ public class NotificationFanoutService {
             OutboxEventType.SAMPLE_ORDER_DEADLINE_APPROACHING);
 
     /**
-     * The two decisions about a person's own account. These MUST go by e-mail:
-     * an approved user has not signed in yet and a declined one never will, so
-     * the in-app notification is a message neither of them can reach.
+     * The decisions about a person's own account. These MUST go by e-mail: an
+     * approved user has not signed in yet, a declined one never will and an
+     * archived one no longer can, so the in-app notification is a message none
+     * of them can reach.
      */
     private static final Set<OutboxEventType> ACCOUNT_DECISION_EMAIL_EVENT_TYPES = EnumSet.of(
             OutboxEventType.USER_REGISTRATION_APPROVED,
-            OutboxEventType.USER_REGISTRATION_DECLINED);
+            OutboxEventType.USER_REGISTRATION_DECLINED,
+            OutboxEventType.USER_ACCOUNT_ARCHIVED);
 
     /**
      * The payroll handover. By e-mail as well, because it is the one payroll
@@ -600,6 +602,7 @@ public class NotificationFanoutService {
             case USER_REGISTRATION_REQUESTED -> "Nova registracija čeka odobrenje";
             case USER_REGISTRATION_APPROVED -> "Nalog je odobren";
             case USER_REGISTRATION_DECLINED -> "Registracija je odbijena";
+            case USER_ACCOUNT_ARCHIVED -> "Nalog je arhiviran";
             case MANUFACTURING_TIME_REQUEST_CREATED -> "Novi zahtev za vreme izrade";
             case MANUFACTURING_TIME_REQUEST_ASSIGNED -> "Zahtev vam je dodeljen";
             case MANUFACTURING_TIME_REQUEST_COMPLETED -> "Zahtev je završen";
@@ -644,6 +647,16 @@ public class NotificationFanoutService {
             // so it is carried through rather than summarised.
             case USER_REGISTRATION_DECLINED -> "Vaša registracija je odbijena. Obrazloženje: "
                     + textOf(payload, "reviewNote", "nije navedeno");
+            case USER_ACCOUNT_ARCHIVED -> payload != null && payload.path("self").asBoolean(false)
+                    ? "Arhivirali ste svoj nalog " + textOf(payload, "username", "")
+                            + ". Pristup aplikaciji vam više nije dozvoljen. "
+                            + "Ako je to bila greška, obratite se administratoru."
+                    : "Korisnik " + textOf(payload, "actorName", "administrator")
+                            + " je arhivirao vaš nalog " + textOf(payload, "username", "")
+                            + ". Pristup aplikaciji vam više nije dozvoljen."
+                            + (textOf(payload, "reason", null) == null
+                                    ? ""
+                                    : " Obrazloženje: " + textOf(payload, "reason", ""));
             case MANUFACTURING_TIME_REQUEST_CREATED -> "Novi zahtev za proizvod "
                     + textOf(payload, "productName", "-") + ".";
             case MANUFACTURING_TIME_REQUEST_ASSIGNED -> "Zahtev za proizvod "

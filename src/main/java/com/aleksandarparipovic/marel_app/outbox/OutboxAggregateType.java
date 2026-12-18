@@ -7,6 +7,8 @@ package com.aleksandarparipovic.marel_app.outbox;
  */
 public enum OutboxAggregateType {
     USER_REGISTRATION_REQUEST,
+    /** An account itself — its id is {@code users.id}. */
+    USER,
     MANUFACTURING_TIME_REQUEST,
     ORDER_SCOPE_REQUEST,
     PRODUCTION_ORDER,

@@ -158,6 +158,18 @@ public class SecurityConfig {
                          */
                         .requestMatchers(HttpMethod.PUT, "/api/users/*/employee").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/users/*/employee").authenticated()
+                        /*
+                         * Archiving, restoring and deleting an account. Not the
+                         * administrator's alone since 2026-12-18: every role may do
+                         * it to the accounts of its OWN role, never to its own.
+                         * That is a relation between two accounts, so it is
+                         * decided in UserManagementPolicy, not by a URL rule —
+                         * authenticated here, refused (403) there.
+                         */
+                        .requestMatchers(HttpMethod.GET, "/api/users/*/delete-blockers").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/users/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/users/*/archive").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/users/*/restore").authenticated()
                         .requestMatchers("/api/users/**").hasRole("admin")
                         .requestMatchers("/api/roles/**").hasRole("admin")
                         /*

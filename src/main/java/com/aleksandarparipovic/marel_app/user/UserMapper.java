@@ -16,6 +16,9 @@ public class UserMapper {
                 .emailAddress(user.getEmailAddress())
                 .roleName(user.getRole().getRoleName())
                 .active(user.getActive())
+                .accountStatus(user.getAccountStatus() == null ? null : user.getAccountStatus().name())
+                .archived(user.getArchivedAt() != null
+                        || user.getAccountStatus() == UserAccountStatus.ARCHIVED)
                 .hasPassword(user.getPasswordHash() != null)
                 // Most accounts are not workers, so for most rows this reads a
                 // null field and asks the database nothing. Only a LINKED account

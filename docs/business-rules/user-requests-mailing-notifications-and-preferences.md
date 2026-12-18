@@ -119,7 +119,9 @@ the entity having **no public status setter** — only `approve`/`decline`/`canc
    be invisible to reviewers and stuck forever.
 2. A user has **at most one open request**, enforced by the partial unique index
    `uq_user_registration_requests_one_pending`, not only by an application check.
-3. Requests are **never physically deleted** after review.
+3. Requests are **never physically deleted** after review — except together
+   with their account, when an administrator deletes an account that left no
+   trace (§2.7). The audit trail keeps the deleted request row.
 4. While `PENDING`, `reviewed_at` and `reviewed_by` are `NULL`; when `APPROVED` or
    `DECLINED`, both are required. Enforced by
    `chk_user_registration_requests_review_state`.
@@ -168,6 +170,39 @@ same pending row: exactly one commits, the other gets
 `OptimisticLockingFailureException` → HTTP 409 with a reload-and-retry message.
 The partial unique index guarantees there was only ever one pending row to race
 over.
+
+
+### 2.7 Removing an account: delete or archive (owner, 2026-12-18)
+
+**Who** (`UserManagementPolicy`): the administrator over any account; every
+other role over the accounts of **its own role** (a supervisor over
+supervisors); nobody over their own account through these routes. Restore
+follows the same rule. Everybody may archive **their own** account from Moj
+profil (`POST /api/me/archive`, signed with the password when the account has
+one) — never delete it. The last active administrator cannot be archived.
+The routes are `authenticated()` in `SecurityConfig`; the policy refuses (403).
+
+An account is removed in one of two ways:
+
+- **Delete** (`DELETE /api/users/{id}`) — only an account that left **no trace**.
+  `GET /api/users/{id}/delete-blockers` lists the traces, one Serbian sentence
+  per area; empty means deletable. A trace is (a) any `audit_logs` row with the
+  account as actor — any save, in any table — or (b) any row of any table that
+  references `users` through a foreign key, read from the catalogue so a new
+  table counts the day it is created. Only the account's own data is excluded
+  and goes with it (`UserDeletionService.OWN_DATA`): sessions, refresh tokens,
+  preferences, saved views, received notifications, pending e-mail changes and
+  the registration request; e-mail deliveries keep their row with
+  `recipient_user_id = NULL`. A trace found by the schema after the check
+  rolls the delete back (409).
+- **Archive** (`POST /api/users/{id}/archive`, optional `reason` ≤ 500) — for an
+  `ACTIVE` or `SUSPENDED` account. Status becomes `ARCHIVED` (+ `archived_at`),
+  every session is ended with the administrator as `revoked_by`, and
+  `USER_ACCOUNT_ARCHIVED` is published: **e-mail only** to the owner's address,
+  naming who archived it (or saying they did it themselves), with the reason, regardless of the e-mail preference (the owner cannot open
+  the application any more). A pending account is declined, not archived.
+- **Restore** (`PUT /api/users/{id}/restore`) — `ARCHIVED`/`SUSPENDED` → `ACTIVE`,
+  `archived_at` cleared. No e-mail.
 
 ---
 

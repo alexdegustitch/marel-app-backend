@@ -71,4 +71,35 @@ public class AccountSessionRevoker {
             log.info("Ended {} other session(s) for user {} after {}", ended, userId, reason);
         }
     }
+
+    /**
+     * Ends EVERY session of an account, on somebody else's decision — an
+     * administrator archiving it. The administrator is recorded as the one who
+     * ended them, because they did.
+     *
+     * <p>The access token a signed-in device still holds stops working at once
+     * as well: {@code JwtAuthenticationFilter} refuses any account that is no
+     * longer ACTIVE, so this only has to make sure no new token can be minted.
+     */
+    @Transactional
+    public void endAllSessions(Long userId, Long revokedById, String reason) {
+        OffsetDateTime now = OffsetDateTime.now();
+        User revokedBy = userRepository.getReferenceById(revokedById);
+
+        List<UserSession> live = sessionRepository.findLiveByUserId(userId);
+        // All rows first, tokens second: the token revocation flushes and then
+        // CLEARS the persistence context, so a session marked after the first
+        // revocation would be detached and its change silently lost.
+        for (UserSession session : live) {
+            session.setRevokedAt(now);
+            session.setRevokedBy(revokedBy);
+        }
+        for (UserSession session : live) {
+            refreshTokenRepository.revokeAllByFamilyId(session.getFamilyId(), now, reason);
+        }
+
+        if (!live.isEmpty()) {
+            log.info("Ended all {} session(s) of user {} after {}", live.size(), userId, reason);
+        }
+    }
 }

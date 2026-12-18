@@ -11,6 +11,12 @@ public enum OutboxEventType {
     USER_REGISTRATION_REQUESTED,
     USER_REGISTRATION_APPROVED,
     USER_REGISTRATION_DECLINED,
+    /**
+     * An administrator archived an account: its owner may no longer sign in.
+     * By e-mail only — the person it is about is exactly the one who can no
+     * longer open the application to read it there.
+     */
+    USER_ACCOUNT_ARCHIVED,
     MANUFACTURING_TIME_REQUEST_CREATED,
     MANUFACTURING_TIME_REQUEST_ASSIGNED,
     MANUFACTURING_TIME_REQUEST_COMPLETED,

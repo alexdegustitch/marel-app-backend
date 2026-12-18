@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.user;
 
 import com.aleksandarparipovic.marel_app.user.dto.UserCreateRequest;
+import com.aleksandarparipovic.marel_app.user.dto.UserDeletePreview;
 import com.aleksandarparipovic.marel_app.user.dto.UserDirectoryStatsDto;
 import com.aleksandarparipovic.marel_app.auth.CurrentUserService;
 import com.aleksandarparipovic.marel_app.mailing_list.MailingListService;
@@ -32,6 +33,8 @@ public class UserController {
     private final CurrentUserService currentUserService;
     private final UserActivityService userActivityService;
     private final com.aleksandarparipovic.marel_app.auth.PasswordConfirmationService passwordConfirmationService;
+    private final UserDeletionService userDeletionService;
+    private final UserArchiveService userArchiveService;
 
     @GetMapping("/me")
     public ResponseEntity<UserDto> getCurrentUser() {
@@ -234,16 +237,57 @@ public class UserController {
             @jakarta.validation.constraints.NotBlank(message = "Lozinka je obavezna.") String password) {
     }
 
+    /*
+     * Archive / restore / delete below: open to everyone signed in in
+     * SecurityConfig and decided by UserManagementPolicy in the services — the
+     * administrator over any account, anyone else over the accounts of their
+     * own role, nobody over their own (owner, 2026-12-18).
+     */
+
+    /**
+     * Where the account left a trace — the dialog prints these before asking
+     * anything. Empty blockers means it may be deleted.
+     */
+    @GetMapping("/{id}/delete-blockers")
+    public ResponseEntity<UserDeletePreview> getDeleteBlockers(@PathVariable Long id) {
+        return ResponseEntity.ok(userDeletionService.preview(id));
+    }
+
+    /**
+     * Delete an account that never did anything. Refused (409) for one that
+     * left any trace — that one is archived instead.
+     */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
-        userService.softDelete(id);
+        userDeletionService.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Archive the account: its owner may no longer sign in (sessions end at
+     * once) and is told so by e-mail, with the reason when one is given.
+     */
+    @PostMapping("/{id}/archive")
+    public ResponseEntity<Void> archiveUser(
+            @PathVariable Long id,
+            @RequestBody(required = false) @Valid ArchiveRequest request
+    ) {
+        userArchiveService.archive(id, request == null ? null : request.reason());
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{id}/restore")
     public ResponseEntity<Void> restoreUser(@PathVariable Long id) {
-        userService.restore(id);
+        userArchiveService.restore(id);
         return ResponseEntity.noContent().build();
+    }
+
+    /** Why — optional, and when given it is the heart of the e-mail the owner receives. */
+    public record ArchiveRequest(
+            @jakarta.validation.constraints.Size(
+                    max = UserArchiveService.REASON_MAX_LENGTH,
+                    message = "Obrazloženje može imati najviše 500 znakova.")
+            String reason) {
     }
 
 }
