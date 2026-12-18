@@ -163,6 +163,17 @@ public class Employee {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    /**
+     * False: this system keeps no obračun for the worker. Kartoni, shifts and
+     * everything else are created as usual; payroll items are not, and the
+     * month can be handed over without one. Changed only through
+     * {@code EmployeePayrollTrackingService}, which creates or archives the
+     * obračun of the months the person chose.
+     */
+    @Column(name = "payroll_tracked", nullable = false)
+    @Builder.Default
+    private boolean payrollTracked = true;
+
     @Column(name = "norm_grace_days", nullable = false)
     private Integer normGraceDays = 30;
 

@@ -240,6 +240,21 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
+    /**
+     * The worker's obračun is not kept here. 409 with its own code, so the
+     * screen says so instead of offering to start the month.
+     */
+    @ExceptionHandler(com.aleksandarparipovic.marel_app.payroll_run.PayrollNotTrackedException.class)
+    public ResponseEntity<?> handlePayrollNotTracked(
+            com.aleksandarparipovic.marel_app.payroll_run.PayrollNotTrackedException ex
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("timestamp", LocalDateTime.now());
+        body.put("error", ex.getMessage());
+        body.put("code", "PAYROLL_NOT_TRACKED");
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<?> handleConflict(ConflictException ex) {
         return ResponseEntity

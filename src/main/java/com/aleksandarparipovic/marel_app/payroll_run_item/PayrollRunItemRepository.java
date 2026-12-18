@@ -35,14 +35,14 @@ public interface PayrollRunItemRepository extends JpaRepository<PayrollRunItem, 
     Optional<PayrollRunItem> findByMonthlyReport_Id(Long monthlyReportId);
 
     /** Used to fetch previous month's netPayableAmount for the same employee. */
-    @Query("SELECT pri FROM PayrollRunItem pri WHERE pri.employee.id = :employeeId AND pri.period = :period ORDER BY pri.id DESC")
+    @Query("SELECT pri FROM PayrollRunItem pri WHERE pri.employee.id = :employeeId AND pri.period = :period AND pri.archivedAt IS NULL ORDER BY pri.id DESC")
     List<PayrollRunItem> findByEmployee_IdAndPeriod(@Param("employeeId") Long employeeId, @Param("period") LocalDate period);
 
     /** Used to propagate changes to the next month's item. */
-    @Query("SELECT pri FROM PayrollRunItem pri WHERE pri.employee.id = :employeeId AND pri.period = :period AND pri.status != 'LOCKED' ORDER BY pri.id DESC")
+    @Query("SELECT pri FROM PayrollRunItem pri WHERE pri.employee.id = :employeeId AND pri.period = :period AND pri.status != 'LOCKED' AND pri.archivedAt IS NULL ORDER BY pri.id DESC")
     List<PayrollRunItem> findUnlockedByEmployee_IdAndPeriod(@Param("employeeId") Long employeeId, @Param("period") LocalDate period);
 
-    @Query("SELECT pri FROM PayrollRunItem pri LEFT JOIN FETCH pri.monthlyReport WHERE pri.employee.id = :employeeId ORDER BY pri.period DESC")
+    @Query("SELECT pri FROM PayrollRunItem pri LEFT JOIN FETCH pri.monthlyReport WHERE pri.employee.id = :employeeId AND pri.archivedAt IS NULL ORDER BY pri.period DESC")
     List<PayrollRunItem> findRecentByEmployeeId(@Param("employeeId") Long employeeId, Pageable pageable);
 
     /**

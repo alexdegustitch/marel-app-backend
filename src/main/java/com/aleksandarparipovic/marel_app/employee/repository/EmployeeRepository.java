@@ -220,11 +220,15 @@ public interface EmployeeRepository
      *
      * <p>An obračun created and archived does not satisfy the check, matching
      * every list that ignores archived items.
+     *
+     * <p>A worker whose obračun is not kept here ({@code payroll_tracked = false})
+     * is never missing.
      */
     @Query(value = """
         SELECT e.full_name
         FROM employees e
         WHERE e.archived_at IS NULL
+          AND e.payroll_tracked = TRUE
           AND (
               EXISTS (
                   SELECT 1 FROM employee_employment_periods p

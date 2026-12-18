@@ -86,6 +86,8 @@ public class EmployeeDetailDto {
     private final Boolean paysMonthlyBonus;
     /** Document language. Never derived from {@code foreigner}. */
     private final String preferredLocale;
+    /** False: no obračun is kept for this worker. */
+    private final boolean payrollTracked;
 
     private final String notes;
     private final OffsetDateTime createdAt;
@@ -152,6 +154,7 @@ public class EmployeeDetailDto {
         this.probationEndDate = e.getProbationEndDate();
         this.active = e.isActive();
         this.preferredLocale = e.getPreferredLocale();
+        this.payrollTracked = e.isPayrollTracked();
         this.normGraceDays = e.getNormGraceDays();
 
         this.transportAllowanceRsd = e.getTransportAllowanceRsd();

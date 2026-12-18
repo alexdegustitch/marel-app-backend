@@ -111,6 +111,12 @@ public class EmployeeCreateRequest {
     @Size(max = 120)
     private String city;
 
+    /**
+     * False: no obračun is kept for this worker. Null means true, today's
+     * behaviour. A new worker has no kartoni, so nothing else happens.
+     */
+    private Boolean payrollTracked;
+
     @Min(0)
     private BigDecimal hourlyRate;
 

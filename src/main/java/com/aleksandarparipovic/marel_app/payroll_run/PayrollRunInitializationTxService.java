@@ -103,7 +103,9 @@ public class PayrollRunInitializationTxService {
         List<PayrollRunItem> toCreate = monthlyReports.stream()
                 .filter(mr -> {
                     Employee emp = mr.getEmployeeRecord().getEmployee();
-                    return !existingEmployeeIds.contains(emp.getId());
+                    // A worker whose obračun this system does not keep gets a
+                    // karton and its figures, never a payroll item.
+                    return emp.isPayrollTracked() && !existingEmployeeIds.contains(emp.getId());
                 })
                 .map(mr -> buildPayrollRunItem(payrollRun, mr))
                 .toList();

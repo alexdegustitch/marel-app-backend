@@ -330,7 +330,11 @@ public class PayrollRunItemService {
      */
     @Transactional
     public List<PayrollRunItem> getForPayrollRun(Long payrollRunId) {
-        List<PayrollRunItem> items = payrollRunItemRepository.findByPayrollRun_Id(payrollRunId);
+        // Archived items are out of every list (a worker whose obračun is no
+        // longer kept, among others).
+        List<PayrollRunItem> items = payrollRunItemRepository.findByPayrollRun_Id(payrollRunId).stream()
+                .filter(i -> i.getArchivedAt() == null)
+                .toList();
         if (items.isEmpty()) {
             return items;
         }
@@ -1134,11 +1138,22 @@ public class PayrollRunItemService {
     private PayrollRunItem findOrJoinStartedMonth(Long monthlyReportId) {
         Optional<PayrollRunItem> existing = payrollRunItemRepository.findByMonthlyReport_Id(monthlyReportId);
         if (existing.isPresent()) {
-            return existing.get();
+            PayrollRunItem item = existing.get();
+            // Archived when its worker's obračun stopped being kept: hidden
+            // everywhere, so not opened from the karton either.
+            if (item.getArchivedAt() != null && !item.getEmployee().isPayrollTracked()) {
+                throw new com.aleksandarparipovic.marel_app.payroll_run.PayrollNotTrackedException(
+                        item.getEmployee().getFullName());
+            }
+            return item;
         }
         MonthlyReport report = monthlyReportRepository.findById(monthlyReportId)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException(
                         "Mesečni izveštaj nije pronađen (id: " + monthlyReportId + ")."));
+        com.aleksandarparipovic.marel_app.employee.Employee worker = report.getEmployeeRecord().getEmployee();
+        if (!worker.isPayrollTracked()) {
+            throw new com.aleksandarparipovic.marel_app.payroll_run.PayrollNotTrackedException(worker.getFullName());
+        }
         int year = report.getStartDate().getYear();
         int month = report.getStartDate().getMonthValue();
         if (!payrollRunInitializationService.isMonthStarted(year, month)) {

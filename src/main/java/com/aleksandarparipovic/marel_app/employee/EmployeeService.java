@@ -153,6 +153,7 @@ public class EmployeeService {
         if (request.getNormGraceDays() != null) {
             employee.setNormGraceDays(request.getNormGraceDays());
         }
+        employee.setPayrollTracked(!Boolean.FALSE.equals(request.getPayrollTracked()));
         if (request.getPreferredLocale() != null) {
             // Same check and same message as patchEmployee: isSupported (not a
             // case-sensitive set lookup), then store normalize()'s canonical
