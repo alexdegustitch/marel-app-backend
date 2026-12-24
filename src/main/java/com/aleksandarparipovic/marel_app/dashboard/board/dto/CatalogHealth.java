@@ -17,7 +17,7 @@ public record CatalogHealth(
             Long id,
             String name,
             String code,
-            boolean missingType,
+            boolean missingFamily,
             boolean missingCatalogNumber,
             boolean missingImage,
             boolean missingOperations,
@@ -28,7 +28,7 @@ public record CatalogHealth(
     public record UnusedItem(
             Long id,
             String name,
-            /** The product's type, or the operation's product. */
+            /** The product's family, or the operation's product. */
             String context,
             LocalDate lastWorkedOn,
             /** Days since the last entry; null when there never was one. */

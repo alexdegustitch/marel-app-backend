@@ -19,6 +19,9 @@ public final class ProductSpecifications {
      */
     private static final String HAS_OPERATIONS_FIELD = "hasOperations";
 
+    /** Filters by the EFFECTIVE group (stored label, else the product's own name). */
+    private static final String GROUP_FIELD = "productGroup";
+
     private static final ProductFieldMapper FIELD_MAPPER = new ProductFieldMapper();
 
     private ProductSpecifications() {
@@ -28,9 +31,13 @@ public final class ProductSpecifications {
         Specification<Product> spec = Specification.where(
                 Boolean.TRUE.equals(request.getArchivedOnly()) ? archived() : notArchived());
 
-        Boolean hasOperations = extractHasOperations(request);
+        Object hasOperations = extractFilter(request, HAS_OPERATIONS_FIELD);
         if (hasOperations != null) {
-            spec = spec.and(hasLiveOperations(hasOperations));
+            spec = spec.and(hasLiveOperations(Boolean.parseBoolean(String.valueOf(hasOperations))));
+        }
+        Object group = extractFilter(request, GROUP_FIELD);
+        if (group != null) {
+            spec = spec.and(inGroup(String.valueOf(group)));
         }
 
         return spec.and(new SearchSpecification<>(request, FIELD_MAPPER));
@@ -42,6 +49,13 @@ public final class ProductSpecifications {
 
     public static Specification<Product> archived() {
         return (root, query, cb) -> cb.isNotNull(root.get("archivedAt"));
+    }
+
+    /** In the group {@code name}: carries that label, or carries none and is called that itself. */
+    private static Specification<Product> inGroup(String name) {
+        return (root, query, cb) -> cb.equal(
+                cb.lower(cb.<String>coalesce(root.get("productGroup"), root.get("productName"))),
+                cb.lower(cb.literal(name.trim())));
     }
 
     /**
@@ -63,18 +77,18 @@ public final class ProductSpecifications {
     }
 
     /**
-     * Pulls the virtual filter out of the request so the generic
+     * Pulls a virtual filter out of the request so the generic
      * SearchSpecification never sees a field it would reject. The request is
      * a per-call DTO, so trimming its filter list in place is safe.
      */
-    private static Boolean extractHasOperations(SearchRequest request) {
+    private static Object extractFilter(SearchRequest request, String field) {
         if (request == null || request.getFilters() == null) return null;
 
-        Boolean value = null;
+        Object value = null;
         List<SearchRequest.FilterField> remaining = new java.util.ArrayList<>();
         for (SearchRequest.FilterField filter : request.getFilters()) {
-            if (filter != null && HAS_OPERATIONS_FIELD.equals(filter.getField())) {
-                value = Boolean.parseBoolean(String.valueOf(filter.getValue()));
+            if (filter != null && field.equals(filter.getField())) {
+                value = filter.getValue();
             } else {
                 remaining.add(filter);
             }

@@ -8,7 +8,8 @@ import java.util.List;
  * many orders are open on it, its other identities and what it varies by.
  *
  * @param productTypeId    null for an uncategorised product
- * @param productTypeCode  the code the product's own "Kod" starts with
+ * @param productTypeCode  the code the product's own "Kod" starts with — the product's
+ *                         base code since V113, under the name older screens read
  * @param familyId         null for an uncategorised product
  * @param imageFileId      the starred photo, else the first one; null = no photo
  * @param typeImageFileId  the type's photo, for a card whose product has none of

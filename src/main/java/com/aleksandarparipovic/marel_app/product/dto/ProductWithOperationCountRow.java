@@ -35,4 +35,8 @@ public class ProductWithOperationCountRow {
     private String familyName;
     // An INTERNI proizvod — the grid shows a badge, the board a filter.
     private Boolean virtual;
+    // V113 — first half of the "Kod", and the shared group label as stored
+    // (null = the product stands under its own name).
+    private String baseCode;
+    private String productGroup;
 }

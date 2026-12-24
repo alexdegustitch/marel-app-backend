@@ -1,5 +1,8 @@
 package com.aleksandarparipovic.marel_app.product;
 
+import com.aleksandarparipovic.marel_app.product.dto.ProductGroupRenameRequest;
+import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
+import java.util.Map;
 import com.aleksandarparipovic.marel_app.common.ArchiveConfirmationRequest;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationDto;
 import com.aleksandarparipovic.marel_app.product.dto.ProductBaseRow;
@@ -122,6 +125,18 @@ public class ProductController {
     public ResponseEntity<Void> restoreProduct(@PathVariable Long productId) {
         productService.restoreProduct(productId);
         return ResponseEntity.noContent().build();
+    }
+
+    /** The groups in use, with how many live products each gathers. */
+    @GetMapping("/groups")
+    public ResponseEntity<List<ProductRepository.ProductGroupRow>> getGroups() {
+        return ResponseEntity.ok(productService.getGroups());
+    }
+
+    /** Rename a group on every product carrying it. */
+    @PostMapping("/groups/rename")
+    public ResponseEntity<Map<String, Integer>> renameGroup(@Valid @RequestBody ProductGroupRenameRequest request) {
+        return ResponseEntity.ok(Map.of("changed", productService.renameGroup(request.from(), request.to())));
     }
 
     @GetMapping("/stats")

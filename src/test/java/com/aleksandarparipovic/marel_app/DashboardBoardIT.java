@@ -222,7 +222,7 @@ class DashboardBoardIT extends AbstractIntegrationTest {
         assertThat(health.unusedOperations().rows()).anyMatch(o -> o.id().equals(operation));
         assertThat(health.incomplete().rows()).anySatisfy(p -> {
             assertThat(p.id()).isEqualTo(product);
-            assertThat(p.missingType()).isTrue();
+            assertThat(p.missingFamily()).isTrue();
             assertThat(p.missingOperations()).isFalse();
             assertThat(p.operationsWithoutNorm()).isEqualTo(1);
         });

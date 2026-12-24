@@ -42,16 +42,19 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
         Root<Product> root = query.from(Product.class);
         Join<Product, Operation> operationJoin = root.join("operations", JoinType.LEFT);
         operationJoin.on(cb.isNull(operationJoin.get("archivedAt")));
-        // Left joins so an uncategorised product (no type) still appears, with
-        // null type and family. The list reads these for the catalogue cue.
+        // Left joins so a product with no type or no family still appears.
         Join<Object, Object> typeJoin = root.join("productType", JoinType.LEFT);
-        Join<Object, Object> familyJoin = typeJoin.join("family", JoinType.LEFT);
+        Join<Object, Object> familyJoin = root.join("family", JoinType.LEFT);
 
         if (specification != null) {
             Predicate predicate = specification.toPredicate(root, query, cb);
             if (predicate != null) {
                 query.where(predicate);
             }
+            // A global search asks for DISTINCT, under which Postgres sorts only
+            // by selected columns. The GROUP BY on the id already gives one row
+            // per product, so it buys nothing here and would refuse those sorts.
+            query.distinct(false);
         }
 
         Expression<Long> operationCountExpr = cb.countDistinct(operationJoin.get("id"));
@@ -67,7 +70,9 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
                     root.get("subtype"),
                     typeJoin.get("name"),
                     familyJoin.get("name"),
-                    root.get("virtual")
+                    root.get("virtual"),
+                    root.get("baseCode"),
+                    root.get("productGroup")
             );
             query.select(cb.construct(
                     projectionType,
@@ -81,7 +86,9 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
                     root.get("subtype"),
                     typeJoin.get("name"),
                     familyJoin.get("name"),
-                    root.get("virtual")
+                    root.get("virtual"),
+                    root.get("baseCode"),
+                    root.get("productGroup")
             ));
         } else {
             throw new UnsupportedOperationException("Unsupported projection type: " + projectionType.getName());
@@ -112,6 +119,16 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
 
         List<Order> orders = new ArrayList<>();
         for (Sort.Order order : sort) {
+            if ("productGroup".equals(order.getProperty())) {
+                // The effective group: the shared label, else the product's own
+                // name. Inside a group always by name, whichever way groups run.
+                Expression<String> group = cb.lower(
+                        cb.<String>coalesce(root.get("productGroup"), root.get("productName")));
+                orders.add(order.isAscending() ? cb.asc(group) : cb.desc(group));
+                orders.add(cb.asc(root.get("productName")));
+                orders.add(cb.asc(root.get("id")));
+                continue;
+            }
             Expression<?> sortExpression = resolveSortPath(root, order.getProperty(), operationCountExpr);
             orders.add(order.isAscending() ? cb.asc(sortExpression) : cb.desc(sortExpression));
         }

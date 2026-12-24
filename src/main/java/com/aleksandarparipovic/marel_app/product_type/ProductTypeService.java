@@ -46,6 +46,7 @@ public class ProductTypeService {
     private final PasswordConfirmationService passwordConfirmation;
     private final ArchiveEventService archiveEventService;
     private final ProductService productService;
+    private final com.aleksandarparipovic.marel_app.product.repository.ProductRepository productRepository;
 
     @Transactional
     public ProductTypeDto create(ProductTypeCreateRequest request) {
@@ -166,7 +167,11 @@ public class ProductTypeService {
             type.setIsActive(request.getActive());
         }
 
-        return mapper.toDto(repository.save(type));
+        ProductType saved = repository.save(type);
+        // V113: its products carry the family and the code themselves.
+        productRepository.findByProductType_IdOrderByProductNameAsc(id)
+                .forEach(product -> product.setProductType(saved));
+        return mapper.toDto(saved);
     }
 
     /** What archiving would do and what stands in its way — read before the password. */

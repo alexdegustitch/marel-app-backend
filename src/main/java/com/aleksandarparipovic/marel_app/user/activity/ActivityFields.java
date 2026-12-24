@@ -52,7 +52,8 @@ final class ActivityFields {
         labels("product_manufacturing_times", "title", "Naziv", "products_per_hour", "Komada na sat", "note", "Napomena");
         labels("products",
                 "product_name", "Naziv", "catalog_number", "Kataloški broj", "product_code", "Kod",
-                "subtype", "Podtip", "description", "Opis");
+                "subtype", "Podtip", "description", "Opis",
+                "base_code", "Osnovni kod", "product_group", "Grupa", "standard", "Standard", "note", "Napomena");
         labels("product_types",
                 "name", "Naziv", "code", "Kod", "standard", "Standard", "description", "Opis", "note", "Napomena");
         labels("product_families", "name", "Naziv", "description", "Opis");

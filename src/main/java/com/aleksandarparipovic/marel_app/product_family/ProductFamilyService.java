@@ -24,7 +24,6 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -33,8 +32,9 @@ import java.util.List;
  * <p><b>Blank is not a value.</b> An empty description is stored as null, not as
  * "".
  *
- * <p><b>Archiving takes the family's types and their products along</b>, and is
- * refused while any of those products is on an open order; restoring brings
+ * <p><b>Archiving takes the family's types and all its products along</b> — the ones
+ * in a type and the ones directly in the family (V113) — and is refused while
+ * any of them is on an open order; restoring brings
  * back exactly what it took. Deleting is {@link ProductFamilyDeletionService}'s.
  */
 @Service
@@ -143,6 +143,7 @@ public class ProductFamilyService {
         }
         typeRepository.findByFamily_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(id)
                 .forEach(type -> typeService.archiveWithFamily(type.getId()));
+        productService.archiveAllOfFamily(id);
         family.setIsActive(false);
         repository.save(family);
         archiveEventService.record(ArchiveEntityType.PRODUCT_FAMILY, id,
@@ -153,14 +154,10 @@ public class ProductFamilyService {
     @Transactional(readOnly = true)
     public ProductFamilyArchivePreview archivePreview(Long id) {
         load(id);
-        List<String> blockers = new ArrayList<>();
-        long products = 0;
-        List<ProductType> types = typeRepository.findByFamily_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(id);
-        for (ProductType type : types) {
-            blockers.addAll(productService.typeArchiveBlockers(type.getId()));
-            products += productService.countLiveOfType(type.getId());
-        }
-        return new ProductFamilyArchivePreview(blockers, types.size(), products);
+        return new ProductFamilyArchivePreview(
+                productService.familyArchiveBlockers(id),
+                typeRepository.findByFamily_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(id).size(),
+                productService.countLiveOfFamily(id));
     }
 
     /** Back in use, together with the types (and their products) its archive took down. */
@@ -179,6 +176,7 @@ public class ProductFamilyService {
         archiveEventService.lastArchivedFor(ArchiveEntityType.PRODUCT_TYPE, archivedTypes,
                         ProductTypeService.ARCHIVED_WITH_FAMILY)
                 .forEach(typeService::restore);
+        productService.restoreAllArchivedWithFamily(id);
         archiveEventService.record(ArchiveEntityType.PRODUCT_FAMILY, id,
                 ArchiveEvent.Action.RESTORE, null);
     }

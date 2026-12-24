@@ -31,6 +31,22 @@ public class ProductUpdateRequest {
     /** Null = leave it; 0 = clear the type (back to uncategorised); else the new type's id. */
     private Long productTypeId;
 
+    /** Null = leave it; 0 = clear it (internal products only); else the new family's id. */
+    private Long familyId;
+
+    @Size(max = 50, message = "Kod je predugačak.")
+    private String baseCode;
+
+    /** Blank = back to the product's own name. */
+    @Size(max = 255, message = "Naziv grupe je predugačak.")
+    private String productGroup;
+
+    @Size(max = 1000, message = "Standard je predugačak.")
+    private String standard;
+
+    @Size(max = 2000, message = "Napomena je predugačka.")
+    private String note;
+
     @Size(max = 50, message = "Kataloški broj je predugačak.")
     private String catalogNumber;
 

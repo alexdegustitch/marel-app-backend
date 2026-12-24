@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.product;
 
 import com.aleksandarparipovic.marel_app.operation.Operation;
+import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
 import com.aleksandarparipovic.marel_app.product_type.ProductType;
 import jakarta.persistence.*;
 import lombok.*;
@@ -32,9 +33,39 @@ public class Product {
     private String description;
 
     /**
-     * The catalogue type this product belongs to, when it belongs to one.
-     * NULL means uncategorised/administration — a permanent, valid answer.
-     * The type owns the spec schema this product's attribute values fill in.
+     * V113 — the family the product belongs to, directly. NULL for internal
+     * products and for old ones nobody has placed yet.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "family_id")
+    private ProductFamily family;
+
+    /**
+     * V113 — the first half of the "Kod" people read ("CESp/CNT"); the subtype
+     * is the second. Not {@link #productCode}, the legacy šifra.
+     */
+    @Column(name = "base_code", length = 50)
+    private String baseCode;
+
+    /** What it is made and tested to; free text. */
+    @Column(name = "standard")
+    private String standard;
+
+    @Column(name = "note")
+    private String note;
+
+    /**
+     * V113 — a free label related products share, for sorting them together.
+     * NULL means "its own name" ({@link #groupName()}); that is never stored,
+     * so it follows a rename.
+     */
+    @Column(name = "product_group")
+    private String productGroup;
+
+    /**
+     * The catalogue type this product belongs to, when it belongs to one. The
+     * level is being retired (V113): family and code are the product's own now,
+     * and the type only still owns the attributes its variants are built from.
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_type_id")
@@ -79,6 +110,23 @@ public class Product {
     @PrePersist
     void onCreate() {
         this.createdAt = OffsetDateTime.now();
+    }
+
+    /**
+     * A product placed in a type stands in that type's family under its code —
+     * the two may never tell different stories. Taking the type away leaves both.
+     */
+    public void setProductType(ProductType productType) {
+        this.productType = productType;
+        if (productType != null) {
+            this.family = productType.getFamily();
+            this.baseCode = productType.getCode();
+        }
+    }
+
+    /** The group it sorts under: the shared label, else its own name. */
+    public String groupName() {
+        return productGroup != null ? productGroup : productName;
     }
 
     public boolean isArchived() {

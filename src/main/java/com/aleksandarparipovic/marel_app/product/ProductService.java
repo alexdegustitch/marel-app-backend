@@ -20,6 +20,7 @@ import com.aleksandarparipovic.marel_app.product.dto.ProductCardDetails;
 import com.aleksandarparipovic.marel_app.product.dto.ProductCreateRequest;
 import com.aleksandarparipovic.marel_app.product.dto.ProductUpdateRequest;
 import com.aleksandarparipovic.marel_app.product.dto.ProductOptionDto;
+import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
 import com.aleksandarparipovic.marel_app.product_type.ProductType;
 import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.product.dto.ProductWithOperationCountRow;
@@ -63,6 +64,7 @@ public class ProductService {
     private final OperationMapper operationMapper;
     private final ProductMapper productMapper;
     private final ProductTypeRepository productTypeRepository;
+    private final com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository productFamilyRepository;
     private final ProductionOrderLineItemRepository productionOrderLineItemRepository;
     private final SampleOrderLineItemRepository sampleOrderLineItemRepository;
     private final PasswordConfirmationService passwordConfirmation;
@@ -100,17 +102,31 @@ public class ProductService {
             throw new IllegalArgumentException("Zamenski proizvod sa tim kataloškim brojem već postoji — kataloški broj mora biti jedinstven.");
         }
 
+        ProductType type = resolveType(request.getProductTypeId());
+        boolean internal = Boolean.TRUE.equals(request.getVirtual());
+        if (type == null && request.getFamilyId() == null && !internal) {
+            throw new IllegalArgumentException("Porodica je obavezna — izaberite kojoj porodici proizvod pripada.");
+        }
+
         Product product = Product.builder()
                 .productName(productName)
                 .productCode(productCode == null || productCode.isBlank() ? null : productCode)
                 .description(request.getDescription())
-                .productType(resolveType(request.getProductTypeId()))
+                .family(resolveFamily(request.getFamilyId()))
+                .baseCode(blankToNull(request.getBaseCode()))
+                .standard(blankToNull(request.getStandard()))
+                .note(blankToNull(request.getNote()))
+                .productGroup(groupLabel(request.getProductGroup(), null))
                 .catalogNumber(catalogNumber)
                 .subtype(blankToNull(request.getSubtype()))
                 .supervisorName(blankToNull(request.getSupervisorName()))
-                .virtual(Boolean.TRUE.equals(request.getVirtual()))
+                .virtual(internal)
                 .active(true)
                 .build();
+        if (type != null) {
+            // Through the setter: the type's family and code are the product's.
+            product.setProductType(type);
+        }
 
         return productMapper.toBaseRow(productRepository.save(product));
     }
@@ -161,6 +177,26 @@ public class ProductService {
                     ? null
                     : resolveType(request.getProductTypeId()));
         }
+        if (request.getFamilyId() != null) {
+            updateFamily(product, request);
+        }
+        if (request.getBaseCode() != null) {
+            String baseCode = blankToNull(request.getBaseCode());
+            if (product.getProductType() != null
+                    && !java.util.Objects.equals(baseCode, product.getBaseCode())) {
+                throw new IllegalArgumentException(setByType("Kod", product));
+            }
+            product.setBaseCode(baseCode);
+        }
+        if (request.getStandard() != null) {
+            product.setStandard(blankToNull(request.getStandard()));
+        }
+        if (request.getNote() != null) {
+            product.setNote(blankToNull(request.getNote()));
+        }
+        if (request.getProductGroup() != null) {
+            product.setProductGroup(groupLabel(request.getProductGroup(), productId));
+        }
         if (request.getCatalogNumber() != null) {
             String catalogNumber = blankToNull(request.getCatalogNumber());
             identifierGuard.catalogNumberConflict(catalogNumber, productId).ifPresent(message -> {
@@ -185,6 +221,75 @@ public class ProductService {
         }
 
         return productMapper.toBaseRow(productRepository.save(product));
+    }
+
+    /** 0 clears the family, which only an internal product may do without. */
+    private void updateFamily(Product product, ProductUpdateRequest request) {
+        boolean clearing = request.getFamilyId() == 0;
+        boolean internal = request.getVirtual() != null ? request.getVirtual() : product.isVirtual();
+        if (clearing && !internal) {
+            throw new IllegalArgumentException("Porodica je obavezna — bez nje može biti samo interni proizvod.");
+        }
+        ProductType type = product.getProductType();
+        if (type != null && !type.getFamily().getId().equals(request.getFamilyId())) {
+            throw new IllegalArgumentException(setByType("Porodicu", product));
+        }
+        product.setFamily(clearing ? null : resolveFamily(request.getFamilyId()));
+    }
+
+    private static String setByType(String what, Product product) {
+        return "%s određuje tip „%s“ dok je proizvod u njemu. Prvo uklonite tip sa proizvoda."
+                .formatted(what, product.getProductType().getName());
+    }
+
+    /** Resolve a family by id, or null when none is given. */
+    private ProductFamily resolveFamily(Long familyId) {
+        if (familyId == null) {
+            return null;
+        }
+        return productFamilyRepository.findById(familyId)
+                .orElseThrow(() -> new EntityNotFoundException("Porodica proizvoda nije pronađena: " + familyId));
+    }
+
+    /**
+     * The group label as it is stored: blank is none, runs of spaces are one,
+     * and a group other products already carry keeps THEIR spelling — two
+     * spellings of one group would sort together and read as two.
+     */
+    private String groupLabel(String value, Long productId) {
+        String label = blankToNull(value);
+        if (label == null) {
+            return null;
+        }
+        String clean = label.replaceAll("\\s+", " ");
+        return productRepository.findGroupSpellings(clean, productId).stream().findFirst().orElse(clean);
+    }
+
+    /** The groups in use, for the picker and the list's filter. */
+    @Transactional(readOnly = true)
+    public List<ProductRepository.ProductGroupRow> getGroups() {
+        return productRepository.findGroups();
+    }
+
+    /**
+     * Renames a group on every product carrying it, archived ones included. A
+     * new name another group already has joins the two.
+     *
+     * @return how many products changed
+     */
+    @Transactional
+    public int renameGroup(String from, String to) {
+        List<Product> members = productRepository.findByProductGroupIgnoreCase(from.trim());
+        if (members.isEmpty()) {
+            throw new EntityNotFoundException("Grupa nije pronađena: " + from);
+        }
+        String clean = to.trim().replaceAll("\\s+", " ");
+        // Only correcting the letter case: there is no other group to take a spelling from.
+        String target = clean.equalsIgnoreCase(from.trim())
+                ? clean
+                : productRepository.findGroupSpellings(clean, null).stream().findFirst().orElse(clean);
+        members.forEach(product -> product.setProductGroup(target));
+        return members.size();
     }
 
     /** Resolve a product type by id, or null when none is given. */
@@ -551,8 +656,18 @@ public class ProductService {
      */
     @Transactional(readOnly = true)
     public List<String> typeArchiveBlockers(Long productTypeId) {
+        return cascadeBlockers(liveOfType(productTypeId));
+    }
+
+    /** The same, for every live product of a family — in a type or directly in it. */
+    @Transactional(readOnly = true)
+    public List<String> familyArchiveBlockers(Long familyId) {
+        return cascadeBlockers(liveOfFamily(familyId));
+    }
+
+    private List<String> cascadeBlockers(List<Product> products) {
         List<String> blockers = new ArrayList<>();
-        for (Product product : liveOfType(productTypeId)) {
+        for (Product product : products) {
             List<String> orders = productionOrderLineItemRepository
                     .findOrderCodesOfProduct(product.getId(), ProductionOrderStatus.CREATED);
             if (!orders.isEmpty()) {
@@ -591,6 +706,41 @@ public class ProductService {
     @Transactional(readOnly = true)
     public long countLiveOfType(Long productTypeId) {
         return liveOfType(productTypeId).size();
+    }
+
+    /** The reason a product's archive event carries when its FAMILY took it down directly. */
+    public static final String ARCHIVED_WITH_FAMILY = "Arhiviran uz porodicu proizvoda";
+
+    /**
+     * Archives what is still live in a family. {@code ProductFamilyService} has
+     * checked the password and the blockers, and its types went first with
+     * their own products.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @CacheEvict(value = "product-options", allEntries = true)
+    public void archiveAllOfFamily(Long familyId) {
+        liveOfFamily(familyId).forEach(product -> archive(product, ARCHIVED_WITH_FAMILY));
+    }
+
+    /** Wakes exactly the products the family's archive took down directly. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @CacheEvict(value = "product-options", allEntries = true)
+    public void restoreAllArchivedWithFamily(Long familyId) {
+        List<Long> archived = productRepository.findByFamily_IdOrderByProductNameAsc(familyId).stream()
+                .filter(Product::isArchived)
+                .map(Product::getId)
+                .toList();
+        archiveEventService.lastArchivedFor(ArchiveEntityType.PRODUCT, archived, ARCHIVED_WITH_FAMILY)
+                .forEach(this::restoreProduct);
+    }
+
+    @Transactional(readOnly = true)
+    public long countLiveOfFamily(Long familyId) {
+        return liveOfFamily(familyId).size();
+    }
+
+    private List<Product> liveOfFamily(Long familyId) {
+        return productRepository.findByFamily_IdAndArchivedAtIsNullOrderByProductNameAsc(familyId);
     }
 
     private List<Product> liveOfType(Long productTypeId) {

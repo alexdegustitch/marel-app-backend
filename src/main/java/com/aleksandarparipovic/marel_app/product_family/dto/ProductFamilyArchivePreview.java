@@ -7,7 +7,7 @@ import java.util.List;
  *
  * @param blockers one sentence per reason it cannot be archived now; empty = it can
  * @param types    how many live types would go into the archive with it
- * @param products how many live products of those types would go too
+ * @param products how many live products would go too, in a type or directly in the family
  */
 public record ProductFamilyArchivePreview(List<String> blockers, long types, long products) {
 }

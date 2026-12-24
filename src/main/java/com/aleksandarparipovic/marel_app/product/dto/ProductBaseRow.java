@@ -24,5 +24,12 @@ public record ProductBaseRow(
         /** An INTERNI proizvod — internal work holder, never on an order. */
         Boolean virtual,
         /** Null = live. The page opens either way; archived draws the banner. */
-        java.time.OffsetDateTime archivedAt
+        java.time.OffsetDateTime archivedAt,
+
+        /** V113 — first half of the "Kod"; the subtype is the second. */
+        String baseCode,
+        String standard,
+        String note,
+        /** The shared label as stored; null when the product stands on its own. */
+        String productGroup
 ) {}

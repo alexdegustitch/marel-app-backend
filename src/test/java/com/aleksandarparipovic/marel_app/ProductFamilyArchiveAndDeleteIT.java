@@ -75,6 +75,14 @@ class ProductFamilyArchiveAndDeleteIT extends AbstractIntegrationTest {
         return product;
     }
 
+    /** Filed directly in the family, in no type (V113). */
+    private Product directProduct() {
+        Product product = fixture.product("IT-D-" + System.nanoTime());
+        product.setFamily(family);
+        em.flush();
+        return product;
+    }
+
     private void onOrder(Product product, ProductionOrderStatus status) {
         ProductionOrder order = ProductionOrder.builder()
                 .code("POR-" + System.nanoTime()).name("Nalog").status(status)
@@ -134,6 +142,52 @@ class ProductFamilyArchiveAndDeleteIT extends AbstractIntegrationTest {
         assertThat(productArchived(b)).isFalse();
         // Archived on its own before: stays archived.
         assertThat(typeActive(shelved.getId())).isFalse();
+    }
+
+    @Test
+    @DisplayName("products directly in the family travel with it; one archived on its own stays")
+    void directProductsTravelToo() {
+        Long direct = directProduct().getId();
+        Long inType = product(type()).getId();
+        Product shelved = directProduct();
+        productService.archiveProduct(shelved.getId(), "x", null);
+
+        assertThat(familyService.archivePreview(family.getId()))
+                .isEqualTo(new ProductFamilyArchivePreview(List.of(), 1, 2));
+        familyService.deactivate(family.getId(), "x", null);
+        assertThat(productArchived(direct)).isTrue();
+        assertThat(productArchived(inType)).isTrue();
+
+        familyService.restore(family.getId());
+        assertThat(productArchived(direct)).isFalse();
+        assertThat(productArchived(inType)).isFalse();
+        assertThat(productArchived(shelved.getId())).isTrue();
+    }
+
+    @Test
+    @DisplayName("a direct product on an open order keeps the family; an unused one is deleted with it on consent")
+    void directProductsGuardTheFamily() {
+        Product direct = directProduct();
+        assertThat(deletionService.preview(family.getId()).products()).isEqualTo(1);
+        assertThatThrownBy(() -> deletionService.delete(family.getId(), false))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("Potvrdite");
+
+        onOrder(direct, ProductionOrderStatus.CREATED);
+        assertThatThrownBy(() -> familyService.deactivate(family.getId(), "x", null))
+                .isInstanceOf(ConflictException.class).hasMessageContaining(direct.getProductName());
+        assertThatThrownBy(() -> deletionService.delete(family.getId(), true))
+                .isInstanceOf(ConflictException.class);
+        assertThat(familyExists()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a family with only direct products is deleted with them, on consent")
+    void deletesDirectProducts() {
+        Long direct = directProduct().getId();
+        deletionService.delete(family.getId(), true);
+        em.clear();
+        assertThat(familyExists()).isFalse();
+        assertThat(productRepository.existsById(direct)).isFalse();
     }
 
     @Test

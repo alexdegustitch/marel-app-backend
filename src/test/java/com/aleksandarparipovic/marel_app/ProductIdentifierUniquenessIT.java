@@ -145,6 +145,8 @@ class ProductIdentifierUniquenessIT extends AbstractIntegrationTest {
         request.setProductName(name);
         request.setProductCode(code);
         request.setCatalogNumber(catalogNumber);
+        // Internal: the identifiers are what is tested, not the family (V113).
+        request.setVirtual(true);
         ProductBaseRow row = productService.createProduct(request);
         entityManager.flush();
         return row;

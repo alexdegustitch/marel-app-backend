@@ -61,7 +61,7 @@ public class CatalogHealthQueryRepository {
     private static final String INCOMPLETE = """
             FROM (
                 SELECT p.id, p.product_name, p.product_code,
-                       p.product_type_id IS NULL                       AS missing_type,
+                       p.family_id IS NULL                             AS missing_family,
                        COALESCE(trim(p.catalog_number), '') = ''       AS missing_catalog_number,
                        NOT EXISTS (SELECT 1 FROM images i
                                    LEFT JOIN product_variants pv ON pv.id = i.product_variant_id
@@ -76,13 +76,13 @@ public class CatalogHealthQueryRepository {
                            GROUP BY product_id) o ON o.product_id = p.id
                 WHERE p.is_active = true AND p.archived_at IS NULL AND p.is_virtual = false
             ) x
-            WHERE missing_type OR missing_catalog_number OR missing_image OR missing_operations
+            WHERE missing_family OR missing_catalog_number OR missing_image OR missing_operations
                OR without_norm > 0
             """;
 
     private Block<IncompleteProduct> incompleteProducts() {
         List<IncompleteProduct> rows = jdbc.query("SELECT * " + INCOMPLETE + """
-                ORDER BY missing_type::int + missing_catalog_number::int + missing_image::int
+                ORDER BY missing_family::int + missing_catalog_number::int + missing_image::int
                          + missing_operations::int + (without_norm > 0)::int DESC,
                          lower(product_name), id
                 LIMIT :limit
@@ -92,7 +92,7 @@ public class CatalogHealthQueryRepository {
                         rs.getLong("id"),
                         displayNames.productName(rs.getLong("id"), rs.getString("product_name")),
                         rs.getString("product_code"),
-                        rs.getBoolean("missing_type"),
+                        rs.getBoolean("missing_family"),
                         rs.getBoolean("missing_catalog_number"),
                         rs.getBoolean("missing_image"),
                         rs.getBoolean("missing_operations"),
@@ -105,10 +105,10 @@ public class CatalogHealthQueryRepository {
     /** Younger than the threshold is new, not unused; on an open order is about to be used. */
     private static final String UNUSED_PRODUCTS = """
             FROM (
-                SELECT p.id, p.product_name AS name, pt.name AS context,
+                SELECT p.id, p.product_name AS name, pf.name AS context,
                        (SELECT max(f.work_date) FROM work_log_facts f WHERE f.product_id = p.id) AS last_day
                 FROM products p
-                LEFT JOIN product_types pt ON pt.id = p.product_type_id
+                LEFT JOIN product_families pf ON pf.id = p.family_id
                 WHERE p.is_active = true AND p.archived_at IS NULL AND p.is_virtual = false
                   AND (p.created_at IS NULL OR p.created_at < :since)
                   AND NOT EXISTS (

@@ -27,8 +27,8 @@ public class ProductMapper {
         ProductType type = p.getProductType();
         Long typeId = type != null ? type.getId() : null;
         String typeName = type != null ? type.getName() : null;
-        Long familyId = type != null && type.getFamily() != null ? type.getFamily().getId() : null;
-        String familyName = type != null && type.getFamily() != null ? type.getFamily().getName() : null;
+        Long familyId = p.getFamily() != null ? p.getFamily().getId() : null;
+        String familyName = p.getFamily() != null ? p.getFamily().getName() : null;
 
         return new ProductBaseRow(
                 p.getId(),
@@ -45,7 +45,11 @@ public class ProductMapper {
                 p.getSupervisorName(),
                 effectiveDisplayName(p),
                 p.isVirtual(),
-                p.getArchivedAt()
+                p.getArchivedAt(),
+                p.getBaseCode(),
+                p.getStandard(),
+                p.getNote(),
+                p.getProductGroup()
         );
     }
 

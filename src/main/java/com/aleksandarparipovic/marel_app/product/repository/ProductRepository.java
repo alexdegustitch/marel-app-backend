@@ -77,6 +77,44 @@ public interface ProductRepository
 
     List<Product> findByProductType_IdAndArchivedAtIsNullOrderByProductNameAsc(Long productTypeId);
 
+    /** Every product of a family (V113), archived included. */
+    List<Product> findByFamily_IdOrderByProductNameAsc(Long familyId);
+
+    List<Product> findByFamily_IdAndArchivedAtIsNullOrderByProductNameAsc(Long familyId);
+
+    /** Everything carrying this group label, archived included — what a rename touches. */
+    List<Product> findByProductGroupIgnoreCase(String productGroup);
+
+    /** One group and how many live products sort under it. */
+    interface ProductGroupRow {
+        String getName();
+        long getProductCount();
+    }
+
+    /**
+     * The groups in use on live products. A product with no label stands under
+     * its own name, so one CALLED like a group counts in it — the same reading
+     * the list's group filter and sort use.
+     */
+    @Query(value = """
+            SELECT min(p.product_group) AS name, count(*) AS "productCount"
+            FROM products p
+            WHERE p.archived_at IS NULL
+            GROUP BY lower(coalesce(p.product_group, p.product_name))
+            HAVING count(p.product_group) > 0
+            ORDER BY lower(min(p.product_group))
+            """, nativeQuery = true)
+    List<ProductGroupRow> findGroups();
+
+    /** How OTHER products already spell this group, so one group never gets two spellings. */
+    @Query("""
+            select p.productGroup from Product p
+            where lower(p.productGroup) = lower(:name)
+              and (:excludeId is null or p.id <> :excludeId)
+            order by p.id asc
+            """)
+    List<String> findGroupSpellings(@Param("name") String name, @Param("excludeId") Long excludeId);
+
     boolean existsByProductNameIgnoreCaseAndArchivedAtIsNull(String productName);
 
     /**
@@ -178,10 +216,10 @@ public interface ProductRepository
     }
 
     @Query("""
-            select p.id as productId, t.id as productTypeId, t.code as productTypeCode, f.id as familyId
+            select p.id as productId, t.id as productTypeId, p.baseCode as productTypeCode, f.id as familyId
             from Product p
             left join p.productType t
-            left join t.family f
+            left join p.family f
             where p.id in :productIds
             """)
     List<CatalogPlaceRow> findCatalogPlaces(@Param("productIds") Collection<Long> productIds);
