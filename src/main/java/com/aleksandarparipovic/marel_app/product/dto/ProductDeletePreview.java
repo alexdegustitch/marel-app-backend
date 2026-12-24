@@ -15,6 +15,7 @@ import java.util.List;
  * @param variantAttributes how many attributes those variants are built from go with it
  * @param substitutes  how many substitute codes go with it
  * @param images       how many images (the product's and its variants') go with it
+ * @param customerFavourites how many customers' usual lines ("uobičajene stavke") name it and go with it
  */
 public record ProductDeletePreview(
         boolean deletable,
@@ -24,6 +25,7 @@ public record ProductDeletePreview(
         long variants,
         long variantAttributes,
         long substitutes,
-        long images
+        long images,
+        long customerFavourites
 ) {
 }

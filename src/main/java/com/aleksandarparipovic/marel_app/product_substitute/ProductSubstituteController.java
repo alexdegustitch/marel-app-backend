@@ -20,6 +20,7 @@ import java.util.List;
 public class ProductSubstituteController {
 
     private final ProductSubstituteService service;
+    private final ProductToSubstituteService toSubstitute;
 
     @GetMapping("/api/products/{productId}/substitutes")
     public ResponseEntity<List<ProductSubstituteDto>> list(
@@ -35,6 +36,15 @@ public class ProductSubstituteController {
             @Valid @RequestBody ProductSubstituteCreateRequest request
     ) {
         return ResponseEntity.ok(service.create(productId, request));
+    }
+
+    /** A product entered by mistake becomes a substitute of another; refused (409) once it was used. */
+    @PostMapping("/api/products/{productId}/convert-to-substitute")
+    public ResponseEntity<ProductSubstituteDto> convert(
+            @PathVariable Long productId,
+            @Valid @RequestBody ProductToSubstituteRequest request
+    ) {
+        return ResponseEntity.ok(toSubstitute.convert(productId, request));
     }
 
     @PatchMapping("/api/product-substitutes/{id}")

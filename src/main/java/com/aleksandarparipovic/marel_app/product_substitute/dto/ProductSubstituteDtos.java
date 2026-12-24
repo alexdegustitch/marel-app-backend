@@ -1,6 +1,7 @@
 package com.aleksandarparipovic.marel_app.product_substitute.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
 import lombok.Getter;
@@ -47,6 +48,24 @@ public final class ProductSubstituteDtos {
         private Boolean active;
         private LocalDate validFrom;
         private LocalDate validTo;
+        @Size(max = 2000, message = "Napomena je predugačka.")
+        private String note;
+    }
+
+    /** A product entered by mistake becomes a substitute of {@code targetProductId}. */
+    @Getter
+    @Setter
+    public static class ProductToSubstituteRequest {
+        @NotNull(message = "Izaberite proizvod čiji je ovo zamenski.")
+        private Long targetProductId;
+        @NotBlank(message = "Naziv zamenskog proizvoda je obavezan.")
+        @Size(max = 255, message = "Naziv zamenskog proizvoda je predugačak.")
+        private String name;
+        /** Both identifiers are required, as for any new substitute. */
+        @Size(max = 100, message = "Kod je predugačak.")
+        private String code;
+        @Size(max = 50, message = "Kataloški broj je predugačak.")
+        private String catalogNumber;
         @Size(max = 2000, message = "Napomena je predugačka.")
         private String note;
     }

@@ -36,6 +36,8 @@ public interface ProductRepository
                    or lower(p.productName) like :q
                    or lower(coalesce(p.subtype, '')) like :q
                    or lower(coalesce(p.productCode, '')) like :q
+                   or lower(coalesce(p.baseCode, '')) like :q
+                   or lower(coalesce(p.catalogNumber, '')) like :q
                    or exists (
                        select dno.id from DisplayNameOverride dno
                        where dno.entityType = com.aleksandarparipovic.marel_app.display_name.DisplayNameEntityType.PRODUCT

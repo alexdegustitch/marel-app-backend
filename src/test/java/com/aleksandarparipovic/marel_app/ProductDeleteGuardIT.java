@@ -69,6 +69,10 @@ class ProductDeleteGuardIT extends AbstractIntegrationTest {
         sql("INSERT INTO product_substitutes (product_id, name, code) VALUES (:p, 'IT zamenski', :c)",
                 "p", id, "c", "IT-ZAM-" + COUNTER.incrementAndGet());
         sql("INSERT INTO product_custom_attributes (product_id, name) VALUES (:p, 'IT atribut')", "p", id);
+        Long customerId = insertReturning("INSERT INTO customers (name) VALUES (:n) RETURNING id",
+                "n", "IT kupac " + COUNTER.incrementAndGet());
+        sql("INSERT INTO customer_frequent_variants (customer_id, product_id, note) VALUES (:c, :p, 'x')",
+                "c", customerId, "p", id);
         entityManager.flush();
         entityManager.clear();
 
@@ -79,6 +83,7 @@ class ProductDeleteGuardIT extends AbstractIntegrationTest {
         assertThat(preview.normVersions()).isEqualTo(1);
         assertThat(preview.variants()).isEqualTo(1);
         assertThat(preview.substitutes()).isEqualTo(1);
+        assertThat(preview.customerFavourites()).isEqualTo(1);
 
         deletionService.delete(id);
         entityManager.flush();

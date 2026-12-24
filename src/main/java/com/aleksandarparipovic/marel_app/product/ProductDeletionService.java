@@ -154,9 +154,12 @@ public class ProductDeletionService {
                 WHERE product_id = :id
                    OR product_variant_id IN (SELECT v.id FROM product_variants v WHERE v.product_id = :id)
                 """, id);
+        long customerFavourites = count(
+                "SELECT count(*) FROM customer_frequent_variants WHERE product_id = :id", id);
 
         return new ProductDeletePreview(blockers.isEmpty(), List.copyOf(blockers),
-                operations, normVersions, variants, variantAttributes, substitutes, images);
+                operations, normVersions, variants, variantAttributes, substitutes, images,
+                customerFavourites);
     }
 
     // ── Deleting ─────────────────────────────────────────────────────────────
