@@ -108,6 +108,14 @@ ALTER TABLE products ENABLE TRIGGER trg_03_products_updated_at;
 
 -- ── 2. Attributes back to the type of their product ─────────────────────────
 
+-- V115: a product's template names the product's attribute. Older versions do not
+-- read these rows, and the foreign key would stop the move below.
+DO $$ BEGIN
+    IF to_regclass('public.product_operation_template_attributes') IS NOT NULL THEN
+        DELETE FROM product_operation_template_attributes;
+    END IF;
+END $$;
+
 -- A template line cannot name an attribute that now belongs to another type.
 DELETE FROM product_type_operation_binding_attributes b
 USING variant_attributes a, products p

@@ -15,6 +15,10 @@ import com.aleksandarparipovic.marel_app.product_copy.ProductCopyResult.Item;
 import com.aleksandarparipovic.marel_app.product_copy.ProductCopyResult.Section;
 import com.aleksandarparipovic.marel_app.product_custom_attribute.ProductCustomAttribute;
 import com.aleksandarparipovic.marel_app.product_custom_attribute.ProductCustomAttributeRepository;
+import com.aleksandarparipovic.marel_app.product_operation_template.ProductOperationTemplate;
+import com.aleksandarparipovic.marel_app.product_operation_template.ProductOperationTemplateBindingAttribute;
+import com.aleksandarparipovic.marel_app.product_operation_template.ProductOperationTemplateDependency;
+import com.aleksandarparipovic.marel_app.product_operation_template.ProductOperationTemplateRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository;
 import com.aleksandarparipovic.marel_app.variant_attribute.VariantAttribute;
 import com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOption;
@@ -67,6 +71,7 @@ public class ProductCopyService {
     private final ProductVariantRepository variants;
     private final OperationRepository operations;
     private final OperationGroupRepository groups;
+    private final ProductOperationTemplateRepository templates;
     private final OperationNormInForceService normInForce;
     private final OperationValueCodes operationValueCodes;
     private final EntityManager entityManager;
@@ -81,7 +86,8 @@ public class ProductCopyService {
 
     @Transactional
     public ProductCopyResult copy(Long targetId, ProductCopyRequest request) {
-        if (!request.isSpecLines() && !request.isVariantAttributes() && !request.isOperations()) {
+        if (!request.isSpecLines() && !request.isVariantAttributes() && !request.isOperations()
+                && !request.isOperationTemplates()) {
             throw new IllegalArgumentException("Izaberite šta se preuzima.");
         }
         if (targetId.equals(request.getSourceProductId())) {
@@ -95,12 +101,15 @@ public class ProductCopyService {
             run.copySpecLines(source);
         }
         List<Operation> chosen = request.isOperations() ? chosenOperations(source, request.getOperationIds()) : List.of();
-        run.copyAttributes(source, chosen);
+        List<ProductOperationTemplate> chosenTemplates = request.isOperationTemplates()
+                ? templates.findByProduct_IdAndIsActiveTrueOrderBySortOrderAscOpNameAsc(source.getId()) : List.of();
+        run.copyAttributes(source, chosen, chosenTemplates);
         if (!chosen.isEmpty()) {
             run.copyOperations(chosen);
             run.copyGroups(chosen);
             run.copyConditions(chosen);
         }
+        run.copyTemplates(chosenTemplates);
         entityManager.flush();
         operationValueCodes.invalidate();
         return run.result();
@@ -140,8 +149,11 @@ public class ProductCopyService {
         private final Section attributeRows = section();
         private final Section operationRows = section();
         private final Section groupRows = section();
+        private final Section templateRows = section();
         private final List<String> notes = new ArrayList<>();
 
+        /** Source attribute id → the target's live attribute. */
+        private final Map<Long, VariantAttribute> attributeOf = new HashMap<>();
         /** Source option id → the target's option. */
         private final Map<Long, VariantAttributeOption> optionOf = new HashMap<>();
         /** Source operation id → its copy, or the one the target already had. */
@@ -160,7 +172,7 @@ public class ProductCopyService {
         }
 
         private ProductCopyResult result() {
-            return new ProductCopyResult(lines, attributeRows, operationRows, groupRows, notes);
+            return new ProductCopyResult(lines, attributeRows, operationRows, groupRows, templateRows, notes);
         }
 
         // ── technical data ──────────────────────────────────────────────────
@@ -189,13 +201,20 @@ public class ProductCopyService {
 
         // ── attributes ──────────────────────────────────────────────────────
 
-        /** All of them when asked for, and always the values the chosen operations are bound to. */
-        private void copyAttributes(Product source, List<Operation> chosen) {
+        /**
+         * All of them when asked for, and always the values the chosen operations are bound to.
+         * A template names an attribute without a value, so it brings all of its values.
+         */
+        private void copyAttributes(Product source, List<Operation> chosen, List<ProductOperationTemplate> chosenTemplates) {
             Set<Long> needed = chosen.stream()
                     .flatMap(operation -> operation.getVariantBindings().stream())
                     .map(binding -> binding.getOption().getId())
                     .collect(Collectors.toSet());
-            if (!request.isVariantAttributes() && needed.isEmpty()) {
+            Set<Long> whole = chosenTemplates.stream()
+                    .flatMap(template -> template.getBindingAttributes().stream())
+                    .map(binding -> binding.getAttribute().getId())
+                    .collect(Collectors.toSet());
+            if (!request.isVariantAttributes() && needed.isEmpty() && whole.isEmpty()) {
                 return;
             }
             List<VariantAttribute> present = attributes.findByProduct_IdOrderBySortOrderAscNameAsc(target.getId());
@@ -207,9 +226,10 @@ public class ProductCopyService {
                 List<VariantAttributeOption> wanted = options
                         .findByAttribute_IdOrderBySortOrderAscValueAsc(from.getId()).stream()
                         .filter(option -> !option.isArchived())
-                        .filter(option -> request.isVariantAttributes() || needed.contains(option.getId()))
+                        .filter(option -> request.isVariantAttributes() || whole.contains(from.getId())
+                                || needed.contains(option.getId()))
                         .toList();
-                if (wanted.isEmpty() && !request.isVariantAttributes()) {
+                if (wanted.isEmpty() && !request.isVariantAttributes() && !whole.contains(from.getId())) {
                     continue;
                 }
                 // A live one first: an archived namesake may stand beside it.
@@ -234,6 +254,7 @@ public class ProductCopyService {
                                 .formatted(from.getName()));
                     }
                 }
+                attributeOf.put(from.getId(), to);
                 copyOptions(from, to, wanted, fresh);
             }
         }
@@ -488,6 +509,124 @@ public class ProductCopyService {
             return !trigger.isArchived() && !trigger.isConditional()
                     && (trigger.getBindingSignature().isEmpty()
                         || trigger.getBindingSignature().equals(conditional.getBindingSignature()));
+        }
+
+        // ── template operations ─────────────────────────────────────────────
+
+        private void copyTemplates(List<ProductOperationTemplate> chosen) {
+            if (chosen.isEmpty()) {
+                return;
+            }
+            // Archived ones too: the unique index does not let their name be taken either.
+            Map<String, ProductOperationTemplate> taken = new HashMap<>();
+            Set<String> groupsHere = new HashSet<>();
+            for (ProductOperationTemplate present : templates.findByProduct_IdOrderBySortOrderAscOpNameAsc(target.getId())) {
+                taken.put(key(present.getOpName()), present);
+                groupsHere.add(key(present.getGroupName()));
+            }
+
+            Map<Long, ProductOperationTemplate> mine = new HashMap<>();
+            Map<ProductOperationTemplate, ProductOperationTemplate> fresh = new LinkedHashMap<>();
+            Set<String> groupsMade = new HashSet<>();
+            for (ProductOperationTemplate from : chosen) {
+                ProductOperationTemplate present = taken.get(key(from.getOpName()));
+                if (present != null) {
+                    boolean live = Boolean.TRUE.equals(present.getIsActive());
+                    templateRows.skipped().add(new Item(from.getOpName(),
+                            live ? "već postoji" : "postoji u arhivi ovog proizvoda"));
+                    if (live) {
+                        mine.put(from.getId(), present);
+                    }
+                    continue;
+                }
+                VariantAttribute lost = from.getBindingAttributes().stream()
+                        .map(ProductOperationTemplateBindingAttribute::getAttribute)
+                        .filter(attribute -> !attributeOf.containsKey(attribute.getId()))
+                        .findFirst().orElse(null);
+                if (lost != null) {
+                    templateRows.skipped().add(new Item(from.getOpName(),
+                            "atribut „" + lost.getName() + "“ je arhiviran"));
+                    continue;
+                }
+
+                // Members of a group share a condition, so a group already here is not joined by guessing.
+                String group = key(from.getGroupName());
+                boolean joins = !group.isEmpty() && !groupsHere.contains(group);
+                ProductOperationTemplate copy = templates.save(ProductOperationTemplate.builder()
+                        .product(target)
+                        .opName(from.getOpName())
+                        .description(from.getDescription())
+                        .defaultMinNorm(from.getDefaultMinNorm())
+                        .defaultMaxNorm(from.getDefaultMaxNorm())
+                        .defaultUnitsPerProduct(from.getDefaultUnitsPerProduct())
+                        .workCodeCategory(from.getWorkCodeCategory())
+                        .normRequired(from.getNormRequired())
+                        .sortOrder(from.getSortOrder())
+                        .groupName(joins ? from.getGroupName() : null)
+                        .build());
+                if (joins) {
+                    groupsMade.add(group);
+                } else if (!group.isEmpty()) {
+                    notes.add("Šablon „%s“ se preuzima van grupe, jer grupa „%s“ ovde već postoji."
+                            .formatted(from.getOpName(), from.getGroupName()));
+                }
+                for (ProductOperationTemplateBindingAttribute binding : from.getBindingAttributes()) {
+                    copy.getBindingAttributes().add(ProductOperationTemplateBindingAttribute.builder()
+                            .operation(copy)
+                            .attribute(attributeOf.get(binding.getAttribute().getId()))
+                            .productId(target.getId())
+                            .build());
+                }
+                mine.put(from.getId(), copy);
+                fresh.put(from, copy);
+                templateRows.added().add(new Item(copy.getOpName(), null));
+            }
+
+            for (String group : groupsMade) {
+                List<ProductOperationTemplate> members = fresh.keySet().stream()
+                        .filter(from -> key(from.getGroupName()).equals(group)).toList();
+                fresh.get(members.stream().filter(from -> Boolean.TRUE.equals(from.getGroupDefault()))
+                        .findFirst().orElse(members.getFirst())).setGroupDefault(true);
+            }
+            fresh.forEach((from, copy) -> copyTemplateCondition(from, copy, chosen, mine, groupsMade));
+            templates.saveAll(fresh.values());
+        }
+
+        private void copyTemplateCondition(ProductOperationTemplate from, ProductOperationTemplate copy,
+                                           List<ProductOperationTemplate> chosen,
+                                           Map<Long, ProductOperationTemplate> mine, Set<String> groupsMade) {
+            Map<String, ProductOperationTemplateDependency> rows = new LinkedHashMap<>();
+            List<String> lost = new ArrayList<>();
+            for (ProductOperationTemplateDependency dependency : from.getDependsOn()) {
+                String group = dependency.getTriggerGroupName();
+                List<ProductOperationTemplateDependency> found;
+                if (group != null && groupsMade.contains(key(group))) {
+                    found = List.of(ProductOperationTemplateDependency.builder().triggerGroupName(group).build());
+                } else {
+                    found = (group == null ? List.of(dependency.getOperation())
+                            : chosen.stream().filter(member -> key(member.getGroupName()).equals(key(group))).toList())
+                            .stream()
+                            .map(trigger -> mine.get(trigger.getId()))
+                            // No chains, as ProductOperationTemplateService holds it.
+                            .filter(trigger -> trigger != null && !Boolean.TRUE.equals(trigger.getConditional()))
+                            .map(trigger -> ProductOperationTemplateDependency.builder().operation(trigger).build())
+                            .toList();
+                }
+                if (found.isEmpty()) {
+                    lost.add(group != null ? group : dependency.getOperation().getOpName());
+                }
+                found.forEach(row -> rows.put(row.triggerKey(), row));
+            }
+            rows.values().forEach(row -> {
+                row.setRequiredOperation(copy);
+                row.setProductId(target.getId());
+                copy.getDependsOn().add(row);
+            });
+            copy.setConditional(!rows.isEmpty());
+            if (!lost.isEmpty()) {
+                notes.add("Šablon „%s“ se preuzima bez uslova za: %s."
+                        .formatted(copy.getOpName(), String.join(", ", lost)));
+            }
         }
     }
 }

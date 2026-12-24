@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
  * ones stay valid.
  *
  * <p><b>Deleting, only when nothing uses it.</b> An attribute added by mistake
- * (typo, a test) that no operation binding and no product variant
+ * (typo, a test) that no operation binding, no template and no product variant
  * ever picked would otherwise stay as litter on the product forever. Deleting it
  * is allowed exactly then — see {@link #deletePreview}. The database agrees:
  * {@code operation_variant_options} and {@code product_variant_values}
@@ -43,6 +43,7 @@ public class VariantAttributeService {
     private final VariantAttributeRepository attributes;
     private final VariantAttributeOptionRepository options;
     private final ProductRepository products;
+    private final com.aleksandarparipovic.marel_app.product_operation_template.ProductOperationTemplateRepository operationTemplates;
     private final EntityManager entityManager;
     private final com.aleksandarparipovic.marel_app.operation.OperationNameSync operationNameSync;
     /** Codes shown beside operation names: a renamed attribute or a changed code/value drops them. */
@@ -204,6 +205,13 @@ public class VariantAttributeService {
             }
         }
 
+        long templates = count("""
+                SELECT count(*) FROM product_operation_template_attributes WHERE variant_attribute_id = :id
+                """, id);
+        if (templates > 0) {
+            blockers.add("Atribut određuje šablonske operacije (%d).".formatted(templates));
+        }
+
         long optionCount = count("SELECT count(*) FROM variant_attribute_options WHERE variant_attribute_id = :id", id);
         return new VariantAttributeDeletePreview(blockers.isEmpty(), blockers, optionCount);
     }
@@ -289,11 +297,15 @@ public class VariantAttributeService {
 
     /**
      * V92 — placeholders name the attribute ("{Navrtka}"), so a rename carries
-     * them along in the product's operations. No operation name changes — the value,
+     * them along in the product's operations and template operations. No operation name changes — the value,
      * not the attribute's name, fills a placeholder.
      */
     private void renamePlaceholders(VariantAttribute attribute, String oldName, String newName) {
         operationNameSync.afterAttributeRenamed(attribute.getId(), oldName, newName);
+        for (var template : operationTemplates.findByAttribute(attribute.getId())) {
+            template.setOpName(com.aleksandarparipovic.marel_app.operation.OperationNameTemplate
+                    .renamePlaceholder(template.getOpName(), oldName, newName));
+        }
     }
 
     /**

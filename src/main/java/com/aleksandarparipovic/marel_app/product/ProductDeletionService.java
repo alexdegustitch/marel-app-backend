@@ -146,6 +146,8 @@ public class ProductDeletionService {
         long operations = count("SELECT count(*) FROM operations WHERE product_id = :id", id);
         long normVersions = count(
                 "SELECT count(*) FROM operation_norm_versions WHERE operation_id IN " + OPS, id);
+        long operationTemplates = count(
+                "SELECT count(*) FROM product_operation_templates WHERE product_id = :id", id);
         long variants = count("SELECT count(*) FROM product_variants WHERE product_id = :id", id);
         long variantAttributes = count("SELECT count(*) FROM variant_attributes WHERE product_id = :id", id);
         long substitutes = count("SELECT count(*) FROM product_substitutes WHERE product_id = :id", id);
@@ -158,7 +160,7 @@ public class ProductDeletionService {
                 "SELECT count(*) FROM customer_frequent_variants WHERE product_id = :id", id);
 
         return new ProductDeletePreview(blockers.isEmpty(), List.copyOf(blockers),
-                operations, normVersions, variants, variantAttributes, substitutes, images,
+                operations, operationTemplates, normVersions, variants, variantAttributes, substitutes, images,
                 customerFavourites);
     }
 
@@ -212,6 +214,9 @@ public class ProductDeletionService {
             exec("DELETE FROM product_custom_attributes WHERE product_id = :id", id);
             // Variant values and variant images CASCADE.
             exec("DELETE FROM product_variants WHERE product_id = :id", id);
+            // Conditions first: the conditional side of a pair does not cascade.
+            exec("DELETE FROM product_operation_template_dependencies WHERE product_id = :id", id);
+            exec("DELETE FROM product_operation_templates WHERE product_id = :id", id);
             // A retired type's template may still name an attribute; values CASCADE.
             exec("""
                     DELETE FROM product_type_operation_binding_attributes WHERE variant_attribute_id IN

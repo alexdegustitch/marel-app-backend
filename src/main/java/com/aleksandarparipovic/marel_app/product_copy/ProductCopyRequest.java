@@ -26,6 +26,9 @@ public class ProductCopyRequest {
     /** Only these operations; null = all live ones. */
     private List<Long> operationIds;
 
+    /** The live template operations, with the attributes they name and all of their values. */
+    private boolean operationTemplates;
+
     /** Without it the operations arrive with no norm, and none required. */
     private boolean norms;
 }

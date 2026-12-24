@@ -12,6 +12,7 @@ public record ProductCopyResult(
         Section variantAttributes,
         Section operations,
         Section operationGroups,
+        Section operationTemplates,
         List<String> notes
 ) {
 

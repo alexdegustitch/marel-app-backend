@@ -31,7 +31,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * The other half of {@link CatalogueIsReadByTheWholeCompanyIT}: families and
  * what a product varies by are READ by everybody and WRITTEN by whoever holds
- * APP_SETTING_MANAGE, or PRODUCT_MANAGE for the product's own.
+ * APP_SETTING_MANAGE, or PRODUCT_MANAGE (OPERATION_MANAGE for its template
+ * operations) for the product's own.
  *
  * <p>WHY THIS EXISTS. These writes used to be hidden by the screens alone; the
  * endpoints themselves let any signed-in account through.
@@ -43,7 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @Transactional
 class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
 
-    enum Group { FAMILIES, VARIANT_ATTRIBUTES, VARIANT_ATTRIBUTE_OPTIONS }
+    enum Group { FAMILIES, VARIANT_ATTRIBUTES, VARIANT_ATTRIBUTE_OPTIONS, OPERATION_TEMPLATES }
 
     private record Call(HttpMethod method, String url, String body) {
         Call(HttpMethod method, String url) {
@@ -65,6 +66,7 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
     private long option;
     private long specAttribute;
     private long templateOperation;
+    private long operationTemplate;
 
     @BeforeEach
     void aCatalogue() {
@@ -77,6 +79,7 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
         option = insert("INSERT INTO variant_attribute_options (variant_attribute_id, value) VALUES (" + variantAttribute + ", 'Prohrom') RETURNING id");
         specAttribute = insert("INSERT INTO product_type_attributes (product_type_id, name) VALUES (" + type + ", 'Presek') RETURNING id");
         templateOperation = insert("INSERT INTO product_type_operations (product_type_id, op_name) VALUES (" + type + ", 'Sečenje') RETURNING id");
+        operationTemplate = insert("INSERT INTO product_operation_templates (product_id, op_name) VALUES (" + product + ", 'Sečenje') RETURNING id");
     }
 
     private long insert(String sql) {
@@ -102,6 +105,13 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
                     new Call(DELETE, "/api/variant-attribute-options/" + option),
                     new Call(PUT, "/api/variant-attribute-options/" + option + "/restore"),
                     new Call(DELETE, "/api/variant-attribute-options/" + option + "/permanent"));
+            case OPERATION_TEMPLATES -> List.of(
+                    new Call(POST, "/api/products/" + product + "/operation-templates",
+                            "{\"opName\":\"Montaža {Šraf} šraf\",\"bindingAttributeIds\":[" + variantAttribute + "]}"),
+                    new Call(PATCH, "/api/product-operation-templates/" + operationTemplate, "{\"defaultMinNorm\":100}"),
+                    new Call(DELETE, "/api/product-operation-templates/" + operationTemplate),
+                    new Call(PUT, "/api/product-operation-templates/" + operationTemplate + "/restore"),
+                    new Call(DELETE, "/api/product-operation-templates/" + operationTemplate + "/permanent"));
         };
     }
 

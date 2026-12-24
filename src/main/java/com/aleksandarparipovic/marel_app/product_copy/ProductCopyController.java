@@ -23,7 +23,7 @@ public class ProductCopyController {
 
     /** The same copy, undone: what would be added and what skipped. */
     @PostMapping("/preview")
-    @PreAuthorize("!#request.operations or @perm.has('OPERATION_MANAGE')")
+    @PreAuthorize("!(#request.operations or #request.operationTemplates) or @perm.has('OPERATION_MANAGE')")
     public ResponseEntity<ProductCopyResult> preview(
             @PathVariable Long productId,
             @Valid @RequestBody ProductCopyRequest request
@@ -32,7 +32,7 @@ public class ProductCopyController {
     }
 
     @PostMapping
-    @PreAuthorize("!#request.operations or @perm.has('OPERATION_MANAGE')")
+    @PreAuthorize("!(#request.operations or #request.operationTemplates) or @perm.has('OPERATION_MANAGE')")
     public ResponseEntity<ProductCopyResult> copy(
             @PathVariable Long productId,
             @Valid @RequestBody ProductCopyRequest request

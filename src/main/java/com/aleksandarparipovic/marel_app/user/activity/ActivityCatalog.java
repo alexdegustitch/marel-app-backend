@@ -108,6 +108,9 @@ public final class ActivityCatalog {
         part("operation_dependencies", "Zavisnosti", false, Parent.of("operation_id", OPERATION));
         part("operation_variant_options", "Vrednosti", false, Parent.of("operation_id", OPERATION));
         part("operation_norm_versions", "Norma", false, Parent.of("operation_id", OPERATION));
+        part("product_operation_templates", "Šablon operacija", false, Parent.of("product_id", PRODUCT));
+        part("product_operation_template_attributes", "Šablon operacija", false, Parent.of("product_id", PRODUCT));
+        part("product_operation_template_dependencies", "Šablon operacija", false, Parent.of("product_id", PRODUCT));
         part("product_type_operations", "Šablon operacija", false, Parent.of("product_type_id", PRODUCT_TYPE));
         part("product_type_operation_binding_attributes", "Šablon operacija", false,
                 Parent.of("product_type_id", PRODUCT_TYPE));

@@ -10,6 +10,7 @@ import java.util.List;
  * @param blockers     one sentence per place the product (or one of its
  *                     operations) is used, in Serbian, ready to print
  * @param operations   how many operations — archived included — go with it
+ * @param operationTemplates how many template operations go with it
  * @param normVersions how many recorded norms of those operations go with it
  * @param variants     how many variants go with it
  * @param variantAttributes how many attributes those variants are built from go with it
@@ -21,6 +22,7 @@ public record ProductDeletePreview(
         boolean deletable,
         List<String> blockers,
         long operations,
+        long operationTemplates,
         long normVersions,
         long variants,
         long variantAttributes,
