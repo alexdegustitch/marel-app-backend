@@ -155,12 +155,15 @@ ln -sfn releases/<stariji-sha> current
 
 ## 6. Backup i restore
 
-- **Noćni cron** (02:15): `pg_dump -Fc` + sha256; nedeljom i tar `uploads/`.
-- **Pre svakog deploy-a**: automatski dump (`deploy.sh`).
+- **Noćni cron** (02:15): `pg_dump -Fc` + sha256, pa kopija slika (niže).
+- **Pre svakog deploy-a**: automatski dump (`deploy.sh`), bez slika.
 - **Offsite**: postavi `RCLONE_REMOTE` u `.env` + `rclone config` (Cloudflare R2
   bucket, S3-kompatibilan; `apt-get install rclone`). Backup na istom disku nije
   backup.
-- **Retencija lokalno**: nightly 14 dana, pre-deploy 30 dana.
+- **Retencija lokalno**: nightly 14 dana, pre-deploy 30 dana, slika 35 dana pošto
+  je baza poslednji put pominje.
+- **Ishod**: `backups/backup.log`. Red koji počinje sa `!!!` znači da slike nisu
+  (sve) sačuvane; dump baze je i tada napravljen, a skripta izlazi sa kodom 1.
 - **Mesečni restore test** (backup koji nikad nije vraćen ne postoji):
 
 ```bash
@@ -169,6 +172,46 @@ docker compose exec -T db pg_restore -U marel -d restore_test --no-owner < backu
 docker compose exec -T db psql -U marel -d restore_test -c "select count(*) from work_logs"
 docker compose exec -T db dropdb -U marel restore_test
 ```
+
+### Slike
+
+Produkcija čuva slike u Cloudflare R2 (`APP_STORAGE_TYPE=r2`, bucket iz `R2_BUCKET`),
+a `/opt/marel/uploads` je prazan. Noćni backup zato kopira svaku sliku iz tabele
+`files` u `backups/images/<storage_key>`:
+
+- bucket se samo čita (`rclone copy`); rclone remote mora da se zove `r2`;
+- prenose se samo nove slike. Postojeća kopija se nikad ne prepisuje: ako se
+  razlikuje od slike u bucket-u, to je greška u logu;
+- slika obrisana u aplikaciji ostaje u kopiji još 35 dana, pa svaki dump sa ovog
+  diska ima svoje slike. Stariji dump iz offsite bucket-a možda ih više nema.
+
+**Kopija van Cloudflare naloga** je upravo `backups/images`: disk servera je kod
+drugog provajdera, pa gubitak Cloudflare naloga ne odnosi i slike. Kopija u drugi
+R2 bucket to ne bi rešila. Za slučaj da stradaju i server i nalog, jednom mesečno,
+uz restore test, povuci slike i na svoju mašinu:
+
+```bash
+rsync -a marel@SERVER:/opt/marel/backups/images/ ~/marel-images/
+```
+
+**Vraćanje svih slika** (na serveru; ne prepisuje i ne briše ništa u bucket-u, a
+R2 token mora da ima pravo upisa):
+
+```bash
+cd /opt/marel
+rclone copy --checksum --immutable backups/images r2:spikytail-prod-files --dry-run   # prvo pogledaj
+rclone copy --checksum --immutable backups/images r2:spikytail-prod-files
+rclone check --one-way backups/images r2:spikytail-prod-files                         # 0 differences
+```
+
+**Vraćanje jedne slike**: ključ je `files.storage_key`.
+
+```bash
+rclone copyto "backups/images/<storage_key>" "r2:spikytail-prod-files/<storage_key>"
+```
+
+Slika se vidi u aplikaciji samo ako u bazi postoji i njen red u `files`. Ako je
+obrisana kroz aplikaciju, nestao je i taj red, pa se vraća zajedno sa bazom.
 
 ## 7. Flyway — pravila
 
