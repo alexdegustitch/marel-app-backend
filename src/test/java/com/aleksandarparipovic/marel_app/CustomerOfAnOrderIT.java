@@ -111,9 +111,23 @@ class CustomerOfAnOrderIT extends AbstractIntegrationTest {
                 .isInstanceOf(EntityNotFoundException.class);
     }
 
+    /* The owner's rule of 2026-12-13: a customer with live work stays in sight. */
+    @Test
+    @DisplayName("a customer with an active order cannot be deactivated")
+    void customerWithAnActiveOrderStaysActive() {
+        CustomerDto customer = aCustomer();
+        productionOrderService.create(anOrderFor(customer.getId()));
+
+        assertThatThrownBy(() -> customerService.deactivate(customer.getId()))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("aktivnih proizvodnih naloga: 1");
+        assertThat(customerService.options())
+                .anyMatch(option -> option.id().equals(customer.getId()));
+    }
+
     /*
-     * Pickers only offer active customers, but an order booked before the
-     * customer was deactivated still has to be editable. Refusing here would
+     * Pickers only offer active customers, but a delivered order whose customer
+     * was deactivated afterwards still has to be editable. Refusing here would
      * make that order unsaveable until somebody worked out why.
      */
     @Test
@@ -121,6 +135,7 @@ class CustomerOfAnOrderIT extends AbstractIntegrationTest {
     void deactivatedCustomerKeepsItsOrdersEditable() {
         CustomerDto customer = aCustomer();
         ProductionOrderDetailDto order = productionOrderService.create(anOrderFor(customer.getId()));
+        productionOrderService.markDelivered(order.id());
 
         customerService.deactivate(customer.getId());
         assertThat(customerService.options())
