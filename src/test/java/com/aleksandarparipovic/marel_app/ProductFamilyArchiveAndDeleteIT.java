@@ -127,7 +127,7 @@ class ProductFamilyArchiveAndDeleteIT extends AbstractIntegrationTest {
         typeService.deactivate(shelved.getId(), "x", null);
 
         assertThat(familyService.archivePreview(family.getId()))
-                .isEqualTo(new ProductFamilyArchivePreview(List.of(), 2, 2));
+                .isEqualTo(new ProductFamilyArchivePreview(List.of(), 2));
 
         familyService.deactivate(family.getId(), "x", null);
         assertThat(typeActive(first.getId())).isFalse();
@@ -153,7 +153,7 @@ class ProductFamilyArchiveAndDeleteIT extends AbstractIntegrationTest {
         productService.archiveProduct(shelved.getId(), "x", null);
 
         assertThat(familyService.archivePreview(family.getId()))
-                .isEqualTo(new ProductFamilyArchivePreview(List.of(), 1, 2));
+                .isEqualTo(new ProductFamilyArchivePreview(List.of(), 2));
         familyService.deactivate(family.getId(), "x", null);
         assertThat(productArchived(direct)).isTrue();
         assertThat(productArchived(inType)).isTrue();
@@ -206,7 +206,7 @@ class ProductFamilyArchiveAndDeleteIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("an empty family goes at once; one with types only on consent, with all of them")
+    @DisplayName("an empty family goes at once; one with products only on consent, with all of them")
     void deleteNeedsConsent() {
         ProductFamily empty = ProductFamily.builder().name("IT-Prazna-" + System.nanoTime()).build();
         em.persist(empty);
@@ -216,7 +216,7 @@ class ProductFamilyArchiveAndDeleteIT extends AbstractIntegrationTest {
 
         ProductType type = type();
         Long productId = product(type).getId();
-        assertThat(deletionService.preview(family.getId()).types()).isEqualTo(1);
+        assertThat(deletionService.preview(family.getId()).products()).isEqualTo(1);
         assertThatThrownBy(() -> deletionService.delete(family.getId(), false))
                 .isInstanceOf(ConflictException.class).hasMessageContaining("Potvrdite");
 
@@ -235,7 +235,7 @@ class ProductFamilyArchiveAndDeleteIT extends AbstractIntegrationTest {
         onOrder(used, ProductionOrderStatus.DELIVERED);
 
         assertThat(deletionService.preview(family.getId()).blockers())
-                .singleElement().asString().startsWith("Tip " + type.getName()).contains(used.getProductName());
+                .singleElement().asString().startsWith(used.getProductName());
         assertThatThrownBy(() -> deletionService.delete(family.getId(), true))
                 .isInstanceOf(ConflictException.class);
         assertThat(familyExists()).isTrue();

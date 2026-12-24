@@ -57,7 +57,6 @@ public class OperationService {
     private final OperationNormInForceService normInForce;
     private final OperationNormVersionRepository normVersionRepository;
     private final DisplayNameService displayNameService;
-    private final com.aleksandarparipovic.marel_app.product_type_operation.ProductTypeOperationRepository productTypeOperationRepository;
     private final com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository productVariantRepository;
     private final com.aleksandarparipovic.marel_app.variant_attribute.VariantAttributeOptionRepository variantAttributeOptionRepository;
     private final com.aleksandarparipovic.marel_app.operation.repository.OperationDependencyRepository operationDependencyRepository;
@@ -196,26 +195,23 @@ public class OperationService {
 
     /**
      * The chosen values as attributeId → optionId; null when nothing was
-     * chosen. A value of another type's attribute, or two values of one
+     * chosen. A value of another product's attribute, or two values of one
      * attribute, answer 400 rather than a quietly wrong list.
      */
     private Map<Long, Long> chosenByAttribute(Long productId, List<Long> optionIds) {
         if (optionIds == null || optionIds.isEmpty()) {
             return null;
         }
-        var product = productRepository.findById(productId)
-                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
-        if (product.getProductType() == null) {
-            throw new IllegalArgumentException("Proizvod nema tip, pa nema ni varijantne atribute.");
+        if (!productRepository.existsById(productId)) {
+            throw new EntityNotFoundException("Proizvod nije pronađen.");
         }
-        Long typeId = product.getProductType().getId();
         Map<Long, Long> chosen = new java.util.LinkedHashMap<>();
         for (Long optionId : optionIds) {
             var option = variantAttributeOptionRepository.findById(optionId)
                     .orElseThrow(() -> new EntityNotFoundException(
                             "Vrednost atributa nije pronađena: " + optionId));
-            if (!option.getAttribute().getProductType().getId().equals(typeId)) {
-                throw new IllegalArgumentException("Vrednost ne pripada tipu ovog proizvoda.");
+            if (!option.getAttribute().belongsTo(productId)) {
+                throw new IllegalArgumentException("Vrednost ne pripada ovom proizvodu.");
             }
             if (chosen.putIfAbsent(option.getAttribute().getId(), optionId) != null) {
                 throw new IllegalArgumentException("Najviše jedna vrednost po atributu.");
@@ -1053,9 +1049,8 @@ public class OperationService {
             }
             VariantAttributeOption option = variantAttributeOptionRepository.findById(optionId)
                     .orElseThrow(() -> new EntityNotFoundException("Opcija varijantnog atributa nije pronađena: " + optionId));
-            if (product.getProductType() == null
-                    || !option.getAttribute().getProductType().getId().equals(product.getProductType().getId())) {
-                throw new IllegalArgumentException("Opcija ne pripada tipu ovog proizvoda.");
+            if (!option.getAttribute().belongsTo(product.getId())) {
+                throw new IllegalArgumentException("Opcija ne pripada ovom proizvodu.");
             }
             if (option.isArchived() || option.getAttribute().isArchived()) {
                 throw new IllegalArgumentException(
@@ -1090,184 +1085,6 @@ public class OperationService {
         }
         operation.refreshBindingSignature();
         operationValueCodes.invalidate();
-    }
-
-    /**
-     * Copies existing operations onto a product — the "dodaj iz kataloga" /
-     * "preuzmi od proizvoda" flows on the product page. Each id names a LIVE
-     * source operation; the copy takes the operation's definition (name,
-     * category, norm, units, description) and starts its own norm history at
-     * the copied values. What it deliberately does NOT take: the source's norm
-     * version history, work logs, or archive state — the copy is a new
-     * operation that happens to start where the source is today.
-     *
-     * <p>Duplicates are skipped, not refused: a name the target already
-     * carries for the same set of values (compared case-insensitively, matching
-     * {@code uq_operations_product_op_name_binding_ci}, archived rows too), an
-     * id repeated in the batch,
-     * or a source already belonging to the target. The result names both
-     * halves so the modal can say what happened.
-     */
-    @Transactional
-    public CopyOperationsResult copyOperationsToProduct(CopyOperationsRequest request) {
-        Product target = productRepository.findByIdAndArchivedAtIsNull(request.getTargetProductId())
-                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
-
-        // V93 — "taken" is a name for a set of values, archived rows included.
-        Set<String> takenNames = takenNameKeys(target.getId());
-
-        List<String> copied = new java.util.ArrayList<>();
-        List<String> skipped = new java.util.ArrayList<>();
-        Set<Long> seenIds = new HashSet<>();
-
-        for (Long operationId : request.getOperationIds()) {
-            if (operationId == null || !seenIds.add(operationId)) {
-                continue;
-            }
-            Operation source = operationRepository.findById(operationId)
-                    .orElseThrow(() -> new EntityNotFoundException(
-                            "Operacija nije pronađena: " + operationId));
-            // A standalone source has no product to copy from — skipped, not
-            // refused, like every other row the copy cannot take.
-            if (source.isArchived() || source.getProduct() == null
-                    || source.getProduct().getId().equals(target.getId())) {
-                skipped.add(source.getOpName());
-                continue;
-            }
-            Long sourceTypeId = source.getProduct().getProductType() == null
-                    ? null : source.getProduct().getProductType().getId();
-            Long targetTypeId = target.getProductType() == null
-                    ? null : target.getProductType().getId();
-            boolean sameType = sourceTypeId != null && sourceTypeId.equals(targetTypeId);
-            if (!takenNames.add(nameKey(source.getOpName(), sameType ? source.getBindingSignature() : ""))) {
-                skipped.add(source.getOpName());
-                continue;
-            }
-
-            Operation copy = new Operation();
-            copy.setProduct(target);
-            copy.setOpName(source.getOpName());
-            copy.setDescription(source.getDescription());
-            copy.setWorkCodeCategory(source.getWorkCodeCategory());
-            copy.setNormRequired(source.isNormRequired());
-            copy.setMinNorm(source.getMinNorm());
-            copy.setMaxNorm(source.getMaxNorm());
-            copy.setUnitsPerProduct(source.getUnitsPerProduct());
-            copy.setNormDate(source.getNormDate());
-            copy.setTemporary(source.isTemporary());
-
-            /*
-             * V77 — the binding travels only where it keeps meaning something:
-             * onto a product of the SAME type (the option is the type's). A
-             * different type drops it. Group membership is never copied — the
-             * group is the source product's own set of machines.
-             */
-            if (sameType) {
-                for (OperationVariantOption binding : source.getVariantBindings()) {
-                    copy.getVariantBindings().add(OperationVariantOption.builder()
-                            .operation(copy)
-                            .attribute(binding.getAttribute())
-                            .option(binding.getOption())
-                            .build());
-                }
-                // V92 — the template means something only next to the binding.
-                copy.setOpNameTemplate(source.getOpNameTemplate());
-                copy.refreshBindingSignature();
-                operationValueCodes.invalidate();
-            }
-            copy = operationRepository.save(copy);
-
-            // The copy starts its norm history where the source is today —
-            // same reason create() records one: a norm the version table never
-            // saw is a norm the audit trail cannot explain.
-            normInForce.recordCurrentFromOperation(copy, normInForce.currentUser());
-            copied.add(copy.getOpName());
-        }
-
-        return new CopyOperationsResult(copied, skipped);
-    }
-
-    /**
-     * Copies a product type's TEMPLATE operations onto a product — the "preuzmi
-     * operacije tipa" flow when a product is created or edited. Each id names a
-     * template operation ({@code product_type_operations}); the copy takes its
-     * definition (name, category, suggested norm, units, description) and starts
-     * its own norm history there.
-     *
-     * <p>The template carries no norm DATE, so the copy is left undated: when it
-     * has a suggested norm it is recorded as a provisional ("privremena") norm —
-     * a norm without a date, by the operation's own definition — for the product's
-     * real dated norm to replace later. What it deliberately does NOT bring: any
-     * link back to the template. Once copied, the operation is fully independent;
-     * editing or retiring the template never touches it (a snapshot).
-     *
-     * <p>Duplicates are skipped, not refused, exactly like
-     * {@link #copyOperationsToProduct}: a name the target already carries live
-     * (case-insensitively), an id repeated in the batch, or a retired template.
-     */
-    @Transactional
-    public CopyOperationsResult copyTypeOperationsToProduct(CopyTypeOperationsRequest request) {
-        Product target = productRepository.findByIdAndArchivedAtIsNull(request.getTargetProductId())
-                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
-
-        Set<String> takenNames = takenNameKeys(target.getId());
-
-        List<String> copied = new java.util.ArrayList<>();
-        List<String> skipped = new java.util.ArrayList<>();
-        Set<Long> seenIds = new HashSet<>();
-
-        for (Long templateId : request.getProductTypeOperationIds()) {
-            if (templateId == null || !seenIds.add(templateId)) {
-                continue;
-            }
-            var template = productTypeOperationRepository.findById(templateId)
-                    .orElseThrow(() -> new EntityNotFoundException(
-                            "Operacija tipa nije pronađena: " + templateId));
-            if (Boolean.FALSE.equals(template.getIsActive())) {
-                skipped.add(template.getOpName());
-                continue;
-            }
-            // The copy carries no binding, so it is taken by the unbound name.
-            if (!takenNames.add(nameKey(template.getOpName(), ""))) {
-                skipped.add(template.getOpName());
-                continue;
-            }
-
-            Operation copy = new Operation();
-            copy.setProduct(target);
-            copy.setOpName(template.getOpName());
-            copy.setDescription(template.getDescription());
-            copy.setWorkCodeCategory(template.getWorkCodeCategory());
-            copy.setNormRequired(Boolean.TRUE.equals(template.getNormRequired()));
-            copy.setMinNorm(template.getDefaultMinNorm());
-            copy.setMaxNorm(template.getDefaultMaxNorm());
-            copy.setUnitsPerProduct(template.getDefaultUnitsPerProduct());
-            // The template has no date; a defaulted norm is therefore undated, which
-            // is precisely what "privremena" means on an operation. The person
-            // entering the product's real norm dates it then.
-            copy.setNormDate(null);
-            copy.setTemporary(hasNormValue(template.getDefaultMinNorm(), template.getDefaultMaxNorm()));
-            copy = operationRepository.save(copy);
-
-            normInForce.recordCurrentFromOperation(copy, normInForce.currentUser());
-            copied.add(copy.getOpName());
-        }
-
-        return new CopyOperationsResult(copied, skipped);
-    }
-
-    /** V93 — every (name, values) pair the product already carries, archived rows too. */
-    private Set<String> takenNameKeys(Long productId) {
-        Set<String> keys = new HashSet<>();
-        for (Object[] row : operationRepository.findIdNameAndSignatureByProductId(productId)) {
-            keys.add(row[1] + "|" + row[2]);
-        }
-        return keys;
-    }
-
-    /** Must match the DB's lower(): Java ROOT lower-casing agrees for Latin text. */
-    private static String nameKey(String name, String signature) {
-        return name.toLowerCase(java.util.Locale.ROOT) + "|" + (signature == null ? "" : signature);
     }
 
     private static boolean hasNormValue(Integer minNorm, Integer maxNorm) {

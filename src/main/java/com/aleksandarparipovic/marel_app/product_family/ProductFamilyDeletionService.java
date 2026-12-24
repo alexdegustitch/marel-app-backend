@@ -22,10 +22,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Deleting a product family outright — the type rule, one level up.
+ * Deleting a product family outright.
  *
- * <p>An empty family may be deleted. One WITH types or products goes only
- * together with all of them, only on the caller's explicit consent, and only
+ * <p>An empty family may be deleted. One WITH products goes only
+ * together with all of them (and with what is left of its retired types), only on the caller's explicit consent, and only
  * when each could be deleted itself ({@link ProductTypeDeletionService},
  * {@link ProductDeletionService}: no product was ever used). One used product keeps the whole family; nothing is deleted halfway.
  */
@@ -53,9 +53,7 @@ public class ProductFamilyDeletionService {
             ProductTypeDeletePreview one = typeDeletionService.preview(type.getId());
             products += one.products();
             archivedProducts += one.archivedProducts();
-            for (String blocker : one.blockers()) {
-                blockers.add("Tip %s — %s".formatted(type.getName(), blocker));
-            }
+            blockers.addAll(one.blockers());
         }
         for (Product product : directProducts(id)) {
             products++;
@@ -68,12 +66,12 @@ public class ProductFamilyDeletionService {
             }
         }
         return new ProductFamilyDeletePreview(blockers.isEmpty(), List.copyOf(blockers),
-                types.size(), products, archivedProducts);
+                products, archivedProducts);
     }
 
     /**
-     * @param withContents the caller's explicit consent that the family's types
-     *                     and their products are deleted too
+     * @param withContents the caller's explicit consent that the family's
+     *                     products are deleted too
      */
     @Transactional
     public void delete(Long id, boolean withContents) {
@@ -88,10 +86,10 @@ public class ProductFamilyDeletionService {
             throw new ConflictException("Porodica se ne može obrisati: " + String.join(" ", preview.blockers())
                     + " Arhivirajte je — svi unosi ostaju zabeleženi.");
         }
-        if ((preview.types() > 0 || preview.products() > 0) && !withContents) {
+        if (preview.products() > 0 && !withContents) {
             throw new ConflictException(
-                    "Porodica nije prazna (tipova: %d, proizvoda: %d). Potvrdite da se sve to trajno briše."
-                            .formatted(preview.types(), preview.products()));
+                    "Porodica ima proizvode (%d). Potvrdite da se i oni trajno brišu."
+                            .formatted(preview.products()));
         }
 
         for (ProductType type : typeRepository.findByFamily_IdOrderBySortOrderAscNameAsc(id)) {
@@ -106,8 +104,8 @@ public class ProductFamilyDeletionService {
                 .executeUpdate();
         entityManager.detach(family);
 
-        log.info("Product family {} (\"{}\") deleted with {} type(s) and {} product(s) by user {}",
-                id, name, preview.types(), preview.products(), currentUserService.getCurrentUserId());
+        log.info("Product family {} (\"{}\") deleted with {} product(s) by user {}",
+                id, name, preview.products(), currentUserService.getCurrentUserId());
     }
 
     /** The family's products no type of it accounts for, archived included. */

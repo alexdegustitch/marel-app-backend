@@ -1,17 +1,10 @@
 package com.aleksandarparipovic.marel_app;
 
-import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.OperationService;
-import com.aleksandarparipovic.marel_app.operation.dto.CopyOperationsRequest;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationCreateRequest;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
-import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import com.aleksandarparipovic.marel_app.support.PayrollScenarioFixture;
 import com.aleksandarparipovic.marel_app.variant_attribute.VariantAttribute;
@@ -24,7 +17,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,16 +36,12 @@ class ConditionalTriggerMatchesValuesIT extends AbstractIntegrationTest {
 
     @Autowired private OperationService operationService;
     @Autowired private OperationRepository operationRepository;
-    @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private PayrollScenarioFixture fixture;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
 
-    private ProductType type;
     private Product product;
     private WorkCodeCategory category;
     private VariantAttributeOption zDuga;
@@ -63,27 +51,17 @@ class ConditionalTriggerMatchesValuesIT extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         category = fixture.scenario().build().workCategory();
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-ctrig-" + System.nanoTime()).build());
-        type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family).name("IT-Tip-ctrig").code("ITCTRIG").build());
+        product = fixture.product("IT-Proizvod-ctrig");
         VariantAttribute navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").build());
+                .product(product).name("Navrtka").build());
         VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Šraf").build());
+                .product(product).name("Šraf").build());
         zDuga = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Z duga").build());
         z = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Z").build());
         geomet = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("Geomet").build());
-        product = typed("IT-Proizvod-ctrig");
-    }
-
-    private Product typed(String name) {
-        Product p = fixture.product(name);
-        p.setProductType(type);
-        return productRepository.saveAndFlush(p);
     }
 
     private Operation create(Product target, String name, Long... optionIds) {

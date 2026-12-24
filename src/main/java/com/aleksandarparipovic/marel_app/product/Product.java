@@ -63,9 +63,8 @@ public class Product {
     private String productGroup;
 
     /**
-     * The catalogue type this product belongs to, when it belongs to one. The
-     * level is being retired (V113): family and code are the product's own now,
-     * and the type only still owns the attributes its variants are built from.
+     * The type this product stood in before types were retired (V114). Nothing
+     * reads it but the way back; a product made since has none.
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_type_id")

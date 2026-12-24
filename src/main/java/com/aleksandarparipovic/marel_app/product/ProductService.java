@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app.product;
 
+import com.aleksandarparipovic.marel_app.product_type.RetiredTypeWrites;
 import com.aleksandarparipovic.marel_app.archive_event.ArchiveEntityType;
 import com.aleksandarparipovic.marel_app.archive_event.ArchiveEvent;
 import com.aleksandarparipovic.marel_app.archive_event.ArchiveEventService;
@@ -22,7 +23,6 @@ import com.aleksandarparipovic.marel_app.product.dto.ProductUpdateRequest;
 import com.aleksandarparipovic.marel_app.product.dto.ProductOptionDto;
 import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
 import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.product.dto.ProductWithOperationCountRow;
 import com.aleksandarparipovic.marel_app.product.dto.ProductWithOperationListRow;
 import com.aleksandarparipovic.marel_app.product.dto.ProductProductionOrderRow;
@@ -63,7 +63,6 @@ public class ProductService {
     private final OperationRepository operationRepository;
     private final OperationMapper operationMapper;
     private final ProductMapper productMapper;
-    private final ProductTypeRepository productTypeRepository;
     private final com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository productFamilyRepository;
     private final ProductionOrderLineItemRepository productionOrderLineItemRepository;
     private final SampleOrderLineItemRepository sampleOrderLineItemRepository;
@@ -102,9 +101,9 @@ public class ProductService {
             throw new IllegalArgumentException("Zamenski proizvod sa tim kataloškim brojem već postoji — kataloški broj mora biti jedinstven.");
         }
 
-        ProductType type = resolveType(request.getProductTypeId());
+        refuseType(request.getProductTypeId());
         boolean internal = Boolean.TRUE.equals(request.getVirtual());
-        if (type == null && request.getFamilyId() == null && !internal) {
+        if (request.getFamilyId() == null && !internal) {
             throw new IllegalArgumentException("Porodica je obavezna — izaberite kojoj porodici proizvod pripada.");
         }
 
@@ -123,10 +122,6 @@ public class ProductService {
                 .virtual(internal)
                 .active(true)
                 .build();
-        if (type != null) {
-            // Through the setter: the type's family and code are the product's.
-            product.setProductType(type);
-        }
 
         return productMapper.toBaseRow(productRepository.save(product));
     }
@@ -171,22 +166,12 @@ public class ProductService {
         if (request.getActive() != null) {
             product.setActive(request.getActive());
         }
-        if (request.getProductTypeId() != null) {
-            // 0 is the "clear it" sentinel — null already means "leave it".
-            product.setProductType(request.getProductTypeId() == 0
-                    ? null
-                    : resolveType(request.getProductTypeId()));
-        }
+        refuseType(request.getProductTypeId());
         if (request.getFamilyId() != null) {
             updateFamily(product, request);
         }
         if (request.getBaseCode() != null) {
-            String baseCode = blankToNull(request.getBaseCode());
-            if (product.getProductType() != null
-                    && !java.util.Objects.equals(baseCode, product.getBaseCode())) {
-                throw new IllegalArgumentException(setByType("Kod", product));
-            }
-            product.setBaseCode(baseCode);
+            product.setBaseCode(blankToNull(request.getBaseCode()));
         }
         if (request.getStandard() != null) {
             product.setStandard(blankToNull(request.getStandard()));
@@ -232,14 +217,17 @@ public class ProductService {
         }
         ProductType type = product.getProductType();
         if (type != null && !type.getFamily().getId().equals(request.getFamilyId())) {
-            throw new IllegalArgumentException(setByType("Porodicu", product));
+            // It no longer stands where its retired type stood; the way back gives it one of its own.
+            product.setProductType(null);
         }
         product.setFamily(clearing ? null : resolveFamily(request.getFamilyId()));
     }
 
-    private static String setByType(String what, Product product) {
-        return "%s određuje tip „%s“ dok je proizvod u njemu. Prvo uklonite tip sa proizvoda."
-                .formatted(what, product.getProductType().getName());
+    /** V114: only a screen loaded before the change still sends a type. */
+    private static void refuseType(Long productTypeId) {
+        if (productTypeId != null) {
+            throw new ConflictException(RetiredTypeWrites.MESSAGE);
+        }
     }
 
     /** Resolve a family by id, or null when none is given. */
@@ -290,15 +278,6 @@ public class ProductService {
                 : productRepository.findGroupSpellings(clean, null).stream().findFirst().orElse(clean);
         members.forEach(product -> product.setProductGroup(target));
         return members.size();
-    }
-
-    /** Resolve a product type by id, or null when none is given. */
-    private ProductType resolveType(Long productTypeId) {
-        if (productTypeId == null) {
-            return null;
-        }
-        return productTypeRepository.findById(productTypeId)
-                .orElseThrow(() -> new EntityNotFoundException("Tip proizvoda nije pronađen: " + productTypeId));
     }
 
     private static String blankToNull(String value) {
@@ -429,26 +408,21 @@ public class ProductService {
 
     /**
      * The caller's choice as attributeId → optionId, or null when nothing was
-     * chosen. A value of another type's attribute, or two values of the same
+     * chosen. A value of another product's attribute, or two values of the same
      * attribute, answer 400 — not an empty page.
      */
     private Map<Long, Long> chosenByAttribute(Long productId, List<Long> optionIds) {
         if (optionIds == null || optionIds.isEmpty()) {
             return null;
         }
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen."));
-        if (product.getProductType() == null) {
-            throw new IllegalArgumentException("Proizvod nema tip, pa nema ni varijantne atribute.");
-        }
+        requireProduct(productId);
         Map<Long, Long> chosen = new java.util.LinkedHashMap<>();
         for (Long optionId : optionIds) {
             var option = variantAttributeOptionRepository.findById(optionId)
                     .orElseThrow(() -> new EntityNotFoundException(
                             "Vrednost atributa nije pronađena: " + optionId));
-            if (!option.getAttribute().getProductType().getId()
-                    .equals(product.getProductType().getId())) {
-                throw new IllegalArgumentException("Vrednost ne pripada tipu ovog proizvoda.");
+            if (!option.getAttribute().belongsTo(productId)) {
+                throw new IllegalArgumentException("Vrednost ne pripada ovom proizvodu.");
             }
             if (chosen.putIfAbsent(option.getAttribute().getId(), optionId) != null) {
                 throw new IllegalArgumentException("Najviše jedna vrednost po atributu.");

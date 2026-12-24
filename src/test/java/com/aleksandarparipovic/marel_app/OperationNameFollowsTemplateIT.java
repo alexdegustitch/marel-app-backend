@@ -62,9 +62,10 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
 
-    private ProductType type;
     private Product product;
     private WorkCodeCategory category;
+    /** Only for the V92 backfill, which read the type's template. */
+    private ProductType type;
     private VariantAttribute navrtka;
     private VariantAttributeOption pa;
     private VariantAttributeOption al;
@@ -77,10 +78,13 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
                 ProductFamily.builder().name("IT-Fam-optpl-" + System.nanoTime()).build());
         type = typeRepository.saveAndFlush(ProductType.builder()
                 .family(family).name("IT-Tip-optpl").code("ITOPTPL").build());
+        product = fixture.product("IT-Proizvod-optpl");
+        product.setProductType(type);
+        product = productRepository.saveAndFlush(product);
         navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").build());
+                .product(product).name("Navrtka").build());
         VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Šraf").build());
+                .product(product).name("Šraf").build());
         pa = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("PA moment navrtka").code("PA").build());
         al = optionRepository.saveAndFlush(VariantAttributeOption.builder()
@@ -88,9 +92,6 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
         obican = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("običan").build());
 
-        product = fixture.product("IT-Proizvod-optpl");
-        product.setProductType(type);
-        product = productRepository.saveAndFlush(product);
     }
 
     private Operation create(String name, String template, Long... optionIds) {
@@ -215,11 +216,9 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("renaming the attribute renames its placeholder in operation and type templates")
+    @DisplayName("renaming the attribute renames its placeholder in operation templates")
     void attributeRenameCarriesPlaceholders() {
         Operation operation = create("Montaža PA običan šraf", TEMPLATE, pa.getId(), obican.getId());
-        ProductTypeOperation typeTemplate = templateRepository.saveAndFlush(ProductTypeOperation.builder()
-                .productType(type).opName(TEMPLATE).workCodeCategory(category).normRequired(false).build());
 
         VariantAttributeUpdateRequest request = new VariantAttributeUpdateRequest();
         request.setName("Matica");
@@ -228,8 +227,6 @@ class OperationNameFollowsTemplateIT extends AbstractIntegrationTest {
         entityManager.clear();
 
         assertThat(operationRepository.findById(operation.getId()).orElseThrow().getOpNameTemplate())
-                .isEqualTo("Montaža {Matica} {Šraf} šraf");
-        assertThat(templateRepository.findById(typeTemplate.getId()).orElseThrow().getOpName())
                 .isEqualTo("Montaža {Matica} {Šraf} šraf");
 
         setCode(optionRepository.findById(pa.getId()).orElseThrow(), "PAC");

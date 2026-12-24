@@ -233,9 +233,9 @@ final class JdbcActivityLookups implements ActivityLookups {
                                 : null;
                         return new Described(orElse(text(r.get("display_name")), "#" + id), path);
                     });
-            case VARIANT_ATTRIBUTE -> one("SELECT name, product_type_id FROM variant_attributes WHERE id = :id", id,
+            case VARIANT_ATTRIBUTE -> one("SELECT name, product_id FROM variant_attributes WHERE id = :id", id,
                     r -> new Described(orElse(text(r.get("name")), "#" + id),
-                            r.get("product_type_id") == null ? SIFARNICI : "/app/product-types/" + r.get("product_type_id")));
+                            r.get("product_id") == null ? null : "/app/products/" + r.get("product_id")));
             case RECORD -> null;
         };
     }

@@ -156,7 +156,6 @@ public class ProductFamilyService {
         load(id);
         return new ProductFamilyArchivePreview(
                 productService.familyArchiveBlockers(id),
-                typeRepository.findByFamily_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(id).size(),
                 productService.countLiveOfFamily(id));
     }
 

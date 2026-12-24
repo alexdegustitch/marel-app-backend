@@ -1,10 +1,11 @@
 package com.aleksandarparipovic.marel_app;
 
+import com.aleksandarparipovic.marel_app.product_copy.ProductCopyService;
+import com.aleksandarparipovic.marel_app.product_copy.ProductCopyResult;
+import com.aleksandarparipovic.marel_app.product_copy.ProductCopyRequest;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.OperationDetailService;
 import com.aleksandarparipovic.marel_app.operation.OperationService;
-import com.aleksandarparipovic.marel_app.operation.dto.CopyOperationsRequest;
-import com.aleksandarparipovic.marel_app.operation.dto.CopyOperationsResult;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationCreateRequest;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationNormVersionCreateRequest;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationNormVersionDto;
@@ -35,12 +36,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Two ways in are pinned here because the application uses both: the
  * add-operations drawer on the product page, which creates each chosen operation
  * through the operation form carrying the source's norm, and the
- * {@code copy-to-product} endpoint, which copies server-side.
+ * {@code copy-from} endpoint, which copies server-side.
  */
 @Transactional
 class OperationCopyCarriesTheNormIT extends AbstractIntegrationTest {
 
     @Autowired private OperationService operations;
+    @Autowired private ProductCopyService productCopy;
     @Autowired private OperationDetailService detail;
     @Autowired private OperationRepository operationRepository;
     @Autowired private PayrollScenarioFixture fixture;
@@ -139,19 +141,22 @@ class OperationCopyCarriesTheNormIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("copy-to-product copies the whole norm snapshot, including the description")
+    @DisplayName("the copy from another product carries the whole norm snapshot, including the description")
     void serverSideCopyCarriesTheNorm() {
         Operation source = sourceWithDatedNorm();
         Product target = fixture.product("IT-Proizvod-" + System.nanoTime());
 
-        CopyOperationsRequest request = new CopyOperationsRequest();
-        request.setTargetProductId(target.getId());
+        ProductCopyRequest request = new ProductCopyRequest();
+        request.setSourceProductId(source.getProduct().getId());
+        request.setOperations(true);
         request.setOperationIds(List.of(source.getId()));
+        request.setNorms(true);
 
-        CopyOperationsResult result = operations.copyOperationsToProduct(request);
+        ProductCopyResult result = productCopy.copy(target.getId(), request);
 
-        assertThat(result.copied()).containsExactly(source.getOpName());
-        assertThat(result.skipped()).isEmpty();
+        assertThat(result.operations().added()).extracting(ProductCopyResult.Item::name)
+                .containsExactly(source.getOpName());
+        assertThat(result.operations().skipped()).isEmpty();
 
         Operation copy = operationRepository.findByProductIdAndArchivedAtIsNull(target.getId())
                 .stream().filter(o -> o.getOpName().equals(source.getOpName())).findFirst().orElseThrow();

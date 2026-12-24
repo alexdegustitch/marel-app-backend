@@ -6,10 +6,8 @@ import com.aleksandarparipovic.marel_app.search.SearchRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.SearchResult;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
@@ -34,30 +32,6 @@ public class OperationController {
     @GetMapping("/stats")
     public ResponseEntity<OperationStatsRow> getStats() {
         return ResponseEntity.ok(operationService.getStats());
-    }
-
-    /**
-     * Copy existing operations onto a product — the product page's "add from
-     * catalogue" and "take over another product's operations" flows. Names the
-     * target already carries are skipped, not refused; the result says which.
-     */
-    @PostMapping("/copy-to-product")
-    public ResponseEntity<CopyOperationsResult> copyToProduct(
-            @Valid @RequestBody CopyOperationsRequest request
-    ) {
-        return ResponseEntity.ok(operationService.copyOperationsToProduct(request));
-    }
-
-    /**
-     * Copy a product type's TEMPLATE operations onto a product — the "preuzmi
-     * operacije tipa" flow. The copies are independent from that moment on; names
-     * the target already carries are skipped, not refused.
-     */
-    @PostMapping("/copy-from-type")
-    public ResponseEntity<CopyOperationsResult> copyFromType(
-            @Valid @RequestBody CopyTypeOperationsRequest request
-    ) {
-        return ResponseEntity.ok(operationService.copyTypeOperationsToProduct(request));
     }
 
     /**

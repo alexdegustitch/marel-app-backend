@@ -145,21 +145,6 @@ class ProductCardDetailsIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("the type's photo comes along for the card to stand in with, apart from the product's own")
-    void typePhoto() {
-        Product product = product();
-        ProductType type = typeOf(product);
-        FileMetadata file = FileMetadata.builder().storageKey("it/tip-" + System.nanoTime()).contentType("image/png").build();
-        em.persist(file);
-        em.persist(Image.builder().productType(type).file(file).isPrimary(true).sortOrder(0).build());
-
-        ProductCardDetails details = detailsOf(product);
-        assertThat(details.imageFileId()).isNull();
-        assertThat(details.typeImageFileId()).isEqualTo(file.getId());
-        assertThat(detailsOf(product()).typeImageFileId()).isNull();
-    }
-
-    @Test
     @DisplayName("substitutes: only the ones that can be ordered today")
     void substitutes() {
         Product product = product();
@@ -178,16 +163,16 @@ class ProductCardDetailsIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("variant attributes come from the type, live ones only, in display order")
+    @DisplayName("variant attributes are the product's own, live ones only, in display order")
     void variantAttributes() {
         Product product = product();
         ProductType type = typeOf(product);
         VariantAttribute second = VariantAttribute.builder()
-                .productType(type).name("Navrtka").sortOrder(2).build();
+                .product(product).name("Navrtka").sortOrder(2).build();
         VariantAttribute first = VariantAttribute.builder()
-                .productType(type).name("Šraf").sortOrder(1).build();
+                .product(product).name("Šraf").sortOrder(1).build();
         VariantAttribute gone = VariantAttribute.builder()
-                .productType(type).name("Ukinut").sortOrder(3).build();
+                .product(product).name("Ukinut").sortOrder(3).build();
         em.persist(second);
         em.persist(first);
         em.persist(gone);

@@ -12,13 +12,9 @@ import com.aleksandarparipovic.marel_app.operation.dto.OperationDto;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time.ProductManufacturingTime;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time.ProductManufacturingTimeService;
 import com.aleksandarparipovic.marel_app.product_manufacturing_time.dto.ProductManufacturingTimeCreateRequest;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariant;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantService;
 import com.aleksandarparipovic.marel_app.production_order.ProductionOrder;
@@ -65,8 +61,6 @@ class ManufacturingTimeVariantIT extends AbstractIntegrationTest {
     @Autowired private OperationService operationService;
     @Autowired private OperationRepository operationRepository;
     @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private ProductVariantService variantService;
@@ -88,23 +82,18 @@ class ManufacturingTimeVariantIT extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         category = fixture.scenario().build().workCategory();
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-mtv-" + System.nanoTime()).build());
-        ProductType type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family).name("IT-Tip-mtv").code("ITMTV").build());
+        Product p = fixture.product("IT-Proizvod-mtv");
+        product = productRepository.saveAndFlush(p);
         VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Šraf").build()); // required by default
+                .product(product).name("Šraf").build()); // required by default
         VariantAttribute navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").required(false).build());
+                .product(product).name("Navrtka").required(false).build());
         geomet = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("Geomet").build());
         prohrom = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("Prohrom").build());
         pa = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("PA").build());
-        Product p = fixture.product("IT-Proizvod-mtv");
-        p.setProductType(type);
-        product = productRepository.saveAndFlush(p);
     }
 
     private Operation op(String name, Integer step, Long... optionIds) {

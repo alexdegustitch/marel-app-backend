@@ -2,11 +2,6 @@ package com.aleksandarparipovic.marel_app;
 
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.product.Product;
-import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantService;
 import com.aleksandarparipovic.marel_app.product_variant.dto.ProductVariantDtos.ProductVariantCreateRequest;
 import com.aleksandarparipovic.marel_app.product_variant.dto.ProductVariantDtos.ProductVariantDto;
@@ -36,9 +31,6 @@ class ProductVariantFindOrCreateIT extends AbstractIntegrationTest {
 
     @Autowired private ProductVariantService variantService;
     @Autowired private PayrollScenarioFixture fixture;
-    @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
 
@@ -47,17 +39,11 @@ class ProductVariantFindOrCreateIT extends AbstractIntegrationTest {
     private VariantAttributeOption geomet;
 
     private Product typedProduct() {
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-foc-" + System.nanoTime()).build());
-        ProductType type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family)
-                .name("IT-Tip-foc-" + System.nanoTime())
-                .code("ITFOC" + System.nanoTime())
-                .build());
+        Product product = fixture.product("IT-Proizvod-foc-" + System.nanoTime());
         VariantAttribute navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").required(true).build());
+                .product(product).name("Navrtka").required(true).build());
         VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Šraf").required(false).build());
+                .product(product).name("Šraf").required(false).build());
         pa = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("PA").build());
         prohrom = optionRepository.saveAndFlush(VariantAttributeOption.builder()
@@ -65,9 +51,7 @@ class ProductVariantFindOrCreateIT extends AbstractIntegrationTest {
         geomet = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("Geomet").build());
 
-        Product product = fixture.product("IT-Proizvod-foc-" + System.nanoTime());
-        product.setProductType(type);
-        return productRepository.saveAndFlush(product);
+        return product;
     }
 
     @Test

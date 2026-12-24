@@ -1,8 +1,8 @@
 package com.aleksandarparipovic.marel_app.variant_attribute;
 
+import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
+import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.variant_attribute.dto.VariantAttributeDtos.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * The šifarnik of variant attributes and their options, per product type.
+ * A product's variant attributes and their options.
  *
  * <p><b>Archiving, never deleting.</b> A value that a variant or an operation
  * binding references must keep meaning what it meant; archiving only takes it
@@ -26,8 +26,8 @@ import java.util.stream.Collectors;
  * ones stay valid.
  *
  * <p><b>Deleting, only when nothing uses it.</b> An attribute added by mistake
- * (wrong type, typo, a test) that no operation binding and no product variant
- * ever picked would otherwise stay as litter on the type forever. Deleting it
+ * (typo, a test) that no operation binding and no product variant
+ * ever picked would otherwise stay as litter on the product forever. Deleting it
  * is allowed exactly then — see {@link #deletePreview}. The database agrees:
  * {@code operation_variant_options} and {@code product_variant_values}
  * reference its options without a cascade, so a used attribute cannot be
@@ -42,20 +42,28 @@ public class VariantAttributeService {
 
     private final VariantAttributeRepository attributes;
     private final VariantAttributeOptionRepository options;
-    private final ProductTypeRepository types;
+    private final ProductRepository products;
     private final EntityManager entityManager;
     private final com.aleksandarparipovic.marel_app.operation.OperationNameSync operationNameSync;
     /** Codes shown beside operation names: a renamed attribute or a changed code/value drops them. */
     private final com.aleksandarparipovic.marel_app.operation.OperationValueCodes operationValueCodes;
-    private final com.aleksandarparipovic.marel_app.product_type_operation.ProductTypeOperationRepository typeTemplates;
 
     // ── attributes ───────────────────────────────────────────────────────────
 
-    /** The whole schema of a type, options nested — one call feeds the admin drawer. */
+    /** Everything the product varies by, options nested — one call feeds the whole screen. */
     @Transactional(readOnly = true)
-    public List<VariantAttributeDto> listForType(Long productTypeId) {
-        requireType(productTypeId);
-        List<VariantAttribute> list = attributes.findByProductType_IdOrderBySortOrderAscNameAsc(productTypeId);
+    public List<VariantAttributeDto> listForProduct(Long productId) {
+        requireProduct(productId);
+        return withOptions(attributes.findByProduct_IdOrderBySortOrderAscNameAsc(productId));
+    }
+
+    /** For a screen loaded before V114: a product alone in its type kept the type's own rows. */
+    @Transactional(readOnly = true)
+    public List<VariantAttributeDto> listFromRetiredType(Long productTypeId) {
+        return withOptions(attributes.findByProductType_IdAndProductIsNotNullOrderBySortOrderAscNameAsc(productTypeId));
+    }
+
+    private List<VariantAttributeDto> withOptions(List<VariantAttribute> list) {
         if (list.isEmpty()) {
             return List.of();
         }
@@ -69,14 +77,15 @@ public class VariantAttributeService {
     }
 
     @Transactional
-    public VariantAttributeDto create(Long productTypeId, VariantAttributeCreateRequest request) {
-        ProductType type = requireType(productTypeId);
-        String name = request.getName().trim();
-        if (attributes.nameTakenInTypeByAnother(productTypeId, name, null)) {
-            throw new ConflictException("Varijantni atribut sa tim nazivom već postoji na ovom tipu.");
+    public VariantAttributeDto create(Long productId, VariantAttributeCreateRequest request) {
+        Product product = requireProduct(productId);
+        if (product.isArchived()) {
+            throw new ConflictException("Arhiviranom proizvodu se ne dodaju atributi.");
         }
+        String name = request.getName().trim();
+        requireNameFree(productId, name, null);
         VariantAttribute attribute = VariantAttribute.builder()
-                .productType(type)
+                .product(product)
                 .name(name)
                 .required(request.getRequired() == null || request.getRequired())
                 .sortOrder(request.getSortOrder() != null ? request.getSortOrder() : 0)
@@ -92,9 +101,7 @@ public class VariantAttributeService {
             if (name.isEmpty()) {
                 throw new IllegalArgumentException("Naziv varijantnog atributa je obavezan.");
             }
-            if (attributes.nameTakenInTypeByAnother(attribute.getProductType().getId(), name, id)) {
-                throw new ConflictException("Varijantni atribut sa tim nazivom već postoji na ovom tipu.");
-            }
+            requireNameFree(attribute.getProduct().getId(), name, id);
             String oldName = attribute.getName();
             attribute.setName(name);
             if (!oldName.equals(name)) {
@@ -123,6 +130,9 @@ public class VariantAttributeService {
     @Transactional
     public void restore(Long id) {
         VariantAttribute attribute = loadAttribute(id);
+        if (attribute.isArchived()) {
+            requireNameFree(attribute.getProduct().getId(), attribute.getName(), id);
+        }
         attribute.restore();
         attributes.save(attribute);
     }
@@ -132,10 +142,8 @@ public class VariantAttributeService {
     /**
      * Why this attribute cannot be deleted, counted rather than guessed.
      *
-     * <p>Three things can reference an attribute: an operation's binding, a
-     * product variant (both through its values), and — since V90 — a product
-     * type's operation template, which names the attribute itself (no value).
-     * Kartoni and orders never name
+     * <p>Two things can reference an attribute: an operation's binding and a
+     * product variant, both through its values. Kartoni and orders never name
      * an attribute themselves — they reach it only THROUGH one of those two
      * (a karton line through a bound operation, an order line through a
      * variant) — so their counts are reported as the consequence of the first
@@ -172,17 +180,6 @@ public class VariantAttributeService {
             if (workLogs > 0) {
                 blockers.add("Te operacije su unete u smene kartona (%d %s).".formatted(workLogs, unosa(workLogs)));
             }
-        }
-
-        // V90 — šablon tipa je treći korisnik: red u binding tabeli šablona
-        // znači da bi brisanje atributa promenilo šta se nudi pri kopiranju.
-        long templateOperations = count("""
-                SELECT count(DISTINCT product_type_operation_id)
-                FROM product_type_operation_binding_attributes
-                WHERE variant_attribute_id = :id
-                """, id);
-        if (templateOperations > 0) {
-            blockers.add("Atribut određuje operacije u šablonu tipa (%d).".formatted(templateOperations));
         }
 
         long variants = count("""
@@ -228,6 +225,11 @@ public class VariantAttributeService {
                             + " Arhivirajte ga — postojeće varijante i operacije ostaju važeće.");
         }
         String name = attribute.getName();
+        // A retired type's template may still name it, and that FK does not cascade.
+        entityManager.createNativeQuery(
+                        "DELETE FROM product_type_operation_binding_attributes WHERE variant_attribute_id = :id")
+                .setParameter("id", id)
+                .executeUpdate();
         // Options are ON DELETE CASCADE in the schema, but they are deleted
         // through JPA first: an option already managed in this persistence
         // context would otherwise still point at the removed attribute and
@@ -287,19 +289,10 @@ public class VariantAttributeService {
 
     /**
      * V92 — placeholders name the attribute ("{Navrtka}"), so a rename carries
-     * them along: in the type's template operations and in the templates of
-     * operations already on products. No operation name changes — the value,
+     * them along in the product's operations. No operation name changes — the value,
      * not the attribute's name, fills a placeholder.
      */
     private void renamePlaceholders(VariantAttribute attribute, String oldName, String newName) {
-        for (var template : typeTemplates.findByProductType_IdOrderBySortOrderAscOpNameAsc(
-                attribute.getProductType().getId())) {
-            String renamed = com.aleksandarparipovic.marel_app.operation.OperationNameTemplate
-                    .renamePlaceholder(template.getOpName(), oldName, newName);
-            if (!renamed.equals(template.getOpName())) {
-                template.setOpName(renamed);
-            }
-        }
         operationNameSync.afterAttributeRenamed(attribute.getId(), oldName, newName);
     }
 
@@ -440,23 +433,31 @@ public class VariantAttributeService {
 
     private VariantAttribute loadAttribute(Long id) {
         return attributes.findById(id)
+                .filter(attribute -> attribute.getProduct() != null)
                 .orElseThrow(() -> new EntityNotFoundException("Varijantni atribut nije pronađen: " + id));
     }
 
     private VariantAttributeOption loadOption(Long id) {
         return options.findById(id)
+                .filter(option -> option.getAttribute().getProduct() != null)
                 .orElseThrow(() -> new EntityNotFoundException("Opcija varijantnog atributa nije pronađena: " + id));
     }
 
-    private ProductType requireType(Long productTypeId) {
-        return types.findById(productTypeId)
-                .orElseThrow(() -> new EntityNotFoundException("Tip proizvoda nije pronađen: " + productTypeId));
+    private Product requireProduct(Long productId) {
+        return products.findById(productId)
+                .orElseThrow(() -> new EntityNotFoundException("Proizvod nije pronađen: " + productId));
+    }
+
+    private void requireNameFree(Long productId, String name, Long excludeId) {
+        if (attributes.nameTakenInProductByAnother(productId, name, excludeId)) {
+            throw new ConflictException("Atribut „" + name + "“ već postoji na ovom proizvodu.");
+        }
     }
 
     private VariantAttributeDto toDto(VariantAttribute attribute, List<VariantAttributeOption> attributeOptions) {
         return VariantAttributeDto.builder()
                 .id(attribute.getId())
-                .productTypeId(attribute.getProductType().getId())
+                .productId(attribute.getProduct().getId())
                 .name(attribute.getName())
                 .required(attribute.getRequired())
                 .sortOrder(attribute.getSortOrder())

@@ -56,30 +56,6 @@ public class ProductTypeDeletionService {
             }
         }
 
-        /*
-         * A product moved to another type keeps what it filled in under this
-         * one: spec values, and variants / bindings on this type's values.
-         * Those rows point here, so the type has to outlive them.
-         */
-        long foreign = count("""
-                SELECT count(*) FROM products p
-                WHERE p.product_type_id IS DISTINCT FROM :id
-                  AND (EXISTS (SELECT 1 FROM product_attribute_values v
-                                 JOIN product_type_attributes a ON a.id = v.product_type_attribute_id
-                                WHERE v.product_id = p.id AND a.product_type_id = :id)
-                    OR EXISTS (SELECT 1 FROM product_variants pv
-                                 JOIN product_variant_values x ON x.product_variant_id = pv.id
-                                 JOIN variant_attributes a ON a.id = x.variant_attribute_id
-                                WHERE pv.product_id = p.id AND a.product_type_id = :id)
-                    OR EXISTS (SELECT 1 FROM operations o
-                                 JOIN operation_variant_options x ON x.operation_id = o.id
-                                 JOIN variant_attributes a ON a.id = x.variant_attribute_id
-                                WHERE o.product_id = p.id AND a.product_type_id = :id))""", id);
-        if (foreign > 0) {
-            blockers.add("Proizvodi drugih tipova još nose specifikaciju ili varijante ovog tipa (%d)."
-                    .formatted(foreign));
-        }
-
         return new ProductTypeDeletePreview(
                 blockers.isEmpty(),
                 List.copyOf(blockers),
@@ -123,6 +99,14 @@ public class ProductTypeDeletionService {
             exec("DELETE FROM product_type_operation_dependencies WHERE product_type_id = :id", id);
             // Their variant-attribute bindings CASCADE.
             exec("DELETE FROM product_type_operations WHERE product_type_id = :id", id);
+            // What a product since moved elsewhere filled in here: V114 carried the
+            // values over to the product's own lines, and its attributes are its own.
+            exec("""
+                    DELETE FROM product_attribute_values WHERE product_type_attribute_id IN
+                        (SELECT a.id FROM product_type_attributes a WHERE a.product_type_id = :id)""", id);
+            exec("""
+                    UPDATE variant_attributes SET product_type_id = NULL
+                    WHERE product_type_id = :id AND product_id IS NOT NULL""", id);
             exec("DELETE FROM product_type_attributes WHERE product_type_id = :id", id);
             // Values CASCADE.
             exec("DELETE FROM variant_attributes WHERE product_type_id = :id", id);

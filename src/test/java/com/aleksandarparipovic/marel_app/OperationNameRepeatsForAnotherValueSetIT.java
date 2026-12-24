@@ -3,15 +3,9 @@ package com.aleksandarparipovic.marel_app;
 import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.OperationService;
-import com.aleksandarparipovic.marel_app.operation.dto.CopyOperationsRequest;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationCreateRequest;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
-import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import com.aleksandarparipovic.marel_app.support.PayrollScenarioFixture;
 import com.aleksandarparipovic.marel_app.variant_attribute.VariantAttribute;
@@ -42,16 +36,12 @@ class OperationNameRepeatsForAnotherValueSetIT extends AbstractIntegrationTest {
 
     @Autowired private OperationService operationService;
     @Autowired private OperationRepository operationRepository;
-    @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private PayrollScenarioFixture fixture;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
 
-    private ProductType type;
     private Product product;
     private WorkCodeCategory category;
     private VariantAttributeOption zDuga;
@@ -61,27 +51,17 @@ class OperationNameRepeatsForAnotherValueSetIT extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         category = fixture.scenario().build().workCategory();
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-oprep-" + System.nanoTime()).build());
-        type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family).name("IT-Tip-oprep").code("ITOPREP").build());
+        product = fixture.product("IT-Proizvod-oprep");
         VariantAttribute navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").build());
+                .product(product).name("Navrtka").build());
         VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Šraf").build());
+                .product(product).name("Šraf").build());
         zDuga = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Z duga").build());
         z = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Z").build());
         geomet = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("Geomet").build());
-        product = typed("IT-Proizvod-oprep");
-    }
-
-    private Product typed(String name) {
-        Product p = fixture.product(name);
-        p.setProductType(type);
-        return productRepository.saveAndFlush(p);
     }
 
     private Operation create(Product target, String name, Long... optionIds) {
@@ -154,25 +134,6 @@ class OperationNameRepeatsForAnotherValueSetIT extends AbstractIntegrationTest {
         entityManager.flush();
         assertThat(operationRepository.findById(otherValues.getId()).orElseThrow().getOpName())
                 .isEqualTo("Livenje");
-    }
-
-    @Test
-    @DisplayName("copy to another product of the type skips only a name already there for the same values")
-    void copySkipsOnlySameValues() {
-        Product target = typed("IT-Cilj-oprep");
-        create(target, "Livenje", zDuga.getId());
-        Operation sameValues = create(product, "Livenje", zDuga.getId());
-        Operation otherValues = create(product, "Livenje 2", z.getId());
-        operationService.renameOperation(otherValues.getId(), "Livenje");
-        entityManager.flush();
-
-        CopyOperationsRequest request = new CopyOperationsRequest();
-        request.setTargetProductId(target.getId());
-        request.setOperationIds(List.of(sameValues.getId(), otherValues.getId()));
-        var result = operationService.copyOperationsToProduct(request);
-
-        assertThat(result.copied()).containsExactly("Livenje");
-        assertThat(result.skipped()).containsExactly("Livenje");
     }
 
     @Test

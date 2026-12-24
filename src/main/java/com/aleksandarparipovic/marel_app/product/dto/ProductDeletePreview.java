@@ -12,6 +12,7 @@ import java.util.List;
  * @param operations   how many operations — archived included — go with it
  * @param normVersions how many recorded norms of those operations go with it
  * @param variants     how many variants go with it
+ * @param variantAttributes how many attributes those variants are built from go with it
  * @param substitutes  how many substitute codes go with it
  * @param images       how many images (the product's and its variants') go with it
  */
@@ -21,6 +22,7 @@ public record ProductDeletePreview(
         long operations,
         long normVersions,
         long variants,
+        long variantAttributes,
         long substitutes,
         long images
 ) {

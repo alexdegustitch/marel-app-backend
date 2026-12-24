@@ -4,11 +4,6 @@ import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.operation.Operation;
 import com.aleksandarparipovic.marel_app.operation.OperationService;
 import com.aleksandarparipovic.marel_app.product.Product;
-import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantService;
 import com.aleksandarparipovic.marel_app.product_variant.dto.ProductVariantDtos.ProductVariantCreateRequest;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
@@ -42,9 +37,6 @@ class VariantAttributeDeletionIT extends AbstractIntegrationTest {
     @Autowired private VariantAttributeService service;
     @Autowired private OperationService operationService;
     @Autowired private ProductVariantService variantService;
-    @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private PayrollScenarioFixture fixture;
@@ -53,23 +45,15 @@ class VariantAttributeDeletionIT extends AbstractIntegrationTest {
     private VariantAttributeOption prohrom;
 
     private Product typedProduct() {
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-vadel-" + System.nanoTime()).build());
-        ProductType type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family)
-                .name("IT-Tip-vadel")
-                .code("ITVADEL")
-                .build());
+        Product product = fixture.product("IT-Proizvod-vadel");
         navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").build());
+                .product(product).name("Navrtka").build());
         prohrom = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Prohrom").build());
         optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Al").build());
 
-        Product product = fixture.product("IT-Proizvod-vadel");
-        product.setProductType(type);
-        return productRepository.saveAndFlush(product);
+        return product;
     }
 
     @Test

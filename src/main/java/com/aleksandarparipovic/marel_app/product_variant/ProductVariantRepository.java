@@ -33,7 +33,7 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
     boolean existsByProduct_IdAndArchivedAtIsNull(Long productId);
 
     /**
-     * The live variants of the type's products that carry NO value for the
+     * The product's live variants that carry NO value for the
      * attribute — what would fall short of a "required" flag about to be turned
      * on. Read before the flip, so the person turning it on sees exactly which
      * variants the new rule leaves without a value.
@@ -41,14 +41,14 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
     @Query("""
         SELECT v FROM ProductVariant v
         WHERE v.archivedAt IS NULL
-          AND v.product.productType.id = :typeId
+          AND v.product.id = :productId
           AND NOT EXISTS (
               SELECT 1 FROM ProductVariantValue pv
               WHERE pv.variant = v AND pv.attribute.id = :attributeId)
         ORDER BY v.product.id ASC, v.id ASC
         """)
     List<ProductVariant> findLiveMissingAttributeValue(
-            @Param("typeId") Long typeId,
+            @Param("productId") Long productId,
             @Param("attributeId") Long attributeId);
 
     /**

@@ -29,9 +29,9 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 /**
- * The other half of {@link CatalogueIsReadByTheWholeCompanyIT}: families, types
- * and what hangs off a type are READ by everybody and WRITTEN by whoever holds
- * APP_SETTING_MANAGE.
+ * The other half of {@link CatalogueIsReadByTheWholeCompanyIT}: families and
+ * what a product varies by are READ by everybody and WRITTEN by whoever holds
+ * APP_SETTING_MANAGE, or PRODUCT_MANAGE for the product's own.
  *
  * <p>WHY THIS EXISTS. These writes used to be hidden by the screens alone; the
  * endpoints themselves let any signed-in account through.
@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @Transactional
 class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
 
-    enum Group { FAMILIES, TYPES, VARIANT_ATTRIBUTES, VARIANT_ATTRIBUTE_OPTIONS, SPEC_ATTRIBUTES, TEMPLATE_OPERATIONS }
+    enum Group { FAMILIES, VARIANT_ATTRIBUTES, VARIANT_ATTRIBUTE_OPTIONS }
 
     private record Call(HttpMethod method, String url, String body) {
         Call(HttpMethod method, String url) {
@@ -60,6 +60,7 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
 
     private long family;
     private long type;
+    private long product;
     private long variantAttribute;
     private long option;
     private long specAttribute;
@@ -71,7 +72,8 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
 
         family = insert("INSERT INTO product_families (name) VALUES ('IT-Porodica') RETURNING id");
         type = insert("INSERT INTO product_types (family_id, name, code) VALUES (" + family + ", 'IT-Tip', 'IT-T') RETURNING id");
-        variantAttribute = insert("INSERT INTO variant_attributes (product_type_id, name) VALUES (" + type + ", 'Šraf') RETURNING id");
+        product = insert("INSERT INTO products (product_name) VALUES ('IT-Proizvod') RETURNING id");
+        variantAttribute = insert("INSERT INTO variant_attributes (product_id, name) VALUES (" + product + ", 'Šraf') RETURNING id");
         option = insert("INSERT INTO variant_attribute_options (variant_attribute_id, value) VALUES (" + variantAttribute + ", 'Prohrom') RETURNING id");
         specAttribute = insert("INSERT INTO product_type_attributes (product_type_id, name) VALUES (" + type + ", 'Presek') RETURNING id");
         templateOperation = insert("INSERT INTO product_type_operations (product_type_id, op_name) VALUES (" + type + ", 'Sečenje') RETURNING id");
@@ -88,15 +90,8 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
                     new Call(PATCH, "/api/product-families/" + family, "{\"description\":\"x\"}"),
                     new Call(POST, "/api/product-families/" + family + "/archive", "{\"password\":\"x\"}"),
                     new Call(PUT, "/api/product-families/" + family + "/restore"));
-            case TYPES -> List.of(
-                    new Call(POST, "/api/product-types",
-                            "{\"familyId\":" + family + ",\"name\":\"IT-Novi tip\",\"code\":\"IT-N\"}"),
-                    new Call(PATCH, "/api/product-types/" + type, "{\"description\":\"x\"}"),
-                    new Call(POST, "/api/product-types/" + type + "/archive", "{\"password\":\"x\"}"),
-                    new Call(PUT, "/api/product-types/" + type + "/restore"),
-                    new Call(DELETE, "/api/product-types/" + type));
             case VARIANT_ATTRIBUTES -> List.of(
-                    new Call(POST, "/api/product-types/" + type + "/variant-attributes", "{\"name\":\"Boja\"}"),
+                    new Call(POST, "/api/products/" + product + "/variant-attributes", "{\"name\":\"Boja\"}"),
                     new Call(PATCH, "/api/variant-attributes/" + variantAttribute, "{\"required\":false}"),
                     new Call(DELETE, "/api/variant-attributes/" + variantAttribute),
                     new Call(PUT, "/api/variant-attributes/" + variantAttribute + "/restore"),
@@ -107,17 +102,6 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
                     new Call(DELETE, "/api/variant-attribute-options/" + option),
                     new Call(PUT, "/api/variant-attribute-options/" + option + "/restore"),
                     new Call(DELETE, "/api/variant-attribute-options/" + option + "/permanent"));
-            case SPEC_ATTRIBUTES -> List.of(
-                    new Call(POST, "/api/product-types/" + type + "/attributes", "{\"name\":\"Dužina\"}"),
-                    new Call(PATCH, "/api/product-type-attributes/" + specAttribute, "{\"unit\":\"mm\"}"),
-                    new Call(DELETE, "/api/product-type-attributes/" + specAttribute),
-                    new Call(PUT, "/api/product-type-attributes/" + specAttribute + "/restore"));
-            case TEMPLATE_OPERATIONS -> List.of(
-                    new Call(POST, "/api/product-types/" + type + "/operations", "{\"opName\":\"Krimpovanje\"}"),
-                    new Call(PATCH, "/api/product-type-operations/" + templateOperation, "{\"description\":\"x\"}"),
-                    new Call(DELETE, "/api/product-type-operations/" + templateOperation),
-                    new Call(PUT, "/api/product-type-operations/" + templateOperation + "/restore"),
-                    new Call(DELETE, "/api/product-type-operations/" + templateOperation + "/permanent"));
         };
     }
 
@@ -154,6 +138,26 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @WithMockUser(roles = "supervisor")
+    @DisplayName("types are retired: every write to them asks for a reload, whoever sends it")
+    void typesAreReadOnly() throws Exception {
+        SoftAssertions softly = new SoftAssertions();
+        for (Call call : List.of(
+                new Call(POST, "/api/product-types", "{\"familyId\":" + family + ",\"name\":\"N\",\"code\":\"N\"}"),
+                new Call(PATCH, "/api/product-types/" + type, "{\"description\":\"x\"}"),
+                new Call(PUT, "/api/product-types/" + type + "/restore"),
+                new Call(DELETE, "/api/product-types/" + type),
+                new Call(POST, "/api/product-types/" + type + "/variant-attributes", "{\"name\":\"Boja\"}"),
+                new Call(POST, "/api/product-types/" + type + "/images", "{\"fileId\":1}"),
+                new Call(PATCH, "/api/product-type-attributes/" + specAttribute, "{\"unit\":\"mm\"}"),
+                new Call(DELETE, "/api/product-type-operations/" + templateOperation),
+                new Call(PUT, "/api/products/" + product + "/attributes", "{\"values\":[]}"))) {
+            softly.assertThat(send(call)).as(call.method() + " " + call.url()).isEqualTo(409);
+        }
+        softly.assertAll();
+    }
+
+    @Test
     @WithMockUser(roles = "commercial")
     @DisplayName("reading all of it stays open to commercial staff")
     void commercialStillReads() throws Exception {
@@ -168,6 +172,7 @@ class CatalogueIsWrittenBySettingsManagersIT extends AbstractIntegrationTest {
                 "/api/product-types/" + type + "/archive-preview",
                 "/api/product-types/" + type + "/delete-blockers",
                 "/api/product-types/" + type + "/variant-attributes",
+                "/api/products/" + product + "/variant-attributes",
                 "/api/variant-attributes/" + variantAttribute + "/options",
                 "/api/variant-attributes/" + variantAttribute + "/delete-blockers",
                 "/api/variant-attribute-options/" + option + "/delete-blockers",

@@ -161,7 +161,7 @@ public class ProductTypeOperationService {
             VariantAttribute attribute = variantAttributeRepository.findById(attributeId)
                     .orElseThrow(() -> new EntityNotFoundException(
                             "Varijantni atribut nije pronađen: " + attributeId));
-            if (!attribute.getProductType().getId().equals(typeId)) {
+            if (attribute.getProductType() == null || !attribute.getProductType().getId().equals(typeId)) {
                 throw new IllegalArgumentException(
                         "Atribut „" + attribute.getName() + "“ ne pripada ovom tipu.");
             }

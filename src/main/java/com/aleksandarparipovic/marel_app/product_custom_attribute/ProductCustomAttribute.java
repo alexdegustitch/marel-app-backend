@@ -7,11 +7,10 @@ import lombok.*;
 import java.time.OffsetDateTime;
 
 /**
- * One product's own spec line, shown under the type's attributes on the spec
- * sheet: "Sertifikat: EN 50483-4", "Masa: 120 g".
+ * One line of a product's technical data: "Sertifikat: EN 50483-4",
+ * "Masa: 120 g".
  *
- * <p>NOT the type schema ({@code product_type_attributes} — every product of
- * the type fills those in) and NOT a variant attribute (operations bind to
+ * <p>NOT a variant attribute (operations bind to
  * those). Free text with an optional unit and value; no attribute is mandatory,
  * and a missing value draws as "—". A wrong row is deleted outright — the audit
  * log keeps the history, so there is no archived_at.

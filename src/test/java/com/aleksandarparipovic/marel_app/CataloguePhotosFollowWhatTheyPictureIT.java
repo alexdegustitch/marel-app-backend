@@ -133,7 +133,6 @@ class CataloguePhotosFollowWhatTheyPictureIT extends AbstractIntegrationTest {
         SoftAssertions softly = new SoftAssertions();
         for (var owner : List.of(
                 new Object[]{"product-families", "product_family_id", family},
-                new Object[]{"product-types", "product_type_id", type},
                 new Object[]{"products", "product_id", product})) {
             String segment = (String) owner[0];
             String column = (String) owner[1];

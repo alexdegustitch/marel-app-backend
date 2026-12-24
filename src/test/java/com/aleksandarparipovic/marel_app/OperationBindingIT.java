@@ -7,11 +7,6 @@ import com.aleksandarparipovic.marel_app.operation.dto.OperationDto;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationWithProductNameDto;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
-import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import com.aleksandarparipovic.marel_app.support.PayrollScenarioFixture;
 import com.aleksandarparipovic.marel_app.variant_attribute.VariantAttribute;
@@ -41,31 +36,20 @@ class OperationBindingIT extends AbstractIntegrationTest {
 
     @Autowired private OperationService operationService;
     @Autowired private OperationRepository operationRepository;
-    @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private PayrollScenarioFixture fixture;
 
-    private ProductType type;
     private VariantAttributeOption prohrom;
     private VariantAttributeOption al;
     private VariantAttributeOption crvena;
 
     private Product typedProduct(PayrollScenarioFixture.Scenario scenario) {
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-binding-" + System.nanoTime()).build());
-        type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family)
-                .name("IT-Tip-binding")
-                .code("ITBIND")
-                .build());
-
+        Product product = fixture.product("IT-Proizvod-binding");
         VariantAttribute navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").build());
+                .product(product).name("Navrtka").build());
         VariantAttribute boja = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Boja").build());
+                .product(product).name("Boja").build());
         prohrom = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(navrtka).value("Prohrom").build());
         al = optionRepository.saveAndFlush(VariantAttributeOption.builder()
@@ -73,9 +57,7 @@ class OperationBindingIT extends AbstractIntegrationTest {
         crvena = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(boja).value("Crvena").build());
 
-        Product product = fixture.product("IT-Proizvod-binding");
-        product.setProductType(type);
-        return productRepository.saveAndFlush(product);
+        return product;
     }
 
     @Test

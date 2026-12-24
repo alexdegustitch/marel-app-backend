@@ -24,8 +24,8 @@ import java.util.stream.Collectors;
  * The variants of a product: which combinations of option values it exists in.
  *
  * <p>The rules the database cannot hold are held here, each with a test:
- * every option's attribute belongs to the TYPE of this product; one option per
- * attribute; every REQUIRED attribute of the type is covered (optional ones may
+ * every option's attribute belongs to THIS product; one option per
+ * attribute; every REQUIRED attribute of the product is covered (optional ones may
  * be left out); the canonical {@code signature} is written in the same
  * transaction as the values; and a variant that an order line or a
  * manufacturing time references is FROZEN — its values are refused, a changed
@@ -177,8 +177,8 @@ public class ProductVariantService {
     }
 
     /**
-     * The live variants of the attribute's type that carry no value for it —
-     * read by the šifarnik BEFORE flipping the attribute to "obavezan", so the
+     * The product's live variants that carry no value for the attribute —
+     * read by the screen BEFORE flipping the attribute to "obavezan", so the
      * flip is an informed decision. The flip itself stays allowed: existing
      * variants were created legally and remain valid, the rule binds only NEW
      * combinations.
@@ -186,8 +186,9 @@ public class ProductVariantService {
     @Transactional(readOnly = true)
     public List<VariantMissingValueRow> listMissingValueForAttribute(Long attributeId) {
         VariantAttribute attribute = attributes.findById(attributeId)
+                .filter(found -> found.getProduct() != null)
                 .orElseThrow(() -> new EntityNotFoundException("Varijantni atribut nije pronađen: " + attributeId));
-        return variants.findLiveMissingAttributeValue(attribute.getProductType().getId(), attributeId)
+        return variants.findLiveMissingAttributeValue(attribute.getProduct().getId(), attributeId)
                 .stream()
                 .map(v -> {
                     String joined = v.getValues().stream()
@@ -208,15 +209,10 @@ public class ProductVariantService {
 
     /**
      * Loads the picked options and holds the three service-side invariants:
-     * live options of live attributes of THIS product's type, one per
+     * live options of live attributes of THIS product, one per
      * attribute, every required attribute covered.
      */
     private List<VariantAttributeOption> resolveAndValidateOptions(Product product, List<Long> optionIds) {
-        if (product.getProductType() == null) {
-            throw new ConflictException("Proizvod nema tip, pa ne može imati varijante.");
-        }
-        Long typeId = product.getProductType().getId();
-
         List<Long> distinctIds = optionIds.stream().filter(Objects::nonNull).distinct().toList();
         if (distinctIds.isEmpty()) {
             throw new IllegalArgumentException("Varijanta mora imati bar jednu vrednost atributa.");
@@ -229,9 +225,9 @@ public class ProductVariantService {
         Set<Long> seenAttributes = new HashSet<>();
         for (VariantAttributeOption option : picked) {
             VariantAttribute attribute = option.getAttribute();
-            if (!Objects.equals(attribute.getProductType().getId(), typeId)) {
+            if (!attribute.belongsTo(product.getId())) {
                 throw new ConflictException(
-                        "Opcija „" + option.getValue() + "“ ne pripada tipu ovog proizvoda.");
+                        "Opcija „" + option.getValue() + "“ ne pripada ovom proizvodu.");
             }
             if (option.isArchived() || attribute.isArchived()) {
                 throw new ConflictException(
@@ -244,7 +240,7 @@ public class ProductVariantService {
         }
 
         List<VariantAttribute> required = attributes
-                .findByProductType_IdAndArchivedAtIsNullOrderBySortOrderAscNameAsc(typeId)
+                .findByProduct_IdAndArchivedAtIsNullOrderBySortOrderAscNameAsc(product.getId())
                 .stream().filter(a -> Boolean.TRUE.equals(a.getRequired())).toList();
         for (VariantAttribute attribute : required) {
             if (!seenAttributes.contains(attribute.getId())) {

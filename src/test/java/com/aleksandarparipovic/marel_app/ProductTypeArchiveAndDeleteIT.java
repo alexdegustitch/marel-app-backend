@@ -23,16 +23,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -239,41 +235,23 @@ class ProductTypeArchiveAndDeleteIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("a product moved to another type still holding this one's spec keeps it")
-    void foreignSpecValueBlocksDelete() {
+    @DisplayName("a product that has since left the type keeps its attributes when the type goes")
+    void movedProductKeepsItsAttributes() {
         Product moved = product();
         sql("INSERT INTO product_type_attributes (product_type_id, name) VALUES (:t, 'Presek')");
         em.createNativeQuery("""
                         INSERT INTO product_attribute_values (product_id, product_type_attribute_id, value)
                         SELECT :p, id, '95' FROM product_type_attributes WHERE product_type_id = :t""")
                 .setParameter("p", moved.getId()).setParameter("t", type.getId()).executeUpdate();
-        moved.setProductType(newType(type.getFamily()));
+        em.createNativeQuery("INSERT INTO variant_attributes (product_id, product_type_id, name) VALUES (:p, :t, 'Šraf')")
+                .setParameter("p", moved.getId()).setParameter("t", type.getId()).executeUpdate();
+        moved.setProductType(null);
         em.flush();
 
-        assertThat(deletionService.preview(type.getId()).blockers())
-                .singleElement().asString().contains("drugih tipova");
-    }
-
-    // ── Who may ──────────────────────────────────────────────────────────────
-
-    @Test
-    @WithMockUser(roles = "commercial")
-    @DisplayName("without the šifarnik permission neither restore nor delete is allowed")
-    void commercialMayNotDecide() throws Exception {
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        mvc.perform(delete("/api/product-types/" + type.getId())).andExpect(status().isForbidden());
-        mvc.perform(put("/api/product-types/" + type.getId() + "/restore")).andExpect(status().isForbidden());
-        assertThat(typeExists()).isTrue();
-    }
-
-    @Test
-    @WithMockUser(roles = "supervisor")
-    @DisplayName("with it, the delete goes through")
-    void supervisorMayDelete() throws Exception {
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        mvc.perform(delete("/api/product-types/" + type.getId() + "?withProducts=true"))
-                .andExpect(status().isNoContent());
+        deletionService.delete(type.getId(), false);
         assertThat(typeExists()).isFalse();
+        assertThat(((Number) em.createNativeQuery("SELECT count(*) FROM variant_attributes WHERE product_id = :p")
+                .setParameter("p", moved.getId()).getSingleResult()).longValue()).isEqualTo(1);
     }
 
     private void sql(String statement) {

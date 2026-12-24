@@ -7,10 +7,6 @@ import com.aleksandarparipovic.marel_app.operation.dto.OperationGroupDtos.Operat
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantService;
 import com.aleksandarparipovic.marel_app.product_variant.dto.ProductVariantDtos.ProductVariantCreateRequest;
@@ -65,8 +61,6 @@ class ScopeRequestVariantFilterIT extends AbstractIntegrationTest {
     @Autowired private ProductVariantService variantService;
     @Autowired private ProductVariantRepository variantRepository;
     @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private ProductionOrderRepository orderRepository;
@@ -106,17 +100,14 @@ class ScopeRequestVariantFilterIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("the razrada lists only the operations of the line's variant, and refuses another variant's")
     void razradaFollowsTheLinesVariant() {
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-scopevar-" + System.nanoTime()).build());
-        ProductType type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family)
-                .name("IT-Tip-scopevar-" + System.nanoTime())
-                .code("ITSV" + COUNTER.incrementAndGet())
-                .build());
+        Product product = new Product();
+        product.setProductName("IT-Proizvod-scopevar-" + System.nanoTime());
+        product.setActive(true);
+        product = productRepository.saveAndFlush(product);
         VariantAttribute x = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("X").required(true).build());
+                .product(product).name("X").required(true).build());
         VariantAttribute y = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Y").required(true).build());
+                .product(product).name("Y").required(true).build());
         VariantAttributeOption x1 = optionRepository.saveAndFlush(
                 VariantAttributeOption.builder().attribute(x).value("X1").build());
         VariantAttributeOption x2 = optionRepository.saveAndFlush(
@@ -125,12 +116,6 @@ class ScopeRequestVariantFilterIT extends AbstractIntegrationTest {
                 VariantAttributeOption.builder().attribute(y).value("Y1").build());
         VariantAttributeOption y2 = optionRepository.saveAndFlush(
                 VariantAttributeOption.builder().attribute(y).value("Y2").build());
-
-        Product product = new Product();
-        product.setProductName("IT-Proizvod-scopevar-" + System.nanoTime());
-        product.setActive(true);
-        product.setProductType(type);
-        product = productRepository.saveAndFlush(product);
 
         Operation unbound = operation(product, "Svima");
         Operation onX1 = operation(product, "Uz X1");

@@ -6,7 +6,6 @@ import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
 import com.aleksandarparipovic.marel_app.product_custom_attribute.dto.ProductCustomAttributeDtos.ProductCustomAttributeCreateRequest;
 import com.aleksandarparipovic.marel_app.product_custom_attribute.dto.ProductCustomAttributeDtos.ProductCustomAttributeDto;
 import com.aleksandarparipovic.marel_app.product_custom_attribute.dto.ProductCustomAttributeDtos.ProductCustomAttributeUpdateRequest;
-import com.aleksandarparipovic.marel_app.product_type_attribute.ProductTypeAttributeRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -15,12 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * A product's own spec lines.
+ * A product's technical data — since V114 its only list of them.
  *
  * <p><b>The rule this service holds:</b> one label appears ONCE on the spec
- * sheet. The partial unique in the database refuses the same custom name twice
- * under one product; that a custom line does not shadow one of the TYPE's
- * active attribute names is cross-table, so it is checked here.
+ * sheet; the unique index in the database says the same.
  */
 @Service
 @RequiredArgsConstructor
@@ -28,7 +25,6 @@ public class ProductCustomAttributeService {
 
     private final ProductCustomAttributeRepository repository;
     private final ProductRepository productRepository;
-    private final ProductTypeAttributeRepository typeAttributeRepository;
 
     @Transactional(readOnly = true)
     public List<ProductCustomAttributeDto> listForProduct(Long productId) {
@@ -90,23 +86,13 @@ public class ProductCustomAttributeService {
         repository.delete(attribute);
     }
 
-    /** One label once: against the product's other custom lines and the type's active attributes. */
+    /** One label once: among the product's own lines. */
     private void requireFreeName(Product product, String name, Long selfId) {
         boolean takenByCustom = repository.findByProduct_IdOrderBySortOrderAscNameAsc(product.getId())
                 .stream()
                 .anyMatch(row -> !row.getId().equals(selfId) && row.getName().equalsIgnoreCase(name));
         if (takenByCustom) {
             throw new ConflictException("Proizvod već ima atribut sa ovim nazivom.");
-        }
-        if (product.getProductType() != null) {
-            boolean takenByType = typeAttributeRepository
-                    .findByProductType_IdAndIsActiveTrueOrderBySortOrderAscNameAsc(product.getProductType().getId())
-                    .stream()
-                    .anyMatch(attr -> attr.getName().equalsIgnoreCase(name));
-            if (takenByType) {
-                throw new ConflictException(
-                        "Tip ovog proizvoda već definiše atribut „" + name + "\" — unesite njegovu vrednost u specifikaciji.");
-            }
         }
     }
 

@@ -11,37 +11,40 @@ import java.util.List;
 @Repository
 public interface VariantAttributeRepository extends JpaRepository<VariantAttribute, Long> {
 
-    /** Every attribute of a type, archived ones included — the admin screen shows both. */
-    List<VariantAttribute> findByProductType_IdOrderBySortOrderAscNameAsc(Long productTypeId);
+    /** Every attribute of a product, archived ones included — the editing screen shows both. */
+    List<VariantAttribute> findByProduct_IdOrderBySortOrderAscNameAsc(Long productId);
 
-    /** The live attributes of a type — what a variant form offers. */
-    List<VariantAttribute> findByProductType_IdAndArchivedAtIsNullOrderBySortOrderAscNameAsc(Long productTypeId);
+    /** The live attributes of a product — what a variant form offers. */
+    List<VariantAttribute> findByProduct_IdAndArchivedAtIsNullOrderBySortOrderAscNameAsc(Long productId);
+
+    /** What products took over from one retired type — see the controller's by-type read. */
+    List<VariantAttribute> findByProductType_IdAndProductIsNotNullOrderBySortOrderAscNameAsc(Long productTypeId);
 
     @Query("""
         SELECT COUNT(a) > 0 FROM VariantAttribute a
-        WHERE a.productType.id = :productTypeId
+        WHERE a.product.id = :productId
           AND LOWER(a.name) = LOWER(:name)
           AND a.archivedAt IS NULL
           AND (:excludeId IS NULL OR a.id <> :excludeId)
         """)
-    boolean nameTakenInTypeByAnother(
-            @Param("productTypeId") Long productTypeId,
+    boolean nameTakenInProductByAnother(
+            @Param("productId") Long productId,
             @Param("name") String name,
             @Param("excludeId") Long excludeId);
 
-    interface TypeAttributeRow {
-        Long getProductTypeId();
+    interface ProductAttributeRow {
+        Long getProductId();
         Long getAttributeId();
         String getAttributeName();
     }
 
-    /** The live attributes of several types at once, in display order. */
+    /** The live attributes of several products at once, in display order. */
     @Query("""
-        SELECT a.productType.id AS productTypeId, a.id AS attributeId, a.name AS attributeName
+        SELECT a.product.id AS productId, a.id AS attributeId, a.name AS attributeName
         FROM VariantAttribute a
-        WHERE a.productType.id IN :typeIds
+        WHERE a.product.id IN :productIds
           AND a.archivedAt IS NULL
         ORDER BY a.sortOrder ASC, a.name ASC
         """)
-    List<TypeAttributeRow> findLiveByTypeIds(@Param("typeIds") Collection<Long> typeIds);
+    List<ProductAttributeRow> findLiveByProductIds(@Param("productIds") Collection<Long> productIds);
 }

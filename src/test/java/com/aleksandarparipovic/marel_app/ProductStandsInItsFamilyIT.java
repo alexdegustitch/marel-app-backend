@@ -1,5 +1,6 @@
 package com.aleksandarparipovic.marel_app;
 
+import com.aleksandarparipovic.marel_app.common.ConflictException;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.ProductService;
 import com.aleksandarparipovic.marel_app.product.dto.ProductBaseRow;
@@ -8,8 +9,6 @@ import com.aleksandarparipovic.marel_app.product.dto.ProductUpdateRequest;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
 import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
 import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeService;
-import com.aleksandarparipovic.marel_app.product_type.dto.ProductTypeUpdateRequest;
 import com.aleksandarparipovic.marel_app.search.SearchRequest;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import jakarta.persistence.EntityManager;
@@ -33,7 +32,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ProductStandsInItsFamilyIT extends AbstractIntegrationTest {
 
     @Autowired private ProductService productService;
-    @Autowired private ProductTypeService typeService;
     @Autowired private ProductRepository productRepository;
     @Autowired private EntityManager em;
 
@@ -134,35 +132,26 @@ class ProductStandsInItsFamilyIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("a type brings its family and code, keeps them in step, and leaves them behind when removed")
-    void typeAndProductNeverDisagree() {
-        ProductType type = type(other);
+    @DisplayName("a type is not accepted any more, and moving to another family leaves the old one behind")
+    void typesAreRetired() {
+        ProductType type = type(family);
         ProductCreateRequest request = request("U tipu");
         request.setProductTypeId(type.getId());
-        request.setBaseCode("DRUGO");
-        ProductBaseRow row = productService.createProduct(request);
-        assertThat(row.familyId()).isEqualTo(other.getId());
-        assertThat(row.baseCode()).isEqualTo(type.getCode());
+        assertThatThrownBy(() -> productService.createProduct(request))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("Osvežite");
 
-        assertThatThrownBy(() -> productService.updateProduct(row.productId(), update(u -> u.setFamilyId(family.getId()))))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(type.getName());
-        assertThatThrownBy(() -> productService.updateProduct(row.productId(), update(u -> u.setBaseCode("X"))))
-                .isInstanceOf(IllegalArgumentException.class);
-
-        ProductTypeUpdateRequest change = new ProductTypeUpdateRequest();
-        change.setFamilyId(family.getId());
-        change.setCode("N" + System.nanoTime());
-        typeService.update(type.getId(), change);
+        Long id = productService.createProduct(request("Od ranije")).productId();
+        Product product = productRepository.findById(id).orElseThrow();
+        product.setProductType(type);
         em.flush();
-        em.clear();
-        Product product = productRepository.findById(row.productId()).orElseThrow();
-        assertThat(product.getFamily().getId()).isEqualTo(family.getId());
-        assertThat(product.getBaseCode()).isEqualTo(change.getCode());
+        assertThatThrownBy(() -> productService.updateProduct(id, update(u -> u.setProductTypeId(0L))))
+                .isInstanceOf(ConflictException.class);
 
-        ProductBaseRow freed = productService.updateProduct(row.productId(), update(u -> u.setProductTypeId(0L)));
-        assertThat(freed.productTypeId()).isNull();
-        assertThat(freed.familyId()).isEqualTo(family.getId());
-        assertThat(freed.baseCode()).isEqualTo(change.getCode());
+        assertThat(productService.updateProduct(id, update(u -> u.setBaseCode("X"))).baseCode()).isEqualTo("X");
+        ProductBaseRow moved = productService.updateProduct(id, update(u -> u.setFamilyId(other.getId())));
+        assertThat(moved.familyId()).isEqualTo(other.getId());
+        assertThat(moved.baseCode()).isEqualTo("X");
+        assertThat(moved.productTypeId()).isNull();
     }
 
     @Test

@@ -7,10 +7,6 @@ import com.aleksandarparipovic.marel_app.operation.dto.OperationOrderCountsDto;
 import com.aleksandarparipovic.marel_app.operation.dto.OperationOrderUsageRow;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantRepository;
 import com.aleksandarparipovic.marel_app.product_variant.ProductVariantService;
 import com.aleksandarparipovic.marel_app.product_variant.dto.ProductVariantDtos.ProductVariantCreateRequest;
@@ -56,8 +52,6 @@ class OperationOrdersFollowBindingIT extends AbstractIntegrationTest {
     @Autowired private ProductVariantService variantService;
     @Autowired private PayrollScenarioFixture fixture;
     @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private ProductionOrderRepository orderRepository;
@@ -74,25 +68,17 @@ class OperationOrdersFollowBindingIT extends AbstractIntegrationTest {
     @BeforeEach
     void typedProduct() {
         scenario = fixture.scenario().build();
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-opbind-" + System.nanoTime()).build());
-        ProductType type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family)
-                .name("IT-Tip-opbind-" + System.nanoTime())
-                .code("ITOB" + COUNTER.incrementAndGet())
-                .build());
+        product = fixture.product("IT-Proizvod-opbind-" + System.nanoTime());
+        product = productRepository.saveAndFlush(product);
         VariantAttribute navrtka = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Navrtka").required(true).build());
+                .product(product).name("Navrtka").required(true).build());
         VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Šraf").required(false).build());
+                .product(product).name("Šraf").required(false).build());
         pa = optionRepository.saveAndFlush(VariantAttributeOption.builder().attribute(navrtka).value("PA").build());
         prohrom = optionRepository.saveAndFlush(VariantAttributeOption.builder().attribute(navrtka).value("Prohrom").build());
         geomet = optionRepository.saveAndFlush(VariantAttributeOption.builder().attribute(sraf).value("Geomet").build());
         obican = optionRepository.saveAndFlush(VariantAttributeOption.builder().attribute(sraf).value("Običan").build());
 
-        product = fixture.product("IT-Proizvod-opbind-" + System.nanoTime());
-        product.setProductType(type);
-        product = productRepository.saveAndFlush(product);
     }
 
     private Long variantOf(Long... optionIds) {

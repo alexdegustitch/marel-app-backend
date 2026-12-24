@@ -42,8 +42,8 @@ import java.util.List;
  * nothing without it: its operations (with their norm versions, activations,
  * variant bindings, dependencies, automatic-entry rules and field history),
  * operation groups,
- * variants (with their values and images), substitute codes, custom spec
- * lines, attribute values, images and per-role display names. The audit log
+ * variants (with their values and images), the attributes they are built
+ * from, substitute codes, custom spec lines, attribute values, images and per-role display names. The audit log
  * keeps every deleted row: each of those tables has an audit trigger that
  * fires on DELETE with the old row and the actor. Archive events are kept as
  * they are for deleted operations and employees.
@@ -147,6 +147,7 @@ public class ProductDeletionService {
         long normVersions = count(
                 "SELECT count(*) FROM operation_norm_versions WHERE operation_id IN " + OPS, id);
         long variants = count("SELECT count(*) FROM product_variants WHERE product_id = :id", id);
+        long variantAttributes = count("SELECT count(*) FROM variant_attributes WHERE product_id = :id", id);
         long substitutes = count("SELECT count(*) FROM product_substitutes WHERE product_id = :id", id);
         long images = count("""
                 SELECT count(*) FROM images
@@ -155,7 +156,7 @@ public class ProductDeletionService {
                 """, id);
 
         return new ProductDeletePreview(blockers.isEmpty(), List.copyOf(blockers),
-                operations, normVersions, variants, substitutes, images);
+                operations, normVersions, variants, variantAttributes, substitutes, images);
     }
 
     // ── Deleting ─────────────────────────────────────────────────────────────
@@ -208,6 +209,11 @@ public class ProductDeletionService {
             exec("DELETE FROM product_custom_attributes WHERE product_id = :id", id);
             // Variant values and variant images CASCADE.
             exec("DELETE FROM product_variants WHERE product_id = :id", id);
+            // A retired type's template may still name an attribute; values CASCADE.
+            exec("""
+                    DELETE FROM product_type_operation_binding_attributes WHERE variant_attribute_id IN
+                        (SELECT a.id FROM variant_attributes a WHERE a.product_id = :id)""", id);
+            exec("DELETE FROM variant_attributes WHERE product_id = :id", id);
             // Product images and attribute values CASCADE.
             exec("DELETE FROM products WHERE id = :id", id);
         } catch (PersistenceException | DataIntegrityViolationException e) {

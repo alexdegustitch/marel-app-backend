@@ -7,10 +7,6 @@ import com.aleksandarparipovic.marel_app.operation.dto.OperationCreateRequest;
 import com.aleksandarparipovic.marel_app.operation.repository.OperationRepository;
 import com.aleksandarparipovic.marel_app.product.Product;
 import com.aleksandarparipovic.marel_app.product.repository.ProductRepository;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamily;
-import com.aleksandarparipovic.marel_app.product_family.ProductFamilyRepository;
-import com.aleksandarparipovic.marel_app.product_type.ProductType;
-import com.aleksandarparipovic.marel_app.product_type.ProductTypeRepository;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import com.aleksandarparipovic.marel_app.support.PayrollScenarioFixture;
 import com.aleksandarparipovic.marel_app.variant_attribute.VariantAttribute;
@@ -43,8 +39,6 @@ class OperationNameShowsValueCodesIT extends AbstractIntegrationTest {
     @Autowired private OperationService operationService;
     @Autowired private OperationRepository operationRepository;
     @Autowired private ProductRepository productRepository;
-    @Autowired private ProductTypeRepository typeRepository;
-    @Autowired private ProductFamilyRepository familyRepository;
     @Autowired private VariantAttributeRepository attributeRepository;
     @Autowired private VariantAttributeOptionRepository optionRepository;
     @Autowired private VariantAttributeService variantAttributeService;
@@ -61,23 +55,18 @@ class OperationNameShowsValueCodesIT extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         category = fixture.scenario().build().workCategory();
-        ProductFamily family = familyRepository.saveAndFlush(
-                ProductFamily.builder().name("IT-Fam-codes-" + System.nanoTime()).build());
-        ProductType type = typeRepository.saveAndFlush(ProductType.builder()
-                .family(family).name("IT-Tip-codes").code("ITCODES").build());
+        Product p = fixture.product("IT-Proizvod-codes");
+        product = productRepository.saveAndFlush(p);
         VariantAttribute sraf = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Šraf").build());
+                .product(product).name("Šraf").build());
         VariantAttribute boja = attributeRepository.saveAndFlush(VariantAttribute.builder()
-                .productType(type).name("Boja").build());
+                .product(product).name("Boja").build());
         geomet = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("Geomet").code("GEO").build());
         prohrom = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(sraf).value("Prohrom").build());
         crvena = optionRepository.saveAndFlush(VariantAttributeOption.builder()
                 .attribute(boja).value("Crvena").code("CRV").build());
-        Product p = fixture.product("IT-Proizvod-codes");
-        p.setProductType(type);
-        product = productRepository.saveAndFlush(p);
     }
 
     private Operation create(String name, Long... optionIds) {

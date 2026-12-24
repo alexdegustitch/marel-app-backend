@@ -17,8 +17,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -65,17 +63,15 @@ public class ProductCardDetailsService {
                         substitute -> substitute.getProduct().getId(),
                         Collectors.mapping(ProductCardDetailsService::toSubstitute, Collectors.toList())));
 
-        Set<Long> typeIds = places.stream()
-                .map(ProductRepository.CatalogPlaceRow::getProductTypeId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Map<Long, List<ProductCardDetails.VariantAttributeName>> attributesByType = variantAttributesByType(typeIds);
-
-        Map<Long, Long> imageByType = new HashMap<>();
-        if (!typeIds.isEmpty()) {
-            imageRepository.findTypeImagesBestFirst(typeIds)
-                    .forEach(row -> imageByType.putIfAbsent(row.getProductTypeId(), row.getFileId()));
-        }
+        // The rows arrive in display order, and grouping keeps it.
+        Map<Long, List<ProductCardDetails.VariantAttributeName>> attributesByProduct = attributeRepository
+                .findLiveByProductIds(productIds).stream()
+                .collect(Collectors.groupingBy(
+                        VariantAttributeRepository.ProductAttributeRow::getProductId,
+                        Collectors.mapping(
+                                row -> new ProductCardDetails.VariantAttributeName(
+                                        row.getAttributeId(), row.getAttributeName()),
+                                Collectors.toList())));
 
         return places.stream().collect(Collectors.toMap(
                 ProductRepository.CatalogPlaceRow::getProductId,
@@ -84,27 +80,9 @@ public class ProductCardDetailsService {
                         place.getProductTypeCode(),
                         place.getFamilyId(),
                         imageByProduct.get(place.getProductId()),
-                        place.getProductTypeId() == null ? null : imageByType.get(place.getProductTypeId()),
                         ordersByProduct.getOrDefault(place.getProductId(), 0L),
                         substitutesByProduct.getOrDefault(place.getProductId(), List.of()),
-                        place.getProductTypeId() == null
-                                ? List.of()
-                                : attributesByType.getOrDefault(place.getProductTypeId(), List.of()))));
-    }
-
-    /** The rows arrive in display order, and grouping keeps it. */
-    private Map<Long, List<ProductCardDetails.VariantAttributeName>> variantAttributesByType(
-            Collection<Long> typeIds) {
-        if (typeIds.isEmpty()) {
-            return Map.of();
-        }
-        return attributeRepository.findLiveByTypeIds(typeIds).stream()
-                .collect(Collectors.groupingBy(
-                        VariantAttributeRepository.TypeAttributeRow::getProductTypeId,
-                        Collectors.mapping(
-                                row -> new ProductCardDetails.VariantAttributeName(
-                                        row.getAttributeId(), row.getAttributeName()),
-                                Collectors.toList())));
+                        attributesByProduct.getOrDefault(place.getProductId(), List.of()))));
     }
 
     private static ProductCardDetails.Substitute toSubstitute(ProductSubstitute substitute) {

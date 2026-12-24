@@ -12,12 +12,10 @@ import java.util.List;
  *                         base code since V113, under the name older screens read
  * @param familyId         null for an uncategorised product
  * @param imageFileId      the starred photo, else the first one; null = no photo
- * @param typeImageFileId  the type's photo, for a card whose product has none of
- *                         its own; shown labelled, never as the product's
  * @param activeOrderCount live production orders still in CREATED — the same
  *                         meaning of "active" the customer board uses
  * @param substitutes      the substitute products that can be ordered today
- * @param variantAttributes WHICH attributes tell its variants apart (the type's live
+ * @param variantAttributes WHICH attributes tell its variants apart (the live
  *                         ones) — names only, the values are on the product's page
  */
 public record ProductCardDetails(
@@ -25,7 +23,6 @@ public record ProductCardDetails(
         String productTypeCode,
         Long familyId,
         Long imageFileId,
-        Long typeImageFileId,
         long activeOrderCount,
         List<Substitute> substitutes,
         List<VariantAttributeName> variantAttributes

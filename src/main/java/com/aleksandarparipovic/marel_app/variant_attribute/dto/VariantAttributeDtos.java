@@ -22,7 +22,7 @@ public final class VariantAttributeDtos {
     @Builder
     public static class VariantAttributeDto {
         private Long id;
-        private Long productTypeId;
+        private Long productId;
         private String name;
         private Boolean required;
         private Integer sortOrder;
@@ -57,7 +57,7 @@ public final class VariantAttributeDtos {
         private Integer sortOrder;
     }
 
-    /** Null means "leave it". The attribute stays with its type. */
+    /** Null means "leave it". The attribute stays with its product. */
     @Getter
     @Setter
     public static class VariantAttributeUpdateRequest {
