@@ -51,6 +51,9 @@ where o.id = :id
 
     List<Operation> findByProductIdAndArchivedAtIsNull(Long productId);
 
+    /** Every operation of the product, the archived ones too. */
+    List<Operation> findByProduct_Id(Long productId);
+
     /** Every member of a group, archived ones included — the group panel shows both. */
     List<Operation> findByOperationGroup_Id(Long operationGroupId);
 

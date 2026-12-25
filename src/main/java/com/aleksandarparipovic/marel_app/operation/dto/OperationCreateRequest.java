@@ -68,6 +68,15 @@ public class OperationCreateRequest {
     private Integer sortOrder;
 
     /**
+     * The new operation is done after this one / before that one; either or
+     * both, instead of {@link #sortOrder}. The server gives it a step of its own
+     * there and moves the operations it would run into.
+     */
+    private Long afterOperationId;
+
+    private Long beforeOperationId;
+
+    /**
      * V92 — the type template's placeholder name the cart filled
      * ("Montaža {Navrtka}"), sent only while the name was not edited by hand.
      * Kept only if, filled with this operation's binding, it gives exactly

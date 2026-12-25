@@ -775,7 +775,9 @@ public class OperationService {
         operation.setOpName(request.getOperationName());
         operation.setDescription(request.getDescription());
         operation.setWorkCodeCategory(resolveWorkCodeCategory(request.getWorkCodeCategoryId()));
-        operation.setSortOrder(request.getSortOrder());
+        operation.setSortOrder(request.getAfterOperationId() == null && request.getBeforeOperationId() == null
+                ? request.getSortOrder()
+                : placeNew(operation.getProduct(), request));
 
         // V77: the binding travels with creation so the AddOperationsDrawer can
         // say "važi za Prohrom" in one request. Group membership is NOT set
@@ -805,6 +807,67 @@ public class OperationService {
         normInForce.recordCurrentFromOperation(operation, normInForce.currentUser());
 
         return toRow(operation);
+    }
+
+    /**
+     * "Radi se posle / pre": makes room for the new operation in the product's
+     * order and returns the step it takes there.
+     */
+    private Integer placeNew(Product product, OperationCreateRequest request) {
+        if (product == null) {
+            throw new IllegalArgumentException("Osnovna operacija ne pripada proizvodu, pa nema korak.");
+        }
+        if (request.getSortOrder() != null) {
+            throw new IllegalArgumentException("Navedite ili korak ili operaciju posle, odnosno pre koje se radi.");
+        }
+        List<Operation> all = operationRepository.findByProduct_Id(product.getId());
+        OperationPlacement placement = OperationPlacement.between(
+                all.stream().map(this::placedOf).toList(),
+                placementAnchor(all, request.getAfterOperationId()),
+                placementAnchor(all, request.getBeforeOperationId()));
+        // A named operation without a step brings its whole group along.
+        Map<Long, Integer> groupSteps = new java.util.HashMap<>();
+        for (Operation existing : all) {
+            Integer step = placement.moved().get(existing.getId());
+            if (step == null || existing.getOperationGroup() == null) {
+                continue;
+            }
+            Integer other = groupSteps.put(existing.getOperationGroup().getId(), step);
+            if (other != null && !other.equals(step)) {
+                throw new IllegalArgumentException("Izabrane operacije su u istoj grupi „"
+                        + existing.getOperationGroup().getName()
+                        + "“ i rade se u istom koraku, pa nova operacija ne može između njih.");
+            }
+        }
+        for (Operation existing : all) {
+            Integer step = existing.getOperationGroup() != null
+                    ? groupSteps.get(existing.getOperationGroup().getId())
+                    : placement.moved().get(existing.getId());
+            if (step != null) {
+                existing.setSortOrder(step);
+                operationRepository.save(existing);
+            }
+        }
+        return placement.step();
+    }
+
+    private OperationPlacement.Placed placedOf(Operation operation) {
+        return new OperationPlacement.Placed(
+                operation.getId(), operationMapper.effectiveOpName(operation), operation.getSortOrder(),
+                operation.isArchived());
+    }
+
+    private OperationPlacement.Placed placementAnchor(List<Operation> product, Long id) {
+        if (id == null) {
+            return null;
+        }
+        Operation anchor = product.stream().filter(o -> o.getId().equals(id)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Izabrana operacija ne pripada ovom proizvodu."));
+        if (anchor.isArchived()) {
+            throw new IllegalArgumentException("Operacija „" + operationMapper.effectiveOpName(anchor)
+                    + "“ je arhivirana, pa ne može da odredi mesto nove.");
+        }
+        return placedOf(anchor);
     }
 
     /**
