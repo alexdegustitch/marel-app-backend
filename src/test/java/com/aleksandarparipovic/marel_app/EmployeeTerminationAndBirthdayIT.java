@@ -9,11 +9,13 @@ import com.aleksandarparipovic.marel_app.department.DepartmentRepository;
 import com.aleksandarparipovic.marel_app.employee.EmployeeBirthdayService;
 import com.aleksandarparipovic.marel_app.employee.EmployeeDeactivationScheduler;
 import com.aleksandarparipovic.marel_app.employee.EmployeeService;
+import com.aleksandarparipovic.marel_app.employee.dto.ArchiveEmployeeRequest;
 import com.aleksandarparipovic.marel_app.employee.dto.EmployeeCreateRequest;
 import com.aleksandarparipovic.marel_app.employee.dto.EmployeePatchRequest;
 import com.aleksandarparipovic.marel_app.employment_period.EmployeeEmploymentPeriodRepository;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import com.aleksandarparipovic.marel_app.support.PayrollScenarioFixture;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
@@ -82,6 +84,24 @@ class EmployeeTerminationAndBirthdayIT extends AbstractIntegrationTest {
                     assertThat(event.getReason()).contains("Prestanak rada").contains("automatski");
                     assertThat(event.getActor()).isNull();
                 });
+    }
+
+    @Test
+    @DisplayName("ending the employment takes only the date; a password an older client sends is ignored")
+    void endsWithoutAPassword() throws Exception {
+        Long id = anEmployee();
+        LocalDate lastDay = LocalDate.now().minusDays(3);
+
+        employeeService.archiveEmployee(id, objectMapper
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false) // as Spring Boot sets it
+                .readValue("{\"password\": \"x\", \"employmentEndDate\": \"" + lastDay + "\"}",
+                        ArchiveEmployeeRequest.class));
+        entityManager.flush();
+
+        assertThat(periodRepository.findLatestOne(id))
+                .hasValueSatisfying(period -> assertThat(period.getEndedOn()).isEqualTo(lastDay));
+        assertThat(archiveEventService.history(ArchiveEntityType.EMPLOYEE, id)).first()
+                .satisfies(event -> assertThat(event.getAction()).isEqualTo(ArchiveEvent.Action.ARCHIVE));
     }
 
     @Test

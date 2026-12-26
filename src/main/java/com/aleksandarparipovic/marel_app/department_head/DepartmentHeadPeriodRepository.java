@@ -8,7 +8,6 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 @Repository
 public interface DepartmentHeadPeriodRepository extends JpaRepository<DepartmentHeadPeriod, Long> {
@@ -59,12 +58,12 @@ public interface DepartmentHeadPeriodRepository extends JpaRepository<Department
     List<Long> findEmployeeIdsHeadingOn(@Param("employeeIds") Collection<Long> employeeIds,
                                         @Param("onDate") LocalDate onDate);
 
-    /** The open spell for this employee, if they are currently head of something. */
+    /** The open spells of this employee — one per shift when they head several. */
     @Query("""
         select p from DepartmentHeadPeriod p
         where p.employee.id = :employeeId
           and p.archivedAt is null
           and p.validTo is null
         """)
-    Optional<DepartmentHeadPeriod> findOpenForEmployee(@Param("employeeId") Long employeeId);
+    List<DepartmentHeadPeriod> findOpenForEmployee(@Param("employeeId") Long employeeId);
 }

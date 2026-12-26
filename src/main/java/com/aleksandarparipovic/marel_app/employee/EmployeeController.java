@@ -95,7 +95,7 @@ public class EmployeeController {
     @PostMapping("/{id}/archive")
     public ResponseEntity<Void> archiveEmployee(
             @PathVariable Long id,
-            @RequestBody @Valid ArchiveEmployeeRequest request) {
+            @RequestBody ArchiveEmployeeRequest request) {
         employeeService.archiveEmployee(id, request);
         return ResponseEntity.noContent().build();
     }

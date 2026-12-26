@@ -91,4 +91,23 @@ class EmployeeNumberChangeIT extends AbstractIntegrationTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("obavezna");
     }
+
+    @Test
+    @DisplayName("a blank contact or note is cleared; one left out stays")
+    void blankClears() {
+        Employee worker = employee(unique("IT-SIF-D-"));
+        worker.setEmail("radnik@marel.rs");
+        worker.setMobilePhone("+381641234567");
+        worker.setNotes("Napomena");
+        employeeRepository.saveAndFlush(worker);
+
+        employeeService.patchEmployee(worker.getId(), objectMapper.convertValue(
+                Map.of("email", "", "notes", ""), EmployeePatchRequest.class));
+        employeeRepository.flush();
+
+        Employee saved = employeeRepository.findById(worker.getId()).orElseThrow();
+        assertThat(saved.getEmail()).isNull();
+        assertThat(saved.getNotes()).isNull();
+        assertThat(saved.getMobilePhone()).isEqualTo("+381641234567");
+    }
 }

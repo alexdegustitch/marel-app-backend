@@ -37,16 +37,12 @@ import com.aleksandarparipovic.marel_app.employee_payroll_value.EmployeePayrollV
 import com.aleksandarparipovic.marel_app.employee_record.EmployeeRecordService;
 import com.aleksandarparipovic.marel_app.search.PageableBuilder;
 import com.aleksandarparipovic.marel_app.search.SearchRequest;
-import com.aleksandarparipovic.marel_app.user.UserRepository;
 import com.aleksandarparipovic.marel_app.payroll_run_item.PayrollRunItemRepository;
 import com.aleksandarparipovic.marel_app.work_code.WorkCodeCategory;
 import com.aleksandarparipovic.marel_app.work_code.repository.WorkCodeCategoryRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -57,6 +53,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -71,8 +68,6 @@ public class EmployeeService {
     private final BonusCategoryRepository bonusCategoryRepository;
     private final EmployeeBonusRepository employeeBonusRepository;
     private final EmployeeMapper mapper;
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
     private final WorkCodeCategoryRepository workCodeCategoryRepository;
     private final PayrollRunItemRepository payrollRunItemRepository;
     private final CompensationSchemeInitializer compensationSchemeInitializer;
@@ -296,10 +291,26 @@ public class EmployeeService {
                             + "\" ne može biti šef odeljenja.");
         }
 
-        Shift shift = head.getShiftId() == null ? null
-                : shiftRepository.findById(head.getShiftId())
+        // One spell per shift: that is what a spell's shift means, and it lets
+        // one of them end later without touching the others.
+        if (head.getShiftIds() != null && !head.getShiftIds().isEmpty()) {
+            new LinkedHashSet<>(head.getShiftIds())
+                    .forEach(shiftId -> saveHeadPeriod(employee, department, shiftId, head));
+        } else {
+            saveHeadPeriod(employee, department, head.getShiftId(), head);
+        }
+    }
+
+    /** {@code shiftId} null = head across all shifts. */
+    private void saveHeadPeriod(Employee employee,
+                                Department department,
+                                Long shiftId,
+                                EmployeeCreateRequest.DepartmentHeadOnCreate head) {
+
+        Shift shift = shiftId == null ? null
+                : shiftRepository.findById(shiftId)
                         .orElseThrow(() -> new EntityNotFoundException(
-                                "Smena ne postoji: " + head.getShiftId()));
+                                "Smena ne postoji: " + shiftId));
 
         departmentHeadPeriodRepository.save(DepartmentHeadPeriod.builder()
                 .department(department)
@@ -551,16 +562,6 @@ public class EmployeeService {
 
     @Transactional
     public void archiveEmployee(Long id, ArchiveEmployeeRequest req) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String username = auth.getName();
-
-        com.aleksandarparipovic.marel_app.user.User currentUser = userRepository.findByUsername(username)
-                .orElseThrow(() -> new EntityNotFoundException("Prijavljeni korisnik nije pronađen."));
-
-        if (!passwordEncoder.matches(req.getPassword(), currentUser.getPasswordHash())) {
-            throw new IllegalArgumentException("Pogrešna lozinka.");
-        }
-
         Employee employee = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Radnik nije pronađen (id: " + id + ")."));
 
@@ -710,9 +711,10 @@ public class EmployeeService {
                             employee, range[0], range[1],
                             "Trajanje probnog perioda promenjeno na " + req.getNormGraceDays() + " dana"));
         }
-        if (req.getNotes() != null)                employee.setNotes(req.getNotes());
-        if (req.getEmail() != null)                employee.setEmail(req.getEmail());
-        if (req.getMobilePhone() != null)          employee.setMobilePhone(req.getMobilePhone());
+        // null = no change, blank = cleared; a blank e-mail would also fail its CHECK.
+        if (req.getNotes() != null)                employee.setNotes(blankToNull(req.getNotes()));
+        if (req.getEmail() != null)                employee.setEmail(blankToNull(req.getEmail()));
+        if (req.getMobilePhone() != null)          employee.setMobilePhone(blankToNull(req.getMobilePhone()));
         if (req.getBirthDate() != null) {
             // The POJO carries no bean-validation annotations, so the bound is
             // checked here; the DB CHECK only refuses pre-1900 garbage.

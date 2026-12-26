@@ -1,6 +1,5 @@
 package com.aleksandarparipovic.marel_app.employee.dto;
 
-import jakarta.validation.constraints.NotBlank;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -9,9 +8,6 @@ import java.time.LocalDate;
 @Getter
 @NoArgsConstructor
 public class ArchiveEmployeeRequest {
-
-    @NotBlank
-    private String password;
 
     /**
      * Last day of employment — the date the person actually stopped working.

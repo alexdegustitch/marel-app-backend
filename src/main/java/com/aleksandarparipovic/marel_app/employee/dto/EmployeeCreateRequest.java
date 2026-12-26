@@ -9,6 +9,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 public class EmployeeCreateRequest {
@@ -77,8 +78,10 @@ public class EmployeeCreateRequest {
         private LocalDate validFrom;
         /** Null = still in post. */
         private LocalDate validTo;
-        /** Null = head across all shifts. */
+        /** One shift; {@link #shiftIds} wins when both are sent. */
         private Long shiftId;
+        /** The shifts this person heads. With neither this nor shiftId: head across all shifts. */
+        private List<@NotNull Long> shiftIds;
     }
 
     @Min(0)
