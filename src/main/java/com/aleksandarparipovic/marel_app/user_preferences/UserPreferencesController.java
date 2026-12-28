@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 /**
  * A user's own preferences.
  *
@@ -35,6 +37,15 @@ public class UserPreferencesController {
     ) {
         return ResponseEntity.ok(
                 service.update(currentUserService.getCurrentUserId(), request));
+    }
+
+    /** How the caller left one page. Only the settings sent are changed; null forgets one. */
+    @PatchMapping("/me/page-views/{pageKey}")
+    public ResponseEntity<UserPreferencesResponse> updateMyPageView(
+            @PathVariable String pageKey, @RequestBody Map<String, Object> changes
+    ) {
+        return ResponseEntity.ok(
+                service.updatePageView(currentUserService.getCurrentUserId(), pageKey, changes));
     }
 
     @GetMapping("/{userId}")

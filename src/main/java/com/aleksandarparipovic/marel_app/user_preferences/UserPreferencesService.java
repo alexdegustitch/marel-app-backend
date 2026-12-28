@@ -11,6 +11,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
+
 
 /**
  * A user's global preferences.
@@ -24,6 +28,16 @@ public class UserPreferencesService {
 
     /** Mirrors chk_user_preferences_ui_settings; rejected here with a readable message. */
     private static final int MAX_UI_SETTINGS_BYTES = 16 * 1024;
+
+    /**
+     * Where the remembered look of each page lives inside ui_settings:
+     * {@code {"pageViews": {"analytics.employees": {"chart": false}}}}.
+     */
+    static final String PAGE_VIEWS = "pageViews";
+
+    /** Lowercase words joined by dots or dashes: "analytics.employees", "work-orders". */
+    private static final Pattern PAGE_KEY = Pattern.compile("[a-z0-9]+(?:[.-][a-z0-9]+)*");
+    private static final int MAX_PAGE_KEY_LENGTH = 80;
 
     private final UserPreferencesRepository preferencesRepository;
     private final UserRepository userRepository;
@@ -107,10 +121,76 @@ public class UserPreferencesService {
             preferences.setInAppNotificationsEnabled(request.getInAppNotificationsEnabled());
         }
         if (request.getUiSettings() != null) {
-            preferences.setUiSettings(validateUiSettings(request.getUiSettings()));
+            preferences.setUiSettings(validateUiSettings(
+                    withStoredPageViews(request.getUiSettings(), preferences.getUiSettings())));
         }
 
         return toResponse(preferences);
+    }
+
+    /**
+     * Remembers how this user left one page: which parts are folded, and later
+     * whatever else a page lets them set.
+     *
+     * <p>Merged here, under the row lock, rather than sent back whole by the client:
+     * the same person may be signed in on two machines, and a page folded on one must
+     * not undo what the other just remembered about a different page, nor put back an
+     * old profile photo.
+     *
+     * <p>A {@code null} value forgets that setting, so the page returns to its default.
+     * The names inside a page belong to the frontend; the backend only bounds them.
+     */
+    @Transactional
+    public UserPreferencesResponse updatePageView(
+            Long userId, String pageKey, Map<String, Object> changes) {
+        if (pageKey == null || pageKey.length() > MAX_PAGE_KEY_LENGTH
+                || !PAGE_KEY.matcher(pageKey).matches()) {
+            throw new IllegalArgumentException("Neispravan naziv stranice: " + pageKey);
+        }
+
+        UserPreferences preferences = getOrCreateForUpdate(userId);
+        Map<String, Object> settings = new LinkedHashMap<>(JsonPayloads.toMap(preferences.getUiSettings()));
+        Map<String, Object> views = copyOfObject(settings.get(PAGE_VIEWS));
+        Map<String, Object> page = copyOfObject(views.get(pageKey));
+
+        changes.forEach((name, value) -> {
+            if (value == null) {
+                page.remove(name);
+            } else {
+                page.put(name, value);
+            }
+        });
+
+        putOrRemove(views, pageKey, page);
+        putOrRemove(settings, PAGE_VIEWS, views);
+        preferences.setUiSettings(validateUiSettings(settings));
+        return toResponse(preferences);
+    }
+
+    /**
+     * A whole-object write of ui_settings (the avatar, the dashboard's window) carries
+     * whatever page views its client last read, which may be hours old. The stored ones stand.
+     */
+    private static Map<String, Object> withStoredPageViews(Map<String, Object> incoming, JsonNode stored) {
+        Map<String, Object> settings = new LinkedHashMap<>(incoming);
+        putOrRemove(settings, PAGE_VIEWS, copyOfObject(JsonPayloads.toMap(stored).get(PAGE_VIEWS)));
+        return settings;
+    }
+
+    private static Map<String, Object> copyOfObject(Object value) {
+        Map<String, Object> copy = new LinkedHashMap<>();
+        if (value instanceof Map<?, ?> map) {
+            map.forEach((name, item) -> copy.put(String.valueOf(name), item));
+        }
+        return copy;
+    }
+
+    private static void putOrRemove(Map<String, Object> target, String name, Map<String, Object> value) {
+        if (value.isEmpty()) {
+            target.remove(name);
+        } else {
+            target.put(name, value);
+        }
     }
 
     /**
@@ -136,7 +216,7 @@ public class UserPreferencesService {
      * unbounded blob. Checked here so the caller gets a 400 with an explanation
      * rather than a raw constraint violation.
      */
-    private static JsonNode validateUiSettings(java.util.Map<String, Object> uiSettings) {
+    private static JsonNode validateUiSettings(Map<String, Object> uiSettings) {
         JsonNode node = JsonPayloads.toNode(uiSettings);
         if (!node.isObject()) {
             throw new IllegalArgumentException("ui_settings mora da bude JSON objekat.");

@@ -849,6 +849,13 @@ specifically because the notification fan-out reads them.
 A user may read and update **only their own**; administrative access needs
 `USER_PREFERENCES_ADMIN`. Arbitrary client fields are never persisted unvalidated.
 
+How a user left each page (a folded chart, later any default look) lives in
+`ui_settings.pageViews[<page key>]` and is written only through
+`PATCH /api/user-preferences/me/page-views/{pageKey}`: merged on the server under the
+row lock, `null` forgets a setting. The page key must be lowercase words joined by
+dots or dashes, at most 80 characters. A whole-object `uiSettings` write never changes
+`pageViews`, so a client with an old copy cannot undo what another one remembered.
+
 ### 10.2 `user_table_preferences`
 
 At most one row per `(user_id, table_key)`
