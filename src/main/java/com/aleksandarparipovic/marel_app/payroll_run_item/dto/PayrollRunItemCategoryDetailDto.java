@@ -37,6 +37,12 @@ public class PayrollRunItemCategoryDetailDto {
     private final BigDecimal categoryDefaultCoefficientSnapshot;
     private final BigDecimal effectiveMinutes;
     private final BigDecimal hourlyRate;
+    /**
+     * The work category pays a rate of its own, so this row does not follow the
+     * payroll's. The same question the calculation asks when it prices the row;
+     * a category re-priced later is a new version, so a row keeps its answer.
+     */
+    private final boolean rateFromCategory;
     private final BigDecimal amount;
     private final Boolean categoryIsPaidSnapshot;
     private final Boolean categoryAffectsNormSnapshot;
@@ -77,6 +83,8 @@ public class PayrollRunItemCategoryDetailDto {
         this.categoryDefaultCoefficientSnapshot = c.getCategoryDefaultCoefficientSnapshot();
         this.effectiveMinutes = c.getEffectiveMinutes();
         this.hourlyRate = c.getHourlyRate();
+        this.rateFromCategory = Boolean.TRUE.equals(c.getWorkCodeCategory().getFixedHourlyRate())
+                && c.getWorkCodeCategory().getHourlyRate() != null;
         this.amount = c.getAmount();
         this.categoryIsPaidSnapshot = c.getCategoryIsPaidSnapshot();
         this.categoryAffectsNormSnapshot = c.getCategoryAffectsNormSnapshot();

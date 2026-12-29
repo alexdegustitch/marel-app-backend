@@ -270,8 +270,8 @@ class PayrollSendIT extends AbstractIntegrationTest {
     // ── What the director reads ──────────────────────────────────────────────
 
     @Test
-    @DisplayName("the director reads a payroll in every status, but changes it only after the handover")
-    void directorReadsEveryStatusButEditsOnlySent() {
+    @DisplayName("the director reads a payroll in every status, and changes it in every one but APPROVED")
+    void directorReadsEveryStatusAndEditsAllButApproved() {
         var scenario = fixture.scenario().period(PERIOD).build();
         Long monthlyReportId = scenario.monthlyReport().getId();
         Long id = scenario.item().getId();
@@ -279,20 +279,21 @@ class PayrollSendIT extends AbstractIntegrationTest {
         var note = new com.aleksandarparipovic.marel_app.payroll_run_item.dto.PayrollRunItemPatchRequest();
         org.springframework.test.util.ReflectionTestUtils.setField(note, "note", "pogledano");
 
-        // DRAFT: readable (owner's decision, 2026-11-29), not writable.
+        // DRAFT: the director's to change, exactly as it is the supervisor's
+        // (owner's decision, 2026-12-29).
         signedInAs(newUser("dir", "admin"));
         assertThat(payrollRunItemService.getDetails(monthlyReportId, null)).isNotNull();
-        assertThatThrownBy(() -> payrollRunItemService.patch(id, note))
-                .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("još nije predat");
+        assertThat(payrollRunItemService.patch(id, note).getPermissions().isCanEditItem()).isTrue();
 
-        // APPROVED: the same.
+        // APPROVED: closed to everybody until it is returned to DRAFT.
         SecurityContextHolder.clearContext();
         payrollRunItemService.submit(id, null);
         signedInAs(newUser("dir", "admin"));
-        assertThat(payrollRunItemService.getDetails(monthlyReportId, null)).isNotNull();
+        assertThat(payrollRunItemService.getDetails(monthlyReportId, null)
+                .getPermissions().isCanEditItem()).isFalse();
         assertThatThrownBy(() -> payrollRunItemService.patch(id, note))
-                .isInstanceOf(ConflictException.class);
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Vratite ga na doradu");
 
         // SENT: readable and, as before, the director's to work on.
         SecurityContextHolder.clearContext();

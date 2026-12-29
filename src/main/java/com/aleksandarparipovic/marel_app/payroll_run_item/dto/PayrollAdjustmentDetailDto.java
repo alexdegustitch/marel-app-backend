@@ -114,6 +114,14 @@ public class PayrollAdjustmentDetailDto {
      */
     private final boolean valueHidden;
 
+    /**
+     * Whether THIS reader holds the pen for this line at all: may rename it,
+     * take it off the payroll and put it back. Wider than {@link #editableInput},
+     * which is the scheme's answer about the figure — a line whose amount nobody
+     * may type can still be removed by somebody entitled to it.
+     */
+    private final boolean editableByReader;
+
     private final Long createdById;
     private final Long editedById;
     private final OffsetDateTime editedAt;
@@ -204,6 +212,7 @@ public class PayrollAdjustmentDetailDto {
         // Withheld on the server, not hidden on the screen: a figure the browser
         // never receives cannot be read out of the network tab.
         this.valueHidden = valueHidden;
+        this.editableByReader = editableByReader;
         this.systemQuantity = valueHidden ? null : a.getSystemQuantity();
         this.quantity = valueHidden ? null : a.getQuantity();
         this.systemUnitAmount = valueHidden ? null : a.getSystemUnitAmount();

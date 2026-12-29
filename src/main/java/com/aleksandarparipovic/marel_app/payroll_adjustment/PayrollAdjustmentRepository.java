@@ -26,6 +26,14 @@ public interface PayrollAdjustmentRepository extends JpaRepository<PayrollAdjust
     @Query("SELECT a FROM PayrollAdjustment a JOIN FETCH a.payrollAdjustmentCategory c JOIN FETCH c.section WHERE a.payrollRunItem.id = :itemId AND a.archivedAt IS NULL")
     List<PayrollAdjustment> findByPayrollRunItemIdWithCategory(@Param("itemId") Long itemId);
 
+    /**
+     * The lines somebody took OFF this payroll. The one per-item read that sees
+     * archived rows — it feeds the struck-through rows on the screen and nothing
+     * that adds up.
+     */
+    @Query("SELECT a FROM PayrollAdjustment a JOIN FETCH a.payrollAdjustmentCategory c JOIN FETCH c.section WHERE a.payrollRunItem.id = :itemId AND a.archivedAt IS NOT NULL")
+    List<PayrollAdjustment> findRemovedByPayrollRunItemId(@Param("itemId") Long itemId);
+
     @Query("SELECT a FROM PayrollAdjustment a JOIN FETCH a.payrollAdjustmentCategory")
     List<PayrollAdjustment> findAllWithCategory();
 

@@ -1118,7 +1118,7 @@ public class PayrollRunItemService {
     public PayrollRunItemDetailResponse getDetails(Long monthlyReportId, String requestedLocale) {
         // Every status is readable here, the director's included (owner's
         // decision, 2026-11-29). Writes on a payroll not yet handed over stay
-        // refused to the director — see refuseIfNotYetHandedOver.
+        // refused to the director — see refuseIfClosedForCaller.
         findOrJoinStartedMonth(monthlyReportId);
         return getDetails(monthlyReportId, requestedLocale, true);
     }
@@ -1234,20 +1234,23 @@ public class PayrollRunItemService {
         // knowing what a foreign or commercial employee is. Lines the scheme
         // excludes are dropped here; everything else arrives with its own policy
         // attached, including the ones that are visible and always zero.
+        java.util.function.Function<PayrollAdjustment, PayrollAdjustmentDetailDto> toLine =
+                a -> new PayrollAdjustmentDetailDto(a, adjustmentNames,
+                        scope.componentConfig(a.getPayrollAdjustmentCategory().getId()),
+                        // A line this reader may read but not change arrives
+                        // read-only, so the refusal never has to happen after
+                        // somebody has typed into it.
+                        mayEditLine(applyFieldAccess, lineAccess, a),
+                        // And one they may not read at all keeps its place on the
+                        // payroll, without its figures.
+                        !mayViewLine(applyFieldAccess, lineAccess, a));
+
         List<PayrollAdjustmentSectionDto> adjustments =
                 payrollAdjustmentRepository.findByPayrollRunItemIdWithCategory(item.getId())
                         .stream()
                         .filter(a -> scope.allowsAdjustmentCategory(
                                 a.getPayrollAdjustmentCategory().getId()))
-                        .map(a -> new PayrollAdjustmentDetailDto(a, adjustmentNames,
-                                scope.componentConfig(a.getPayrollAdjustmentCategory().getId()),
-                                // A line this reader may read but not change
-                                // arrives read-only, so the refusal never has to
-                                // happen after somebody has typed into it.
-                                mayEditLine(applyFieldAccess, lineAccess, a),
-                                // And one they may not read at all keeps its
-                                // place on the payroll, without its figures.
-                                !mayViewLine(applyFieldAccess, lineAccess, a)))
+                        .map(toLine)
                         .collect(java.util.stream.Collectors.groupingBy(
                                 dto -> dto.getSectionCode() != null ? dto.getSectionCode() : ""
                         ))
@@ -1264,6 +1267,16 @@ public class PayrollRunItemService {
                             return new PayrollAdjustmentSectionDto(entry.getKey(), sectionOrder, sorted);
                         })
                         .sorted(java.util.Comparator.comparingInt(PayrollAdjustmentSectionDto::getSectionOrder))
+                        .toList();
+
+        // What somebody took off. A category the scheme excludes stays out here
+        // too: there would be nothing to put back.
+        List<PayrollAdjustmentDetailDto> removedAdjustments =
+                payrollAdjustmentRepository.findRemovedByPayrollRunItemId(item.getId())
+                        .stream()
+                        .filter(a -> scope.allowsAdjustmentCategory(
+                                a.getPayrollAdjustmentCategory().getId()))
+                        .map(toLine)
                         .toList();
 
         PayrollRunItemPermissionsDto permissions = resolvePermissions(item);
@@ -1383,7 +1396,8 @@ public class PayrollRunItemService {
                 locale,
                 partialView,
                 missingHourlyRate,
-                markHistory
+                markHistory,
+                removedAdjustments
         );
     }
 
@@ -1478,7 +1492,10 @@ public class PayrollRunItemService {
                 // reading it — it travels onto one's own payslip like any other.
                 full.isMissingHourlyRate(),
                 // One's own marks, like every other figure on one's own payslip.
-                full.getMarkHistory());
+                full.getMarkHistory(),
+                // What was taken off before the month was finished is payroll's
+                // working, not part of the document the worker is handed.
+                List.of());
     }
 
     /**
@@ -1669,6 +1686,10 @@ public class PayrollRunItemService {
                 EffectiveComponentConfig config = patchScope.componentConfig(
                         adj.getPayrollAdjustmentCategory().getId());
                 refuseUneditableLine(adj, adjPatch);
+                if (adj.getArchivedAt() != null) {
+                    throw new ConflictException(
+                            "Stavka je uklonjena sa obračuna. Vratite je da biste je menjali.");
+                }
                 applyAdjustmentPatch(adj, adjPatch, config);
 
                 adj.setUpdatedAt(OffsetDateTime.now());
@@ -1933,12 +1954,13 @@ public class PayrollRunItemService {
      * Remove a line from this payroll — ANY line, system or hand-made.
      *
      * <p>An ARCHIVE, not a delete (owner's call, 2026-10-09): the row keeps its
-     * figures and its audit trail, but stops existing for everything that reads
-     * this payroll — the totals, the screen, the PDF and every calculator, all
-     * of which go through repository reads that exclude archived rows. And
-     * because the row stays, the partial unique index and the initialisation's
-     * existence check keep a re-run from quietly recreating the line somebody
-     * decided to take off.
+     * figures and its audit trail, but stops existing for everything that adds
+     * up — the totals, the PDF and every calculator, all of which go through
+     * repository reads that exclude archived rows. The screen alone still shows
+     * it, struck through, so it can be put back
+     * ({@link #restoreAdjustmentLine}). And because the row stays, the partial
+     * unique index and the initialisation's existence check keep a re-run from
+     * quietly recreating the line somebody decided to take off.
      */
     @Transactional
     public void archiveAdjustmentLine(Long id, Long adjustmentId) {
@@ -1946,31 +1968,14 @@ public class PayrollRunItemService {
                 .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
         requireOpenForThisCaller(item);
 
-        PayrollAdjustment adj = payrollAdjustmentRepository.findByIdWithCategory(adjustmentId)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Korekcija obračuna nije pronađena (id: " + adjustmentId + ")."));
-        if (!adj.getPayrollRunItem().getId().equals(id)) {
-            throw new IllegalArgumentException(
-                    "Korekcija obračuna (id: " + adjustmentId + ") ne pripada stavci obračuna (id: " + id + ").");
-        }
+        PayrollAdjustment adj = lineToRemoveOrRestore(id, adjustmentId);
         if (adj.getArchivedAt() != null) {
             return; // already off this payroll — nothing left to decide
-        }
-        if (payrollVisibilityPolicy.isRestrictedUser()
-                && !fieldAccessService.accessTo(adj.getPayrollAdjustmentCategory().getCode()).canEdit()) {
-            throw new ConflictException("Nemate pravo da menjate stavku "
-                    + adj.getPayrollAdjustmentCategory().getCode() + " na obračunu.");
         }
 
         adj.setArchivedAt(OffsetDateTime.now());
         adj.setIsApplied(false);
-        Long userId = currentUserService.getCurrentUserId();
-        if (userId != null) {
-            adj.setEditedBy(referenceProvider.getRequiredReference(
-                    com.aleksandarparipovic.marel_app.user.User.class, userId, "editedBy"));
-        }
-        adj.setEditedAt(OffsetDateTime.now());
-        adj.setUpdatedAt(OffsetDateTime.now());
+        stampEdited(adj);
         payrollAdjustmentRepository.save(adj);
 
         markHumanDecision(id);
@@ -1978,6 +1983,99 @@ public class PayrollRunItemService {
         item.setUpdatedAt(OffsetDateTime.now());
         payrollRunItemRepository.save(item);
         propagateToNextMonthItem(item);
+    }
+
+    /**
+     * Put a removed line back — always possible while the payroll is open, and
+     * for exactly the people who may remove it.
+     *
+     * <p>A line the system calculates comes back at what it is worth NOW: no
+     * calculator could reach it while it was off, so the shifts worked and the
+     * prices changed since are caught up on here. A figure somebody typed
+     * survives, by the same rules every recalculation follows, and a hand-made
+     * line returns exactly as it left.
+     */
+    @Transactional
+    public void restoreAdjustmentLine(Long id, Long adjustmentId) {
+        PayrollRunItem item = payrollRunItemRepository.findByIdWithMonthlyReport(id)
+                .orElseThrow(() -> new IllegalArgumentException("Stavka obračuna nije pronađena (id: " + id + ")."));
+        requireOpenForThisCaller(item);
+
+        PayrollAdjustment adj = lineToRemoveOrRestore(id, adjustmentId);
+        if (adj.getArchivedAt() == null) {
+            return; // on this payroll already
+        }
+        PayrollSchemeScope scope = scopeFor(item);
+        if (!scope.allowsAdjustmentCategory(adj.getPayrollAdjustmentCategory().getId())) {
+            throw new ConflictException(
+                    "Ova stavka obračuna nije predviđena za način obračuna ovog zaposlenog.");
+        }
+
+        adj.setArchivedAt(null);
+        adj.setIsApplied(true);
+        catchUpPreviousPhone(item, adj);
+        stampEdited(adj);
+        payrollAdjustmentRepository.save(adj);
+
+        markHumanDecision(id);
+        if (!Boolean.TRUE.equals(adj.getIsCustom()) && item.getMonthlyReport() != null) {
+            item = recalculateFromMonthlyReport(item, item.getMonthlyReport(), scope);
+        } else {
+            recalculateSummaryTotals(item);
+            item.setUpdatedAt(OffsetDateTime.now());
+            payrollRunItemRepository.save(item);
+        }
+        propagateToNextMonthItem(item);
+    }
+
+    /** The line both doors act on, after the questions both of them ask. */
+    private PayrollAdjustment lineToRemoveOrRestore(Long id, Long adjustmentId) {
+        PayrollAdjustment adj = payrollAdjustmentRepository.findByIdWithCategory(adjustmentId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Korekcija obračuna nije pronađena (id: " + adjustmentId + ")."));
+        if (!adj.getPayrollRunItem().getId().equals(id)) {
+            throw new IllegalArgumentException(
+                    "Korekcija obračuna (id: " + adjustmentId + ") ne pripada stavci obračuna (id: " + id + ").");
+        }
+        if (payrollVisibilityPolicy.isRestrictedUser()
+                && !fieldAccessService.accessTo(adj.getPayrollAdjustmentCategory().getCode()).canEdit()) {
+            throw new ConflictException("Nemate pravo da menjate stavku "
+                    + adj.getPayrollAdjustmentCategory().getCode() + " na obračunu.");
+        }
+        return adj;
+    }
+
+    private void stampEdited(PayrollAdjustment adj) {
+        Long userId = currentUserService.getCurrentUserId();
+        if (userId != null) {
+            adj.setEditedBy(referenceProvider.getRequiredReference(
+                    com.aleksandarparipovic.marel_app.user.User.class, userId, "editedBy"));
+        }
+        adj.setEditedAt(OffsetDateTime.now());
+        adj.setUpdatedAt(OffsetDateTime.now());
+    }
+
+    /**
+     * Last month's phone is not calculated here — the previous month pushes it
+     * across ({@link #propagateToNextMonthItem}), and that push finds nothing
+     * while the line is off. So a returning line asks for it. A figure somebody
+     * typed is left alone.
+     */
+    private void catchUpPreviousPhone(PayrollRunItem item, PayrollAdjustment adj) {
+        if (!"PHONE_PREVIOUS_MONTH".equals(adj.getPayrollAdjustmentCategory().getCode())
+                || item.getPeriod() == null || item.getEmployee() == null
+                || differsFromSystem(adj.getAmount(), adj.getSystemAmount())) {
+            return;
+        }
+        payrollRunItemRepository.findByEmployee_IdAndPeriod(
+                        item.getEmployee().getId(), item.getPeriod().minusMonths(1).withDayOfMonth(1))
+                .stream().findFirst()
+                .flatMap(prev -> payrollAdjustmentRepository
+                        .findByItemIdAndCategoryCode(prev.getId(), CAT_CODE_PHONE_CURRENT_MONTH))
+                .ifPresent(phone -> {
+                    adj.setAmount(orZero(phone.getAmount()));
+                    adj.setSystemAmount(orZero(phone.getAmount()));
+                });
     }
 
     /** The guards patch() opens with, for the other doors that move money. */
@@ -1989,38 +2087,19 @@ public class PayrollRunItemService {
     }
 
     /**
-     * Who may write at which step of the chain. DRAFT is the shop floor's;
-     * APPROVED is finished for the supervisor but not yet payroll's; SENT is
-     * payroll's alone; and a payroll the director may not yet SEE (not sent) is
-     * one they may not write either.
+     * Who may write at which step of the chain. DRAFT is open to the supervisor
+     * and to the director alike; APPROVED is closed to both until it is returned
+     * to DRAFT; SENT is payroll's alone.
      */
     private void refuseIfClosedForCaller(PayrollRunItem item) {
         String status = item.getStatus();
-        if (payrollVisibilityPolicy.isRestrictedUser()) {
-            if (STATUS_APPROVED.equals(status)) {
-                throw new ConflictException(
-                        "Obračun je odobren i više se ne menja. Vratite ga na doradu da biste ga menjali.");
-            }
-            if (STATUS_SENT.equals(status)) {
-                throw new ConflictException(
-                        "Obračun je predat obračunskoj službi. Za izmenu podnesite zahtev.");
-            }
-        }
-        refuseIfNotYetHandedOver(item);
-    }
-
-    /**
-     * The director reads a DRAFT or APPROVED payroll but does not change it: the
-     * month is still the supervisors' until it is handed over.
-     */
-    private void refuseIfNotYetHandedOver(PayrollRunItem item) {
-        if (!payrollVisibilityPolicy.editsOnlySentPayrolls()) {
-            return;
-        }
-        String status = item.getStatus();
-        if (STATUS_DRAFT.equals(status) || STATUS_APPROVED.equals(status)) {
+        if (STATUS_APPROVED.equals(status) && payrollVisibilityPolicy.mustReopenApproved()) {
             throw new ConflictException(
-                    "Obračun još nije predat. Možete ga pregledati, a menja se tek kada ga administrator preda.");
+                    "Obračun je odobren i više se ne menja. Vratite ga na doradu da biste ga menjali.");
+        }
+        if (STATUS_SENT.equals(status) && payrollVisibilityPolicy.isRestrictedUser()) {
+            throw new ConflictException(
+                    "Obračun je predat obračunskoj službi. Za izmenu podnesite zahtev.");
         }
     }
 
@@ -3113,11 +3192,10 @@ public class PayrollRunItemService {
          */
         boolean canEditItem = item != null
                 && !STATUS_LOCKED.equals(item.getStatus())
-                && !((STATUS_APPROVED.equals(item.getStatus()) || STATUS_SENT.equals(item.getStatus()))
-                        && payrollVisibilityPolicy.isRestrictedUser())
-                && !(payrollVisibilityPolicy.editsOnlySentPayrolls()
-                        && (STATUS_DRAFT.equals(item.getStatus())
-                                || STATUS_APPROVED.equals(item.getStatus())));
+                && !(STATUS_APPROVED.equals(item.getStatus())
+                        && payrollVisibilityPolicy.mustReopenApproved())
+                && !(STATUS_SENT.equals(item.getStatus())
+                        && payrollVisibilityPolicy.isRestrictedUser());
 
         // Sending is the same people as approving, but only an APPROVED payroll
         // has anything to send — answered here so the screen never offers a

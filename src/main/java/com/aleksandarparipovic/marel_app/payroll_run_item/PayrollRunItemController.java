@@ -29,7 +29,6 @@ public class PayrollRunItemController {
      * service method that demanded one would demand it from every internal
      * caller that has neither.
      */
-    private final com.aleksandarparipovic.marel_app.auth.StepUpVerificationService stepUp;
 
     // ── The performance mark (ocena) ────────────────────────────────────────
     //
@@ -217,14 +216,24 @@ public class PayrollRunItemController {
 
     /**
      * Remove any line from this payroll — an archive, not a delete: the row
-     * stops reaching the totals, the screen, the PDF and the calculators, but
-     * keeps its figures and its audit trail, and never comes back by re-run.
+     * stops reaching the totals, the PDF and the calculators, keeps its figures
+     * and its audit trail, and never comes back by re-run. The screen shows it
+     * struck through, and the restore below puts it back.
      */
     @DeleteMapping("/{id}/adjustments/{adjustmentId}")
     public ResponseEntity<Void> archiveAdjustmentLine(
             @PathVariable Long id,
             @PathVariable Long adjustmentId) {
         payrollRunItemService.archiveAdjustmentLine(id, adjustmentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Put a removed line back. The same people, the same open payroll. */
+    @PostMapping("/{id}/adjustments/{adjustmentId}/restore")
+    public ResponseEntity<Void> restoreAdjustmentLine(
+            @PathVariable Long id,
+            @PathVariable Long adjustmentId) {
+        payrollRunItemService.restoreAdjustmentLine(id, adjustmentId);
         return ResponseEntity.noContent().build();
     }
 
@@ -238,23 +247,15 @@ public class PayrollRunItemController {
     /**
      * Freezes the month.
      *
-     * <p>Carries the caller's own password on top of PAYROLL_LOCK. Locking
-     * publishes the payroll to the employee and closes it to every further edit,
-     * and it cannot be taken back by simply doing the opposite — reopening
-     * leaves both steps in the history for good. Verified BEFORE anything else,
-     * so a wrong password costs no work and changes nothing.
+     * <p>PAYROLL_LOCK is enough — owner's decision, 2026-12-29; it used to ask
+     * for the caller's password as well. Locking still publishes the payroll to
+     * the employee and closes it to every further edit, so the screen asks once
+     * before sending this, and who locked it stays in the history.
      */
     @PostMapping("/{id}/lock")
     @PreAuthorize("@perm.has('PAYROLL_LOCK')")
-    public ResponseEntity<PayrollRunItemResponse> lock(
-            @PathVariable Long id,
-            @RequestBody(required = false) LockRequest request) {
-        stepUp.requireCurrentPassword(request == null ? null : request.password());
+    public ResponseEntity<PayrollRunItemResponse> lock(@PathVariable Long id) {
         return ResponseEntity.ok(new PayrollRunItemResponse(payrollRunItemService.lock(id)));
-    }
-
-    /** The password of the account pressing the button, nobody else's. */
-    public record LockRequest(String password) {
     }
 
     /**

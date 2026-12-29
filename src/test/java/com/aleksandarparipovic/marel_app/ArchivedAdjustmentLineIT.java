@@ -7,19 +7,30 @@ import com.aleksandarparipovic.marel_app.payroll_run_item.PayrollRunItemReposito
 import com.aleksandarparipovic.marel_app.payroll_run_item.PayrollRunItemService;
 import com.aleksandarparipovic.marel_app.support.AbstractIntegrationTest;
 import com.aleksandarparipovic.marel_app.support.PayrollScenarioFixture;
+import com.aleksandarparipovic.marel_app.common.ConflictException;
+import com.aleksandarparipovic.marel_app.payroll_field_access.PayrollFieldAccessService;
+import com.aleksandarparipovic.marel_app.payroll_run_item.dto.PayrollAdjustmentDetailDto;
+import com.aleksandarparipovic.marel_app.payroll_run_item.dto.PayrollRunItemDetailResponse;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Removing a line from a payroll is an ARCHIVE (owner's call, 2026-10-09):
  * any line may go — system or hand-made — and once gone it reaches no total,
- * no screen, no PDF and no calculator, while the row itself stays on record.
+ * no PDF and no calculator, while the row itself stays on record. The screen
+ * still shows it, struck through, and it can always be put back (2026-12-29).
  *
  * <p>The mechanism under test is the repository seam: every per-item read
  * excludes archived rows, while the init's existence check and the partial
@@ -33,6 +44,25 @@ class ArchivedAdjustmentLineIT extends AbstractIntegrationTest {
     @Autowired private PayrollRunItemRepository itemRepository;
     @Autowired private PayrollAdjustmentRepository adjustmentRepository;
     @Autowired private PayrollScenarioFixture fixture;
+    @Autowired private PayrollFieldAccessService fieldAccessService;
+
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static void signedInAs(String role) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                "u", "p", List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+
+    private static List<PayrollAdjustmentDetailDto> shown(PayrollRunItemDetailResponse detail) {
+        return detail.getAdjustments().stream().flatMap(s -> s.getAdjustments().stream()).toList();
+    }
+
+    private static PayrollAdjustmentDetailDto line(List<PayrollAdjustmentDetailDto> lines, String code) {
+        return lines.stream().filter(l -> code.equals(l.getCategoryCode())).findFirst().orElseThrow();
+    }
 
     @Test
     @DisplayName("an archived settlement line leaves the payout, the detail response and the section list")
@@ -129,5 +159,114 @@ class ArchivedAdjustmentLineIT extends AbstractIntegrationTest {
         assertThat(kept.getAmount()).isEqualByComparingTo("1500.00");
         assertThat(adjustmentRepository.findByItemIdAndSectionCode(itemId, "SETTLEMENTS"))
                 .noneMatch(a -> Boolean.TRUE.equals(a.getIsCustom()));
+    }
+
+    @Test
+    @DisplayName("a removed line is still shown, apart from the ones that count, and comes back whole")
+    void removedLineIsShownAndComesBack() {
+        var scenario = fixture.scenario().build();
+        Long itemId = scenario.item().getId();
+        Long reportId = scenario.monthlyReport().getId();
+        Long lineId = scenario.adjustment("PAID_PART_1").getId();
+        fixture.adjustmentAmount(scenario, "PAID_PART_1", "10000.00");
+        payrollRunItemService.recalculateSummaryTotals(itemRepository.findById(itemId).orElseThrow());
+        BigDecimal paidBefore = itemRepository.findById(itemId).orElseThrow().getPreviouslyPaidAmount();
+
+        payrollRunItemService.archiveAdjustmentLine(itemId, lineId);
+
+        var removed = payrollRunItemService.getDetails(reportId);
+        assertThat(shown(removed)).noneMatch(l -> lineId.equals(l.getId()));
+        assertThat(removed.getRemovedAdjustments()).singleElement().satisfies(l -> {
+            assertThat(l.getId()).isEqualTo(lineId);
+            assertThat(l.getAmount()).isEqualByComparingTo("10000.00");
+            assertThat(l.getSectionCode()).isEqualTo("SETTLEMENTS");
+        });
+
+        payrollRunItemService.restoreAdjustmentLine(itemId, lineId);
+
+        var back = payrollRunItemService.getDetails(reportId);
+        assertThat(back.getRemovedAdjustments()).isEmpty();
+        assertThat(line(shown(back), "PAID_PART_1").getAmount()).isEqualByComparingTo("10000.00");
+        assertThat(itemRepository.findById(itemId).orElseThrow().getPreviouslyPaidAmount())
+                .isEqualByComparingTo(paidBefore);
+    }
+
+    @Test
+    @DisplayName("a calculated line comes back at what it is worth now, not at what it was when it left")
+    void calculatedLineCatchesUpOnTheWayBack() {
+        var scenario = fixture.scenario().build();
+        Long itemId = scenario.item().getId();
+        Long reportId = scenario.monthlyReport().getId();
+        // Recalculated once, so both sides of the comparison are the rules' own.
+        payrollRunItemService.archiveAdjustmentLine(itemId, scenario.adjustment("MEAL_ALLOWANCE").getId());
+        payrollRunItemService.restoreAdjustmentLine(itemId, scenario.adjustment("MEAL_ALLOWANCE").getId());
+        BigDecimal byTheRules = line(shown(payrollRunItemService.getDetails(reportId)), "MEAL_ALLOWANCE").getAmount();
+        BigDecimal earnings = itemRepository.findById(itemId).orElseThrow().getTotalNetEarnings();
+
+        payrollRunItemService.archiveAdjustmentLine(itemId, scenario.adjustment("MEAL_ALLOWANCE").getId());
+        PayrollAdjustment stale = adjustmentRepository
+                .findByIdWithCategory(scenario.adjustment("MEAL_ALLOWANCE").getId()).orElseThrow();
+        stale.setAmount(new BigDecimal("77777.00"));
+        stale.setSystemAmount(new BigDecimal("77777.00"));
+        adjustmentRepository.saveAndFlush(stale);
+
+        payrollRunItemService.restoreAdjustmentLine(itemId, stale.getId());
+
+        assertThat(line(shown(payrollRunItemService.getDetails(reportId)), "MEAL_ALLOWANCE").getAmount())
+                .isEqualByComparingTo(byTheRules);
+        assertThat(itemRepository.findById(itemId).orElseThrow().getTotalNetEarnings())
+                .isEqualByComparingTo(earnings);
+    }
+
+    @Test
+    @DisplayName("a supervisor removes and restores only the lines the access page lets them change")
+    void supervisorTouchesOnlyTheirOwnLines() {
+        var scenario = fixture.scenario().build();
+        Long itemId = scenario.item().getId();
+        Long reportId = scenario.monthlyReport().getId();
+        Long theirs = scenario.adjustment("PAID_PART_1").getId();
+        Long notTheirs = scenario.adjustment("OTHER").getId();
+
+        signedInAs("developer");
+        fieldAccessService.set("PAID_PART_1", "supervisor", true, true);
+        fieldAccessService.set("OTHER", "supervisor", true, false);
+
+        signedInAs("supervisor");
+        var lines = shown(payrollRunItemService.getDetails(reportId, null));
+        assertThat(line(lines, "PAID_PART_1").isEditableByReader()).isTrue();
+        assertThat(line(lines, "OTHER").isEditableByReader()).isFalse();
+
+        payrollRunItemService.archiveAdjustmentLine(itemId, theirs);
+        payrollRunItemService.restoreAdjustmentLine(itemId, theirs);
+        assertThat(adjustmentRepository.findByIdWithCategory(theirs).orElseThrow().getArchivedAt()).isNull();
+
+        assertThatThrownBy(() -> payrollRunItemService.archiveAdjustmentLine(itemId, notTheirs))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("Nemate pravo");
+
+        signedInAs("developer");
+        payrollRunItemService.archiveAdjustmentLine(itemId, notTheirs);
+
+        signedInAs("supervisor");
+        assertThatThrownBy(() -> payrollRunItemService.restoreAdjustmentLine(itemId, notTheirs))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("Nemate pravo");
+        // Shown to them struck through all the same, with nothing to press.
+        assertThat(line(payrollRunItemService.getDetails(reportId, null).getRemovedAdjustments(), "OTHER")
+                .isEditableByReader()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a finished payroll gives nothing back")
+    void closedPayrollRestoresNothing() {
+        var scenario = fixture.scenario().build();
+        Long itemId = scenario.item().getId();
+        Long lineId = scenario.adjustment("OTHER").getId();
+        payrollRunItemService.archiveAdjustmentLine(itemId, lineId);
+
+        PayrollRunItem item = itemRepository.findById(itemId).orElseThrow();
+        item.setStatus("LOCKED");
+        itemRepository.saveAndFlush(item);
+
+        assertThatThrownBy(() -> payrollRunItemService.restoreAdjustmentLine(itemId, lineId))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("zaključan");
     }
 }

@@ -93,6 +93,14 @@ public class FrozenPayrollView {
         }
         out.put("adjustments", keptSections);
 
+        // Taken off before the handover: shown struck through, in no total, and
+        // withheld by the same rule as every other line. A record written before
+        // the field existed has none.
+        out.put("removedAdjustments", maps(detail.get("removedAdjustments")).stream()
+                .map(line -> forReader(line,
+                        access.getOrDefault(text(line.get("categoryCode")), DENIED)))
+                .toList());
+
         // ── Totals over exactly those lines ──────────────────────────────────
         BigDecimal categoriesSum = maps(detail.get("categories")).stream()
                 .map(c -> decimal(c.get("amount")))
@@ -147,6 +155,7 @@ public class FrozenPayrollView {
         if (!allowed.canEdit()) {
             copy.put("editableInput", "NONE");
             copy.put("allowTotalOverride", false);
+            copy.put("editableByReader", false);
         }
         if (!allowed.canView()) {
             // The row keeps its name and its place; the figures do not travel.

@@ -14,9 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>For the few actions where holding the permission is not quite enough —
  * where the consequence is public, or cannot be taken back by simply doing the
- * opposite. Freezing a payroll is the first: it publishes the month to the
- * employee and closes it to every further edit, and reopening it leaves both
- * steps in the history for good.
+ * opposite. Freezing a payroll was the first, until the owner decided the
+ * permission is enough there (2026-12-29); nothing asks for it at the moment.
  *
  * <p><b>An authentication concern, so it lives at the HTTP boundary.</b> The
  * controllers call it; the services do not. A service method that demanded a

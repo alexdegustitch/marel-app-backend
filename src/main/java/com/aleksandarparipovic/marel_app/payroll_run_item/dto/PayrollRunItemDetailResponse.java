@@ -65,5 +65,15 @@ public class PayrollRunItemDetailResponse {
      * it with a fallback.
      */
     private final List<PayrollMarkHistoryDto> markHistory;
+
+    /**
+     * Lines somebody took off this payroll, still with the figures they had.
+     *
+     * <p>APART from {@link #adjustments} on purpose. Everything that adds up,
+     * prints or looks a line up by code reads that list, so a removed line in it
+     * would have to be remembered and skipped in every one of those places; here
+     * it can only be shown, struck through, with the way back beside it.
+     */
+    private final List<PayrollAdjustmentDetailDto> removedAdjustments;
 }
 

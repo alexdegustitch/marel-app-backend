@@ -120,20 +120,20 @@ public class PayrollVisibilityPolicy {
     }
 
     /**
-     * Whether this reader may CHANGE only handed-over payrolls.
+     * Whether an APPROVED payroll is closed to this reader's edits.
      *
-     * <p>The director READS every payroll in every status (owner's decision,
-     * 2026-11-29 — the earlier rule hid DRAFT and APPROVED from them entirely).
-     * What stays is that a month the supervisors are still preparing is theirs
-     * to edit: the director's writes are refused on DRAFT and APPROVED until the
-     * month is SENT. The developer account is unrestricted — it is the
-     * engineering seat, not a reader of pay.
+     * <p>The director changes a payroll exactly where a supervisor does, and
+     * beyond (owner's decision, 2026-12-29 — before it, a DRAFT was the
+     * supervisors' alone and the director had to wait for the handover). What
+     * stays closed is APPROVED: somebody has stood behind those figures, so
+     * changing them starts by returning the payroll to DRAFT, which the director
+     * may do. The developer account is unrestricted — it is the engineering
+     * seat, not a reader of pay.
      */
-    public boolean editsOnlySentPayrolls() {
+    public boolean mustReopenApproved() {
         if (!hasAuthenticatedUser()) {
             return false;
         }
-        java.util.Set<String> roles = currentRoleNames();
-        return roles.contains("admin") && !roles.contains("developer");
+        return !currentRoleNames().contains("developer");
     }
 }
